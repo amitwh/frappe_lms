@@ -62,6 +62,7 @@ Write the JSON to a file and send it with `doc update "Course Lesson" "<lesson>"
 | `quiz` | `quiz`: an `LMS Quiz` name |
 | `assignment` | `assignment`: an `LMS Assignment` name |
 | `program` | `exercise`: an `LMS Programming Exercise` name |
+| `protected_video` | `asset`: an `LMS Media Asset` name. See "Protected videos" below. |
 
 A `codeBox`'s `code`, and the text of `table` cells, is stored entity-escaped — `&` as `&amp;`, `<` as `&lt;`, `>` as `&gt;` — exactly as the editor writes it; write such text in that form, because the save-time cleaning truncates a raw `<` as the start of a tag.
 
@@ -74,6 +75,73 @@ When a lesson is saved, Learning does these things:
 `instructor_content` uses the same format. Only instructors see it.
 
 An older lesson can have Markdown in `body` and no `content`. Learning shows `body` only when `content` is empty.
+
+## Protected videos
+
+A protected video is a watermarked, AES-encrypted HLS stream: the file never downloads to the learner, playback needs the viewer's own short-lived token, and the player stamps the viewer's identity on the screen. Use it for course video you must not leak, in place of the `embed` or `upload` blocks.
+
+### The `LMS Media Asset` document
+
+Every protected video is an `LMS Media Asset`, autonamed `MA-<year>-<number>` (e.g. `MA-2026-00123`). Its `status` walks a pipeline:
+
+| Status | Meaning |
+|---|---|
+| `Uploading` | chunks are still arriving |
+| `Uploaded` | fully received, waiting for the transcode job |
+| `Processing` | the ffmpeg ladder is running |
+| `Ready` | playable — the only status that serves |
+| `Failed` | the transcode failed; `error` says why, and `retry_transcode` can re-run it |
+
+Uploads go through the chunked API below only. The doctype's `media_file` field is not the pipeline path — a file attached there is never transcoded or served.
+
+### Upload and transcode
+
+A Moderator or any course instructor may upload. The original lands under `private/media`, unreachable by URL, and the transcode turns it into the encrypted ladder. Three calls:
+
+```sh
+# 1. Start: declare the file. total_size is the exact byte count; the
+#    assembled upload must match it. Returns the asset name.
+frappectl -s <p> method call lms.lms.api_media.init_media_upload \
+  -F file_name=walkthrough.mp4 -F total_size:=104857600 -F content_type=video/mp4
+
+# 2. Send the file in parts of at most 6 MiB, numbered from 0 without gaps.
+#    := keeps the numbers raw; file=@<path> posts the part's bytes.
+split -b 6291456 --numeric-suffixes=1 walkthrough.mp4 part_
+for part in part_*; do
+  seq=$((10#${part##*_} - 1))
+  frappectl -s <p> method call lms.lms.api_media.put_media_chunk \
+    -F asset=MA-2026-00123 -F seq:=$seq -F file=@$part
+done
+
+# 3. Finish: assemble, verify and enqueue the transcode.
+frappectl -s <p> method call lms.lms.api_media.complete_media_upload -F asset=MA-2026-00123
+```
+
+`content_type` must be one of `video/mp4`, `video/quicktime` (`.mov`) or `video/x-matroska` (`.mkv`), and the file's leading bytes must agree with it. An interrupted upload resumes: each `put_media_chunk` answers with the part numbers already on disk, so re-send only the missing ones. `complete_media_upload` is idempotent — repeating it re-assembles nothing.
+
+The transcode runs on a background queue. Poll `doc get "LMS Media Asset" MA-2026-00123` until `status` is `Ready` before adding the block to a lesson. A `Failed` asset can be re-run by its owner or a Moderator:
+
+```sh
+frappectl -s <p> method call lms.lms.api_media.retry_transcode -F asset=MA-2026-00123
+```
+
+Deleting the asset document removes its files and its playback key with it — ask first, as with every delete.
+
+### Put the video in a lesson
+
+The Editor.js block, the stored form in a lesson's `content`:
+
+```json
+{"type": "protected_video", "data": {"asset": "MA-2026-00123"}}
+```
+
+`poster` (an image URL) is optional. A legacy markdown `body` lesson can render the same player with the macro `{{ ProtectedVideo("MA-2026-00123") }}` on its own line.
+
+### Who can play
+
+The playback gate mints a token only for: the asset's owner, a Moderator, an instructor of a course whose lesson `content` references the asset, an enrolled learner of a *published* referencing course — and anyone at all when the asset's `is_preview_asset` is set.
+
+The preview flag lives on the asset, not the lesson: setting a lesson's `include_in_preview` does **not** make its protected video guest-playable. To ship a teaser anyone can watch, set `is_preview_asset` on the `LMS Media Asset` itself.
 
 ## Which assessment to use
 

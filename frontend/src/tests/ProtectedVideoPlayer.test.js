@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // default export (constructor, isSupported, Events, ErrorTypes) and instance
 // methods, so a fake class exercising exactly those stands in for the library.
 const hlsInstances = vi.hoisted(() => [])
-// Tests for Safari's native engine flip this to false (no MSE on iOS).
-const hlsState = vi.hoisted(() => ({ mseSupported: true }))
+// Tests for Safari's native engine flip this to false (no MSE on iOS); tests
+// for a fatal error before the first parse flip autoParse to false so
+// loadSource stays silent and the attach promise has nothing to settle on.
+const hlsState = vi.hoisted(() => ({ mseSupported: true, autoParse: true }))
 
 vi.mock('hls.js', () => {
 	class MockHls {
@@ -55,8 +57,9 @@ vi.mock('hls.js', () => {
 			this.source = url
 			// The real library parses a master playlist asynchronously; firing
 			// this synchronously lets tests observe the attached source without
-			// timers.
-			this.emit('manifestParsed', {})
+			// timers. autoParse=false simulates a source that never parses
+			// (e.g. codecs the browser cannot decode).
+			if (hlsState.autoParse !== false) this.emit('manifestParsed', {})
 		}
 
 		stopLoad() {}
@@ -150,6 +153,7 @@ beforeEach(() => {
 	playlistMock.calls = []
 	hlsInstances.length = 0
 	hlsState.mseSupported = true
+	hlsState.autoParse = true
 	blobCount = 0
 	// jsdom does not implement the object-URL factory; the player only needs
 	// opaque unique strings it can hand to hls.js and later revoke.
@@ -315,6 +319,79 @@ describe('ProtectedVideoPlayer', () => {
 		const blobs = URL.createObjectURL.mock.calls.map(([blob]) => blob)
 		expect(blobs).toHaveLength(2)
 		await expect(blobs[1].text()).resolves.toContain('token-three')
+		expect(wrapper.vm.status).toBe('ready')
+		wrapper.unmount()
+	})
+
+	it('test_hls_fatal_before_parse_rejects_attach_and_try_again_works', async () => {
+		// Chromium without H.264: the manifest never parses and hls.js raises
+		// a fatal error while the attach promise — and `minting` — are still
+		// held. The rejection must release them so the error state renders and
+		// Try again can mint again (a stuck `minting` would make its
+		// mintAndAttach return at the first line, forever).
+		hlsState.autoParse = false
+		playlistMock.queue = [{ ok: true, text: PLAYLIST_MASTER }]
+		const wrapper = mountPlayer()
+		await flushPromises()
+		await flushPromises()
+
+		hlsInstances[0].emit('error', {
+			fatal: true,
+			type: 'mediaError',
+			details: 'manifestIncompatibleCodecsError',
+		})
+		await flushPromises()
+		await flushPromises()
+
+		expect(wrapper.vm.status).toBe('error')
+		expect(wrapper.get('[role="alert"]').text()).not.toBe('')
+
+		// Try again mints a second time — only possible because the rejected
+		// attach released `minting` — and this source parses.
+		hlsState.autoParse = true
+		playlistMock.queue = [{ ok: true, text: PLAYLIST_MASTER }]
+		wrapper.get('[role="alert"] button').trigger('click')
+		await flushPromises()
+		await flushPromises()
+
+		expect(playlistMock.calls).toHaveLength(2)
+		expect(wrapper.vm.status).toBe('ready')
+		expect(hlsInstances).toHaveLength(1)
+		wrapper.unmount()
+	})
+
+	it('test_hls_auth_fatal_before_parse_remints_once', async () => {
+		// A refused playlist fetch (expired token) before the first parse: the
+		// attach rejection carries the 403, so the once-only re-mint budget in
+		// mintAndAttach applies on the hls.js path exactly as on the native
+		// one, and the re-minted source swaps in on the same instance.
+		hlsState.autoParse = false
+		playlistMock.queue = [
+			{ ok: true, text: PLAYLIST_MASTER },
+			{
+				ok: true,
+				text: PLAYLIST_MASTER.replace('token-one', 'token-two'),
+			},
+		]
+		const wrapper = mountPlayer()
+		await flushPromises()
+		await flushPromises()
+
+		hlsInstances[0].emit('error', {
+			fatal: true,
+			type: 'networkError',
+			response: { code: 403 },
+		})
+		// The re-mint's attach runs on the next microtasks; its source parses.
+		hlsState.autoParse = true
+		await flushPromises()
+		await flushPromises()
+
+		expect(playlistMock.calls).toHaveLength(2)
+		expect(hlsInstances).toHaveLength(1)
+		const blobs = URL.createObjectURL.mock.calls.map(([blob]) => blob)
+		expect(blobs).toHaveLength(2)
+		await expect(blobs[1].text()).resolves.toContain('token-two')
 		expect(wrapper.vm.status).toBe('ready')
 		wrapper.unmount()
 	})

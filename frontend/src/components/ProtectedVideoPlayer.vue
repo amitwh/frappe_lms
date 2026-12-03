@@ -288,6 +288,13 @@ let playlistUrl: string | null = null
 let remintAttempts = 0
 let mediaRecoveryTried = false
 let minting = false
+// Set while an hls.js attach awaits MANIFEST_PARSED, cleared on settle: the
+// reject path for that await. Without it a fatal error before the first
+// parse (e.g. Chromium without H.264: manifestIncompatibleCodecsError)
+// leaves the promise — and with it `minting` — pending forever, dead-ending
+// the Try-again button. Same settle-once shape as the native path's
+// onAttachError below.
+let pendingAttachReject: ((error: unknown) => void) | null = null
 // Set at unmount: an in-flight mint must abort instead of attaching a fresh
 // source to the dead component — the hls instance that would build against
 // the detached video is never destroyed.
@@ -333,8 +340,23 @@ const attachSource = async (url: string, resume: boolean): Promise<void> => {
 		}
 		const resumeAt = resume ? video.currentTime : 0
 		const wasPlaying = resume && !video.paused && !video.ended
-		await new Promise<void>((resolve) => {
+		await new Promise<void>((resolve, reject) => {
+			let settled = false
+			// Whichever of parse or fatal error happens first wins; the other
+			// no-ops (a `once` handler from a settled attach can still fire on
+			// a later re-mint's loadSource).
+			const settle = () => {
+				settled = true
+				pendingAttachReject = null
+			}
+			pendingAttachReject = (error) => {
+				if (settled) return
+				settle()
+				reject(error)
+			}
 			hlsInstance.once(HlsCtor.Events.MANIFEST_PARSED, () => {
+				if (settled) return
+				settle()
 				if (resumeAt > 0) video.currentTime = resumeAt
 				if (wasPlaying) video.play()?.catch(() => {})
 				resolve()
@@ -379,6 +401,19 @@ const attachSource = async (url: string, resume: boolean): Promise<void> => {
 
 const onHlsError = (_event: unknown, data: any): void => {
 	if (!data?.fatal || !hlsInstance) return
+	// A fatal error while an attach is still settling settles that attach
+	// instead of running recovery: its rejection reaches mintAndAttach's
+	// catch, which owns the remint budget and the error state — so `minting`
+	// can never stay held. The status rides along so a refused fetch stays
+	// remint-eligible, exactly like the native path's onAttachError.
+	if (pendingAttachReject) {
+		const error: Error & { status?: number } = new Error(
+			`hls.js fatal error before manifest parsed (${data.details ?? data.type})`
+		)
+		error.status = data.response?.code
+		pendingAttachReject(error)
+		return
+	}
 	const code = data.response?.code
 	if (
 		data.type === HlsCtor.ErrorTypes.NETWORK_ERROR &&
@@ -525,6 +560,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
 	disposed = true
+	// The hls instance being destroyed below will never fire MANIFEST_PARSED,
+	// so an attach still settling must be released here rather than leak.
+	pendingAttachReject?.(new Error('player unmounted'))
 	if (watermarkTimer) clearInterval(watermarkTimer)
 	hlsInstance?.destroy()
 	hlsInstance = null
