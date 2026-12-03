@@ -12,13 +12,16 @@ frappe's handler passes straight to the wire (frappe/handler.py ``handle``).
 """
 
 import base64
+import importlib
 import json
 import shutil
+import sys
 import time
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 import frappe
+from frappe.tests import IntegrationTestCase
 from werkzeug.wrappers import Response
 
 from lms.lms import api_media
@@ -463,3 +466,57 @@ class TestServingInvariants(PlaybackTestUtils):
 			else:
 				self.assertNotIn("key_path", source)
 				self.assertNotIn("keys/", source)
+
+
+class TestRateLimitWiring(IntegrationTestCase):
+	"""Playback limiters must key logged-in viewers per user, not per IP.
+
+	frappe's ``rate_limit`` defaults to ``user_based=False`` — the identity is
+	the request IP for everyone. At one segment per 6 s of video, an IP-keyed
+	budget is shared by every viewer behind one NAT (training rooms, corporate
+	proxies) and the 429 fails closed onto the whole cohort. This pins the
+	decorator wiring: per-user keying, the IP fallback (default
+	``ip_based=True``) left intact for guests, and NAT-tolerant budgets.
+	"""
+
+	# Master mint stays tight (the entitlement gate); segments sized for 100
+	# concurrent viewers per identity at ~600 fetches/h; variant/key for ABR
+	# switching and seeks. Rationale lives with the constants in api_media.
+	ENDPOINT_RATES = {
+		"get_media_playlist": 60,
+		"get_media_playlist_file": 3_600,
+		"get_media_segment": 60_000,
+		"get_media_key": 3_600,
+	}
+
+	def test_limiters_are_user_based_with_nat_tolerant_budgets(self):
+		calls = {}
+
+		def capturing_rate_limit(**kwargs):
+			def decorator(function):
+				calls[function.__name__] = dict(kwargs)
+				return function
+
+			return decorator
+
+		# Re-import the module under a capturing rate_limit so the decorator
+		# arguments themselves are asserted, then restore the really-decorated
+		# module (sys.modules and the package attribute) for everything else.
+		saved_module = sys.modules["lms.lms.api_media"]
+		try:
+			with patch("frappe.rate_limiter.rate_limit", side_effect=capturing_rate_limit):
+				sys.modules.pop("lms.lms.api_media", None)
+				importlib.import_module("lms.lms.api_media")
+		finally:
+			sys.modules["lms.lms.api_media"] = saved_module
+			sys.modules["lms.lms"].api_media = saved_module
+
+		for endpoint, limit in self.ENDPOINT_RATES.items():
+			with self.subTest(endpoint=endpoint):
+				kwargs = calls[endpoint]
+				self.assertTrue(kwargs["user_based"])
+				# Guests (preview assets) key by their IP through ip_based; it
+				# must stay on so they never share one global "Guest" bucket.
+				self.assertNotEqual(kwargs.get("ip_based"), False)
+				self.assertEqual(kwargs["limit"], limit)
+				self.assertEqual(kwargs["seconds"], 60 * 60)

@@ -376,15 +376,31 @@ HLS_MIME = "application/vnd.apple.mpegurl"
 SEGMENT_MIME = "video/mp2t"
 KEY_MIME = "application/octet-stream"
 
-# Rate limits sized for playback, not for a human UI: a master playlist is one
-# fetch per player boot (60/h ≈ one video every minute), variant playlists and
-# the key are fetched a handful of times per stream, and segments arrive at
-# roughly one per 6 s of video per active rendition (~1000/h for a two-hour
-# video; 10 000/h leaves headroom for adaptive-bitrate prefetch and retries).
-PLAYLIST_RATE = {"limit": 60, "seconds": 60 * 60}
-PLAYLIST_FILE_RATE = {"limit": 600, "seconds": 60 * 60}
-SEGMENT_RATE = {"limit": 10_000, "seconds": 60 * 60}
-KEY_RATE = {"limit": 600, "seconds": 60 * 60}
+# Rate limits sized for playback, not for a human UI — and keyed per viewer:
+# ``user_based=True`` makes frappe key every logged-in viewer by session user,
+# with guests falling back to the request IP (the default ``ip_based=True``).
+# IP-keyed budgets are NAT-hostile: training rooms and corporate proxies put a
+# whole cohort behind one address, and a tripped 429 fails closed onto all of
+# them at once. Sizing target: 100 concurrent viewers per identity, 6 s
+# segments (~600 segment fetches per continuous stream-hour per rendition).
+#
+# - SEGMENT 60 000/h: 100 streams' worth for one identity. For a logged-in
+#   viewer that is pure adaptive-bitrate/retry headroom; for a NAT of guests
+#   (preview assets, IP-keyed) it still admits 100 concurrent viewers.
+# - VARIANT and KEY 3 600/h: fetched on player boot, rendition switch and seek
+#   — a handful per minute at worst, so one per second sustained absorbs
+#   aggressive ABR switching without being a free-for-all.
+# - MASTER 60/h: the entitlement gate — every mint re-runs can_play_media, and
+#   guests share their IP's bucket here deliberately. A mint a minute per user
+#   is generous for real viewing; tokens live 300 s, so a tighter gate would
+#   only break legitimate boots, not shorten exposure.
+#
+# Tuning: SEGMENT_RATE ≈ (concurrent viewers per identity) × 600; keep the
+# master mint the tightest of the four — it alone stands before token mints.
+PLAYLIST_RATE = {"limit": 60, "seconds": 60 * 60, "user_based": True}
+PLAYLIST_FILE_RATE = {"limit": 3_600, "seconds": 60 * 60, "user_based": True}
+SEGMENT_RATE = {"limit": 60_000, "seconds": 60 * 60, "user_based": True}
+KEY_RATE = {"limit": 3_600, "seconds": 60 * 60, "user_based": True}
 
 
 def playback_hmac_key() -> bytes:
