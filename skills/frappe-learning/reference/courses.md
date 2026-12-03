@@ -171,8 +171,10 @@ An office kind is not viewable until its conversion finishes: poll `doc get "LMS
 The Editor.js block, the stored form in a lesson's `content`:
 
 ```json
-{"type": "protected_document", "data": {"asset": "DA-2026-00042"}}
+{"type": "protected_document", "data": {"asset": "DA-2026-00042", "kind": "pdf"}}
 ```
+
+The editor always saves `kind` (`pdf`, `image` or `office`; the viewer treats it as optional and falls back to `pdf`).
 
 A legacy markdown `body` lesson can render the same viewer with the macro `{{ ProtectedDocument("DA-2026-00042") }}` on its own line.
 

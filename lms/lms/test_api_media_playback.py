@@ -122,8 +122,9 @@ class PlaybackTestUtils(BaseTestUtils):
 		content = json.dumps({"blocks": [{"type": "protected_video", "data": {"asset": asset}}]})
 		return self._create_lesson(f"Protected video {asset}", self.chapter.name, self.course.name, content)
 
-	def _enroll_learner(self):
-		return self._create_enrollment(self.learner.email, self.course.name)
+	def _enroll_learner(self, member=None):
+		"""Enroll `member` (default: the suite's learner) into the course."""
+		return self._create_enrollment(member or self.learner.email, self.course.name)
 
 	def _mint(self, user, asset):
 		"""Call get_media_playlist as `user`; return the Response."""

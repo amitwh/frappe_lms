@@ -43,6 +43,7 @@ from lms.lms.api_documents import (
 	create_document_asset,
 	documents_cache_sweep,
 	get_protected_document,
+	sniff_document_magic,
 	stamp_image,
 	stamp_pdf,
 	stamped_path,
@@ -730,6 +731,21 @@ class TestCreateDocumentAsset(DocumentServingTestUtils):
 			create_document_asset(file_url=file_doc.file_url)
 		self.assertIn("Password-protected", str(raised.exception))
 		# No asset row was created and the upload is untouched.
+		self.assertEqual(frappe.db.get_value("File", file_doc.name, "attached_to_doctype"), None)
+		self.assertTrue(Path(file_doc.get_full_path()).is_file())
+
+	def test_corrupt_pdf_is_refused_at_upload(self):
+		# The magic says PDF, the structure does not: pypdf cannot even open
+		# it, so it would fail every later serve. Same refusal, same place.
+		corrupt = b"%PDF-1.4\n" + bytes(range(256)) * 40 + b"startxref\n9\n%%EOF"
+		self.assertTrue(sniff_document_magic(corrupt[:64]).startswith("application/pdf"))
+
+		file_doc = self._uploaded_file(corrupt, self._unique("broken") + ".pdf")
+		frappe.set_user(self.author.email)
+
+		with self.assertRaises(frappe.ValidationError) as raised:
+			create_document_asset(file_url=file_doc.file_url)
+		self.assertIn("unreadable", str(raised.exception))
 		self.assertEqual(frappe.db.get_value("File", file_doc.name, "attached_to_doctype"), None)
 		self.assertTrue(Path(file_doc.get_full_path()).is_file())
 

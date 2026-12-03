@@ -176,20 +176,26 @@ def _file_for_url(file_url: str):
 
 
 def _refuse_encrypted_pdf(full_path: Path) -> None:
-	"""Refuse a password-protected PDF at upload, not on every later view.
+	"""Refuse a password-protected or unreadable PDF at upload, not per view.
 
-	An encrypted original cannot be stamped without its password: serving it
-	would fail per view, forever. ``is_encrypted`` is pypdf's own verdict on
-	the file as opened (owner-only encryption included — the derivative could
-	not carry the stamp either way), so the check runs before any row or move.
-	Lazy import: keeps the module's import contract (pypdf is a serving-time
-	dependency, not an upload-sniffing one).
+	An encrypted original cannot be stamped without its password, and one
+	whose structure pypdf cannot even parse (the magic is there, the file is
+	not) would fail every later serve: either way the upload is refused
+	before any row or move. Lazy import: keeps the module's import contract
+	(pypdf is a serving-time dependency, not an upload-sniffing one).
 	"""
 	from pypdf import PdfReader
+	from pypdf.errors import PdfReadError
 
-	if PdfReader(full_path).is_encrypted:
+	try:
+		encrypted = PdfReader(full_path).is_encrypted
+	except PdfReadError:
+		# Corrupt bytes read exactly like an encrypted one from here: an
+		# original that cannot be opened cannot be stamped either.
+		encrypted = True
+	if encrypted:
 		frappe.throw(
-			_("Password-protected PDFs are not supported; upload an unencrypted PDF."),
+			_("Password-protected or unreadable PDFs are not supported; upload an intact, unencrypted PDF."),
 			frappe.ValidationError,
 		)
 
