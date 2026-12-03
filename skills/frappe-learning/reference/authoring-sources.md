@@ -110,7 +110,7 @@ A question takes at most 10 options, and a `User Input` question at most 10 acce
 | Line | Meaning |
 |---|---|
 | `# Quiz: <title>` | the quiz title. Required, and read only before the first question |
-| `passing: <n>` | the passing percentage, also only before the first question |
+| `passing: <n>` | the passing percentage, also only before the first question. Leave it out and the quiz is created with a passing percentage of 0 |
 | `## Q3. <text> (marks: 2, type: input)` | starts a question. `marks` defaults to 1; `type` is `choices`, `input` or `open`, default `choices` |
 | `## <text>` | also starts a question, numbered by its position |
 | `- [x] text` | a correct option; `- [ ] text` a wrong one. More than one `[x]` makes the question multiple-correct |
@@ -154,6 +154,8 @@ ans: IS 4926
 
 ```markdown
 # Quiz: Concrete basics, discussion
+
+passing: 60
 
 ## Q1. Describe a case where a slump test misled the site team. (marks: 5, type: open)
 
