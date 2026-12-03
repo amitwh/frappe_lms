@@ -163,6 +163,20 @@ class TestMarkdownToBlocks(unittest.TestCase):
 		blocks = markdown_to_blocks("| a | b |\n| c | d |")
 		self.assertEqual([b["type"] for b in blocks], ["paragraph"])
 
+	def test_md_table_escaped_pipe_is_a_literal_pipe(self):
+		# GFM: \| inside a cell does not separate cells.
+		blocks = markdown_to_blocks("| a \\| b | c |\n|---|---|\n| d | e |")
+		self.assertEqual(
+			blocks[0]["data"],
+			{"withHeadings": True, "content": [["a | b", "c"], ["d", "e"]]},
+		)
+
+	def test_md_line_with_only_escaped_pipes_stays_paragraph(self):
+		# No unescaped separator pipe, so not a table row — even under a
+		# delimiter-looking --- line, which must not turn text into a table.
+		blocks = markdown_to_blocks("a \\| b\n---")
+		self.assertEqual([b["type"] for b in blocks], ["paragraph"])
+
 	def test_md_table_keeps_document_order(self):
 		md = "Intro paragraph\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```py\nx=1\n```\n\nOutro paragraph"
 		self.assertEqual(
@@ -253,6 +267,28 @@ class TestHtmlToBlocks(unittest.TestCase):
 	def test_html_table_without_th_has_no_headings(self):
 		blocks = html_to_blocks("<table><tr><td>a</td><td>b</td></tr></table>")
 		self.assertEqual(blocks[0]["data"], {"withHeadings": False, "content": [["a", "b"]]})
+
+	def test_html_table_rows_padded_to_grid_width(self):
+		# The editor sizes its grid from the FIRST row alone (computeInitialSize)
+		# and throws filling a longer one, so a row may never be wider than the
+		# first — every row is padded to the table's full width. This rowspan-2
+		# header shape once emitted [["Spec"], ["Spec", "Min", "Max"]], which
+		# crashed the read-only render in Lesson.vue.
+		html = "<table><tr><th rowspan='2'>Spec</th></tr><tr><td>Min</td><td>Max</td></tr></table>"
+		blocks = html_to_blocks(html)
+		self.assertEqual(
+			blocks[0]["data"],
+			{
+				"withHeadings": True,
+				"content": [["Spec", "", ""], ["Spec", "Min", "Max"]],
+			},
+		)
+
+	def test_html_table_shortest_first_ragged_rows_padded(self):
+		# Ragged rows without spans pad the same way: ["a"], ["b", "c"] would
+		# crash for the same first-row-width reason.
+		blocks = html_to_blocks("<table><tr><td>a</td></tr><tr><td>b</td><td>c</td></tr></table>")
+		self.assertEqual(blocks[0]["data"]["content"], [["a", ""], ["b", "c"]])
 
 	def test_html_table_eleven_columns_raises(self):
 		row = "".join(f"<td>c{i}</td>" for i in range(11))

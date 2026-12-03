@@ -71,7 +71,7 @@ For HTML, pass the same call with `source_format=html` and the file holding the 
 | `1.` items | `list`, `ordered`, nested the same way |
 | ```` ```lang ```` fenced block | `codeBox` with `code` and `language` |
 | `![alt](url)` alone on a line | `image` with `url` and `caption` |
-| pipe table: header row + `\| --- \|` delimiter row | `table` with `withHeadings: true`; cells take the inline formatting below; alignment colons are dropped; at most 10 columns |
+| pipe table: header row + `\| --- \|` delimiter row | `table` with `withHeadings: true`; cells take the inline formatting below; alignment colons are dropped; a `\|` in a cell is a literal pipe; at most 10 columns |
 | inline `**b**`, `*i*`, `` `c` ``, `[t](u)` | `<b>`, `<i>`, `<code>`, `<a href="u">t</a>` |
 
 Nesting works inside one list: an indented item of the same kind joins the item above it, and a different kind starts a new list block.
@@ -85,7 +85,7 @@ Code in a fenced block and the text of table cells are stored entity-escaped —
 | `ul` or `ol` with `li` | `list`, one nesting level |
 | `pre` | `codeBox`, language empty |
 | `img` | `image`, from `src` and `alt` |
-| `table` with `tr`, `td`, `th` | `table`, `withHeadings` true when a `th` or `thead` appears; `colspan`/`rowspan` are flattened by repeating the cell's text; at most 10 columns |
+| `table` with `tr`, `td`, `th` | `table`, `withHeadings` true when a `th` or `thead` appears; `colspan`/`rowspan` are flattened by repeating the cell's text; every row is padded to the table's width; at most 10 columns |
 | `blockquote` | `paragraph` of its text |
 
 Markdown text is escaped before the inline formatting runs, and the HTML converter strips script, style and head elements, form controls, `iframe`, `object`, `embed`, `video` and `svg` elements, and `on*` attributes. Anything else that wraps content, such as `div`, is dropped and its children become blocks.

@@ -43,6 +43,11 @@ _MD_CODE = re.compile(r"`([^`]+)`")
 _MD_LINK = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)")
 # One cell of a pipe-table delimiter row: --- with optional alignment colons.
 _MD_DELIMITER_CELL = re.compile(r"^:?-+:?$")
+# A pipe that separates cells; a backslash-escaped \| does not (GFM).
+_MD_CELL_PIPE = re.compile(r"(?<!\\)\|")
+# Stand-in for an escaped \| while a row is split on separator pipes. A
+# private-use character, like the code-span slots: no authored source has one.
+_ESCAPED_PIPE_SLOT = "\ue002"
 # Private-use characters mark a stashed code span. A NUL sentinel could collide
 # with a literal NUL in the source and crash the restore with an IndexError.
 _CODE_SLOT_START = "\ue000"
@@ -191,13 +196,17 @@ def _md_collect_paragraph(lines, i):
 
 
 def _split_table_row(line):
-	"""Split a pipe-table row into stripped cells; outer pipes are optional."""
-	row = line.strip()
+	"""Split a pipe-table row into stripped cells; outer pipes are optional.
+
+	A ``\\|`` inside a cell is a literal pipe (GFM), not a separator: it is
+	stashed while the row splits and restored into the cell afterwards.
+	"""
+	row = line.strip().replace("\\|", _ESCAPED_PIPE_SLOT)
 	if row.startswith("|"):
 		row = row[1:]
 	if row.endswith("|"):
 		row = row[:-1]
-	return [cell.strip() for cell in row.split("|")]
+	return [cell.strip().replace(_ESCAPED_PIPE_SLOT, "|") for cell in row.split("|")]
 
 
 def _table_delimiter_cells(line):
@@ -218,7 +227,7 @@ def _md_collect_table(lines, i):
 	row gains empty cells and a long one loses the excess, as in GFM.
 	"""
 	line = lines[i]
-	if "|" not in line:
+	if not _MD_CELL_PIPE.search(line):
 		return None, i
 	header = _split_table_row(line)
 	delimiter = _table_delimiter_cells(lines[i + 1]) if i + 1 < len(lines) else None
@@ -232,7 +241,7 @@ def _md_collect_table(lines, i):
 		row_line = lines[j]
 		if (
 			not row_line.strip()
-			or "|" not in row_line
+			or not _MD_CELL_PIPE.search(row_line)
 			or _MD_HEADING.match(row_line)
 			or _MD_FENCE.match(row_line.strip())
 			or _MD_IMAGE_LINE.match(row_line.strip())
@@ -459,8 +468,12 @@ class _TableFrame:
 			width = max(len(row) for row in self.rows)
 			if width > MAX_TABLE_COLUMNS:
 				raise ValueError(f"a table takes at most {MAX_TABLE_COLUMNS} columns; this one has {width}")
+			# The editor sizes its grid from the FIRST row alone and throws
+			# filling a longer one, so every row must carry the full width:
+			# pad short rows with empty cells.
+			content = [(row + [""] * width)[:width] for row in self.rows]
 			self.out.append(
-				{"type": "table", "data": {"withHeadings": self.with_headings, "content": self.rows}}
+				{"type": "table", "data": {"withHeadings": self.with_headings, "content": content}}
 			)
 
 
