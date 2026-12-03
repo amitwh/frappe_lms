@@ -263,6 +263,9 @@ except ImportError:
 if HAVE_FRAPPE:
 	ASSET_PARAMS = {
 		"doctype": "LMS Document Asset",
+		# source_file is mandatory on the doctype; the job never reads it
+		# (it composes paths from the name), so a stand-in URL satisfies it.
+		"source_file": "/private/files/spec-d1-test.docx",
 		"original_name": "spec.docx",
 		"kind": "office",
 		"office_type": "docx",

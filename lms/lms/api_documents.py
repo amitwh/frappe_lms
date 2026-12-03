@@ -23,17 +23,38 @@ standard upload endpoint) into an ``LMS Document Asset``:
    (lms.lms.document_convert.convert_document) after commit; pdf and
    image kinds are ``Ready`` immediately — there is nothing to convert.
 
-The serving half (entitlement-gated, watermarked) arrives with Task D2;
-until then no endpoint returns any asset's path.
+The serving half (Task D2) is one GET endpoint, ``get_protected_document``:
+``can_view_document`` makes the entitlement decision (fail closed, never
+cached, the same enrollment-join shape as ``can_play_media`` in
+lms/lms/api_media.py), then either the *original* bytes go out — only with
+``download=1`` on an asset flagged ``allow_download``, and every such serve
+appends an ``LMS Download Log`` row — or the member's watermarked view does
+(PDFs stamped per member by lms.lms.pdf_watermark into a cache under the
+asset's ``stamped`` dir, invalidated by the source file's mtime; images
+serve their original bytes inline with the viewer's own watermark overlay).
+``documents_cache_sweep`` is the daily scheduler entry that prunes that
+cache. Nothing here ever returns an asset's path.
+
+The module keeps the import contract of lms/lms/test_document_convert.py:
+beyond ``frappe`` itself only stdlib, werkzeug and the pure lms.lms
+document/pdf modules are imported at top level, so the frappe-free test
+environment can still import it. Anything ``frappe.<submodule>`` resolves
+inside the functions.
 """
 
+import hashlib
+import os
 import shutil
+import time
+import uuid
 from pathlib import Path
 
 import frappe
 from frappe import _
+from werkzeug.wrappers import Response
 
-from lms.lms.document_paths import original_path, original_url
+from lms.lms.document_paths import asset_dir, derivative_path, original_path, original_url
+from lms.lms.pdf_watermark import build_stamp_pdf, stamp_pdf
 
 SNIFF_WINDOW = 64 * 1024
 
@@ -125,7 +146,16 @@ def _file_for_url(file_url: str):
 	name = frappe.db.get_value("File", {"file_url": file_url})
 	if name is None:
 		frappe.throw(_("No uploaded file matches {0}.").format(file_url), frappe.DoesNotExistError)
-	return frappe.get_doc("File", name)
+	file_doc = frappe.get_doc("File", name)
+	if file_doc.attached_to_doctype == "LMS Document Asset":
+		# A URL that already points under the pinned originals tree belongs to
+		# a live asset: wrapping it again would re-find this row and move that
+		# asset's original out from under it. Upload the file again instead.
+		frappe.throw(
+			_("This file is already wrapped by a document asset; upload the file again."),
+			frappe.ValidationError,
+		)
+	return file_doc
 
 
 def _classify(full_path: Path) -> tuple[str, str, str]:
@@ -179,6 +209,11 @@ def create_document_asset(file_url: str, allow_download: int = 0) -> str:
 
 	kind, office_type, suffix = _classify(full_path)
 
+	try:
+		allow_download_flag = 1 if int(allow_download or 0) else 0
+	except (TypeError, ValueError):
+		frappe.throw(_("Allow download must be 0 or 1."), frappe.ValidationError)
+
 	# The row is inserted before the move because the asset dir is keyed by
 	# the row's name; a move that throws rolls the request (and with it this
 	# insert) back, and the except below clears whatever landed on disk.
@@ -190,7 +225,7 @@ def create_document_asset(file_url: str, allow_download: int = 0) -> str:
 			"kind": kind,
 			"office_type": office_type,
 			"status": "Converting" if kind == "office" else "Ready",
-			"allow_download": 1 if int(allow_download or 0) else 0,
+			"allow_download": allow_download_flag,
 		}
 	)
 	# _require_upload_permission above authorizes the whole lifecycle of
@@ -222,3 +257,278 @@ def create_document_asset(file_url: str, allow_download: int = 0) -> str:
 	if kind == "office":
 		_enqueue_conversion(asset.name)
 	return asset.name
+
+
+# --- protected serving (entitlement-gated, watermarked) ---
+
+STAMPED_DIR_NAME = "stamped"
+STAMPED_CACHE_DAYS = 30
+"""Default age at which the daily sweep prunes a cached stamped PDF;
+``STAMPED_CACHE_DAYS`` in the site config overrides it (any positive number
+of days; a non-positive or missing value falls back to this default)."""
+
+SECONDS_PER_DAY = 24 * 60 * 60
+
+# The canonical MIME of each office flavour, for serving an office original
+# on a flagged download (magic bytes alone only say "zip").
+OFFICE_TO_MIME = {
+	"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+def can_view_document(asset_name: str, user: str) -> bool:
+	"""May `user` open `asset_name`? Fail closed; never cached.
+
+	Mirrors ``can_play_media`` (lms/lms/api_media.py) over the document
+	fields: the asset must exist and be ``Ready`` — an office asset still
+	Converting serves nothing to anyone — and then one of: the user owns the
+	row (its ``owner`` is the uploading user; the doctype has no separate
+	owner field), the user is a Moderator, the user instructs a course with a
+	lesson whose content references the asset, or the user is enrolled in a
+	*published* course with such a lesson. Everything else — missing asset,
+	non-Ready status, guests (there is no preview flag to grant them),
+	unenrolled, revoked enrollment, unpublished course, an instructor of no
+	referencing course — is False.
+
+	The instructor and enrollment branches are api_media's own helpers,
+	imported rather than copied so the two gates cannot drift apart (the
+	Phase B fix wave rewrote this join once already).
+	"""
+	# Lazy for the module's import contract (see the docstring up top).
+	from lms.lms.api_media import _enrolled_in_published_course, _instructor_of_any
+	from lms.lms.utils import has_moderator_role
+
+	row = frappe.db.get_value("LMS Document Asset", asset_name, ["status", "owner"], as_dict=True)
+	if row is None or row.status != "Ready":
+		return False
+	if not user or user == "Guest":
+		return False
+	if row.owner == user or has_moderator_role(user):
+		return True
+	courses = _courses_referencing(asset_name)
+	if not courses:
+		return False
+	if _instructor_of_any(user, courses):
+		return True
+	return _enrolled_in_published_course(user, courses)
+
+
+def _courses_referencing(asset_name: str) -> set[str]:
+	"""Courses with a lesson whose content names the asset as a quoted JSON token.
+
+	Same join and same quoted-LIKE form as the media pipeline's version
+	(lms/lms/api_media.py): the lesson block stores the asset name as a JSON
+	string value, so the stored content carries it inside double quotes, and
+	matching the quotes makes the LIKE a whole-token match — a bare
+	``%DA-2026-00001%`` would also hit ``DA-2026-000010`` and every longer
+	sibling, granting the shorter asset to a learner enrolled through the
+	longer one.
+	"""
+	return set(
+		frappe.get_all("Course Lesson", filters={"content": ["like", f'%"{asset_name}"%']}, pluck="course")
+	)
+
+
+def _original_file(asset_name: str, source_file: str) -> Path:
+	"""The moved original's path, composed from the pinned URL on the row.
+
+	``source_file`` is written by ``create_document_asset`` in the pinned
+	``/private/documents/<asset>/original.<ext>`` form; a row edited into any
+	other shape has no servable original and fails closed instead of 500ing.
+	"""
+	try:
+		return original_path(asset_name, Path(source_file or "").suffix)
+	except ValueError:
+		frappe.throw(_("Document asset {0} has no servable original."), frappe.DoesNotExistError)
+
+
+def _member_hash(member: str) -> str:
+	"""A stable, non-reversible cache key for one viewer."""
+	return hashlib.sha256(member.encode("utf-8")).hexdigest()
+
+
+def stamped_path(asset_name: str, member: str) -> Path:
+	"""The member's cached stamped PDF under the asset's ``stamped`` dir.
+
+	The filename is the member's hash — never the email itself — so the cache
+	tree cannot be read as a member list. One file per (asset, member);
+	``_stamped_pdf`` decides whether it is still fresh.
+	"""
+	return asset_dir(asset_name) / STAMPED_DIR_NAME / f"{_member_hash(member)}.pdf"
+
+
+def _stamped_pdf(asset_name: str, source: Path, member: str) -> bytes:
+	"""The source PDF stamped for `member`, served from the stamped cache.
+
+	Freshness is the source file's mtime: when the original (or an office
+	derivative) is rewritten, the cached stamp for it is older than its
+	source and is rebuilt. The write is tmp+replace with a per-write tmp
+	name, so a concurrent viewer never reads a half-written cache file — nor
+	can two racing first-views replace each other's tmp file out from under
+	them (the loser would see its ``replace`` source vanish mid-flight).
+	"""
+	cache = stamped_path(asset_name, member)
+	source_mtime = source.stat().st_mtime
+	if cache.is_file() and cache.stat().st_mtime >= source_mtime:
+		return cache.read_bytes()
+
+	full_name, email = frappe.db.get_value("User", member, ["full_name", "email"]) or ("", "")
+	stamped = stamp_pdf(source.read_bytes(), build_stamp_pdf(full_name, email))
+	cache.parent.mkdir(parents=True, exist_ok=True)
+	temporary = cache.with_name(f"{cache.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+	temporary.write_bytes(stamped)
+	temporary.replace(cache)
+	return stamped
+
+
+def _document_response(body: bytes, content_type: str, filename: str, *, inline: bool) -> Response:
+	"""A werkzeug Response returned straight to the wire by frappe's handler.
+
+	``nosniff`` plus an honest content type (sniffed or mapped, never guessed
+	from the file name) and ``no-cache`` — a stamped view is per member, so
+	any shared cache would hand one viewer another's stamp.
+	"""
+	response = Response(body, content_type=content_type)
+	disposition = "inline" if inline else "attachment"
+	safe_name = (filename or "document").replace('"', "'").replace("\r", " ").replace("\n", " ")
+	response.headers["Content-Disposition"] = f'{disposition}; filename="{safe_name}"'
+	response.headers["X-Content-Type-Options"] = "nosniff"
+	response.headers["Cache-Control"] = "no-cache"
+	return response
+
+
+def _served_mime(head: bytes, office_type: str) -> str:
+	"""The content type of an original, decided by its bytes — never its name.
+
+	Office originals share the zip magic, so their flavour comes from the
+	row's ``office_type``; anything unrecognised serves as octet-stream
+	rather than a guessed type (``nosniff`` makes the claim binding).
+	"""
+	mime = sniff_document_magic(head)
+	if mime == "application/zip":
+		return OFFICE_TO_MIME.get(office_type or "", "application/octet-stream")
+	return mime or "application/octet-stream"
+
+
+def _log_download(asset_name: str, member: str) -> None:
+	"""Append the audit row for a served original (insert-only doctype)."""
+	frappe.get_doc(
+		{
+			"doctype": "LMS Download Log",
+			"member": member,
+			"document_asset": asset_name,
+			"ip_address": getattr(frappe.local, "request_ip", None) or "",
+		}
+	).insert(ignore_permissions=True)
+
+
+def _inline_pdf_name(original_name: str, asset: str) -> str:
+	"""The filename offered for an inline PDF view (office originals gain .pdf)."""
+	name = original_name or f"{asset}.pdf"
+	if Path(name).suffix.lower() != ".pdf":
+		name = f"{Path(name).stem}.pdf"
+	return name
+
+
+@frappe.whitelist(methods=["GET"])
+def get_protected_document(asset: str = "", download: int = 0) -> Response:
+	"""Serve one protected document to an entitled viewer.
+
+	The entitlement decision is ``can_view_document`` — fail closed, never
+	cached — and it runs on every fetch, so a revoked enrollment blocks the
+	very next request. ``download=1`` serves the *original* bytes, and only
+	when the asset carries ``allow_download``; every such serve appends an
+	``LMS Download Log`` row. Without ``download`` the member gets the
+	watermarked view: PDFs stamped per member (lms.lms.pdf_watermark, cached
+	under the asset's ``stamped`` dir), images their original bytes inline
+	(the viewer overlays its own watermark — there is no image stamping),
+	office kinds the stamped PDF derivative.
+	"""
+	from frappe.utils import cint
+
+	user = frappe.session.user
+	if not can_view_document(asset, user):
+		frappe.throw(
+			_("You do not have permission to open document {0}.").format(asset), frappe.PermissionError
+		)
+
+	asset_row = frappe.db.get_value(
+		"LMS Document Asset",
+		asset,
+		["kind", "office_type", "allow_download", "source_file", "original_name"],
+		as_dict=True,
+	)
+	original = _original_file(asset, asset_row.source_file)
+	if not original.is_file():
+		frappe.throw(_("Document asset {0} has no stored original.").format(asset), frappe.DoesNotExistError)
+
+	if cint(download):
+		if not cint(asset_row.allow_download):
+			# The flag is the instructor's decision, not the viewer's; an
+			# unflagged asset has no download path at all, only the stamped view.
+			frappe.throw(_("Document {0} is not downloadable.").format(asset), frappe.PermissionError)
+		original_bytes = original.read_bytes()
+		_log_download(asset, user)
+		return _document_response(
+			original_bytes,
+			_served_mime(original_bytes[:SNIFF_WINDOW], asset_row.office_type),
+			asset_row.original_name,
+			inline=False,
+		)
+
+	if asset_row.kind == "image":
+		# No image stamping exists: the protected viewer overlays its own
+		# watermark, so the original bytes are the inline view.
+		image_bytes = original.read_bytes()
+		return _document_response(
+			image_bytes,
+			_served_mime(image_bytes[:SNIFF_WINDOW], asset_row.office_type),
+			asset_row.original_name,
+			inline=True,
+		)
+
+	stamp_source = derivative_path(asset) if asset_row.kind == "office" else original
+	if not stamp_source.is_file():
+		frappe.throw(_("Document asset {0} has no viewable PDF yet.").format(asset), frappe.DoesNotExistError)
+	return _document_response(
+		_stamped_pdf(asset, stamp_source, user),
+		"application/pdf",
+		_inline_pdf_name(asset_row.original_name, asset),
+		inline=True,
+	)
+
+
+def documents_cache_sweep() -> None:
+	"""Daily scheduler entry: prune stale stamped caches (never the originals).
+
+	Walks ``<site>/private/documents/<asset>/stamped/`` and unlinks cached
+	pdfs (and any ``.tmp`` a crashed serve left behind) older than
+	``STAMPED_CACHE_DAYS`` site-config days (default 30), then drops a
+	``stamped`` dir the sweep left empty. Originals and office derivatives
+	are rebuild sources, never cache, and are not touched; a swept stamp
+	rebuilds on that member's next view. A missing root is a site with no
+	documents — nothing to do.
+	"""
+	from frappe.utils import cint
+
+	days = cint(frappe.conf.get("STAMPED_CACHE_DAYS")) or STAMPED_CACHE_DAYS
+	cutoff = time.time() - days * SECONDS_PER_DAY
+	root = Path(frappe.get_site_path("private", "documents"))
+	if not root.is_dir():
+		return
+	for cache in root.glob(f"*/{STAMPED_DIR_NAME}/*"):
+		if not (cache.name.endswith(".pdf") or cache.name.endswith(".tmp")):
+			continue
+		try:
+			stale = cache.stat().st_mtime < cutoff
+		except FileNotFoundError:
+			continue  # a concurrent serve replaced it mid-walk; nothing to prune
+		if stale:
+			cache.unlink(missing_ok=True)
+	for stamped_dir in root.glob(f"*/{STAMPED_DIR_NAME}"):
+		try:
+			stamped_dir.rmdir()  # only lands when the sweep emptied it
+		except OSError:
+			pass

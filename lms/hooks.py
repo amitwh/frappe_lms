@@ -253,6 +253,7 @@ scheduler_events = {
 		"lms.lms.doctype.lms_course.lms_course.send_notification_for_published_courses",
 		"lms.lms.doctype.course_lesson.course_lesson.rename_settled_untitled_lessons",
 		"lms.lms.doctype.course_evaluator.course_evaluator.clear_expired_time_off",
+		"lms.lms.api_documents.documents_cache_sweep",
 	],
 }
 

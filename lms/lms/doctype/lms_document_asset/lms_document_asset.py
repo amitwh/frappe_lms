@@ -3,6 +3,7 @@
 
 import shutil
 
+import frappe
 from frappe.model.document import Document
 
 from lms.lms.document_paths import ASSET_NAME_PATTERN, derivative_path
@@ -20,16 +21,19 @@ class LMSDocumentAsset(Document):
 	"""
 
 	def on_trash(self):
-		"""Delete the asset's directory under private/documents along with the row.
+		"""Delete the asset's directory and its re-pointed File row along with the row.
 
-		Without this, the moved original and the PDF derivative would orphan
-		on disk. The name guard is document_paths' own format check (the
-		autoname holds it for every row); it keeps a hand-edited oddity from
-		steering the delete anywhere but the asset's own directory.
+		Without the File cleanup, trashing leaves a File row aimed at the
+		pinned originals tree that the rmtree below empties — a dangling row
+		whose ``get_full_path`` resolves to a file that no longer exists.
+		The name guard is document_paths' own format check (the autoname
+		holds it for every row); it keeps a hand-edited oddity from steering
+		the delete anywhere but the asset's own directory.
 		``derivative_path`` composes that directory's child without creating
 		it — ``asset_dir`` would mkdir — under the same validation, so its
 		parent is the asset dir.
 		"""
+		frappe.db.delete("File", {"attached_to_doctype": "LMS Document Asset", "attached_to_name": self.name})
 		if not ASSET_NAME_PATTERN.fullmatch(self.name or ""):
 			return
 		shutil.rmtree(derivative_path(self.name).parent, ignore_errors=True)

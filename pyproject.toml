@@ -13,6 +13,9 @@ dependencies = [
     "beautifulsoup4>=4.12,<4.16",
     "cairocffi==1.5.1",
     "fuzzywuzzy~=0.18.0",
+    # protected documents: per-user PDF watermark stamping (Phase D)
+    "pypdf~=7.2.0",
+    "reportlab~=5.1.3",
 ]
 
 [build-system]
