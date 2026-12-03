@@ -1,37 +1,69 @@
 # Copyright (c) 2026, Frappe and contributors
 # For license information, please see license.txt
 
-"""Per-user watermark stamping for protected PDF documents -- pure core.
+"""Per-user watermark stamping for protected documents -- pure core.
 
 No frappe import: this module is deliberately standalone so its tests run on
-any machine with plain python3 + pypdf + reportlab (the entitlement check and
-stamped-cache glue live in api_documents.py, not here). Requires pypdf and
-reportlab; both are pinned in pyproject.toml by the protected-documents batch.
+any machine with plain python3 + pypdf + reportlab + Pillow (the entitlement
+check and stamped-cache glue live in api_documents.py, not here). Requires
+pypdf and reportlab, both pinned in pyproject.toml by the protected-documents
+batch; Pillow is a core dependency of frappe itself (``Pillow~=13.0.0`` in
+frappe v16), so it arrives transitively and carries no pin of its own here.
 
 Stamps carry ONLY the learner's full name and email -- never a timestamp,
 member id or anything else -- so a leaked copy is attributable without the
-stamp itself leaking more than the email address already does.
+stamp itself leaking more than the email address already does. The image
+stamps (build_stamp_image / stamp_image) share that contract and the PDF
+stamp's geometry: the same ``name | email`` label, tiled diagonally every
+~400 px, grey at ~12% opacity.
 
-Empty-input contract: build_stamp_pdf raises ValueError when both name and
-email are blank (a stamp with no identity provides zero attribution, so we
-refuse rather than hand out an effectively unmarked copy). With only one of
-the two present it builds using whichever it has. stamp_pdf lets pypdf's own
-errors propagate for invalid input; nothing is swallowed.
+Empty-input contract: build_stamp_pdf and build_stamp_image raise ValueError
+when both name and email are blank (a stamp with no identity provides zero
+attribution, so we refuse rather than hand out an effectively unmarked
+copy). With only one of the two present they build using whichever they
+have. stamp_pdf and stamp_image let pypdf's / Pillow's own errors propagate
+for invalid input; nothing is swallowed.
 """
 
 import io
 
+from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader, PdfWriter, Transformation
 from reportlab.lib.colors import Color
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
 STAMP_PAGE_SIZE = A4
-TILE_STEP = 400  # pt; the watermark text repeats on a ~400px grid
+TILE_STEP = 400  # pt / px; the watermark text repeats on a ~400px grid
 ANGLE = 45  # degrees, the diagonal tilt
 FONT = "Helvetica"
 FONT_SIZE = 10
 GREY = Color(0.45, 0.45, 0.45, alpha=0.12)  # grey at ~12% opacity
+
+# The image form of the same stamp: grey 0.45 == (115, 115, 115) at alpha 31
+# (~12%), on a fully transparent layer that alpha-composites over whatever
+# image it is stamped onto (composited on white the glyphs reach 238 -- the
+# same value the PDF stamp's visual verification measured).
+STAMP_GREY = (115, 115, 115)
+STAMP_ALPHA = 31
+STAMP_CANVAS_SIZE = (595, 842)  # px; A4 at 72 dpi, the image stand-in page
+STAMP_TILE_PAD = 4  # px of headroom so rotated glyphs never clip
+IMAGE_STAMP_FORMATS = {"png", "jpeg"}
+IMAGE_FORMAT_BY_PIL = {"PNG": "png", "JPEG": "jpeg"}  # what stamp_image accepts
+JPEG_QUALITY = 90  # a stamped jpeg is a re-encode; keep generation loss small
+
+
+def _stamp_label(member_name: str, email: str) -> str:
+	"""The one identity string every stamp draws: ``name | email``.
+
+	Shared by the PDF and image builders so the two cannot drift. Raises
+	ValueError when both inputs are blank; see the module docstring for why.
+	"""
+	name = (member_name or "").strip()
+	mail = (email or "").strip()
+	if not name and not mail:
+		raise ValueError("Watermark stamp needs at least a member name or an email")
+	return " | ".join(part for part in (name, mail) if part)
 
 
 def build_stamp_pdf(member_name: str, email: str) -> bytes:
@@ -45,12 +77,7 @@ def build_stamp_pdf(member_name: str, email: str) -> bytes:
 	without obscuring content underneath. Raises ValueError when both inputs
 	are blank; see the module docstring for why.
 	"""
-	name = (member_name or "").strip()
-	mail = (email or "").strip()
-	if not name and not mail:
-		raise ValueError("Watermark stamp needs at least a member name or an email")
-
-	label = " | ".join(part for part in (name, mail) if part)
+	label = _stamp_label(member_name, email)
 
 	buf = io.BytesIO()
 	c = canvas.Canvas(buf, pagesize=STAMP_PAGE_SIZE)
@@ -97,3 +124,106 @@ def stamp_pdf(source_bytes: bytes, stamp_bytes: bytes) -> bytes:
 	out = io.BytesIO()
 	writer.write(out)
 	return out.getvalue()
+
+
+# --- image stamps (the same identity contract and geometry, via Pillow) ---
+
+
+def _tiled_stamp_layer(size: tuple[int, int], member_name: str, email: str) -> Image:
+	"""A transparent RGBA layer of ``size`` with the identity tiled diagonally.
+
+	The same grid build_stamp_pdf draws -- the label centred on every point of
+	a ~400 px lattice, tilted 45 degrees, overhanging the edges so the corners
+	are covered -- with the same grey at ~12% opacity. The label is rendered
+	solid, rotated once, and only then scaled to ~12% alpha: scaling after
+	the rotation keeps the glyph cores at the contract's opacity, whereas
+	rotating pre-faded hairlines dilutes them to invisibility. Tiles are
+	placed with ``alpha_composite`` on a padded canvas (cropped back to
+	``size``): pasting an RGBA tile through itself as a mask would multiply
+	its alpha into itself and double-fade the ink.
+	"""
+	label = _stamp_label(member_name, email)
+	font = ImageFont.load_default(size=FONT_SIZE)
+
+	measure = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+	x0, y0, x1, y1 = measure.textbbox((0, 0), label, font=font)
+	tile = Image.new("RGBA", (x1 - x0 + 2 * STAMP_TILE_PAD, y1 - y0 + 2 * STAMP_TILE_PAD))
+	ImageDraw.Draw(tile).text((STAMP_TILE_PAD - x0, STAMP_TILE_PAD - y0), label, font=font, fill=STAMP_GREY)
+	tile = tile.rotate(ANGLE, resample=Image.Resampling.BICUBIC, expand=True)
+	red, green, blue, alpha = tile.split()
+	alpha = alpha.point(lambda value: value * STAMP_ALPHA // 255)
+	tile = Image.merge("RGBA", (red, green, blue, alpha))
+
+	width, height = size
+	half_w, half_h = tile.width // 2, tile.height // 2
+	pad_x, pad_y = TILE_STEP + tile.width, TILE_STEP + tile.height  # keeps every lattice paste in bounds
+	canvas = Image.new("RGBA", (width + 2 * pad_x, height + 2 * pad_y))
+	for y in range(-TILE_STEP, height + TILE_STEP, TILE_STEP):
+		for x in range(-TILE_STEP, width + TILE_STEP, TILE_STEP):
+			canvas.alpha_composite(tile, (x - half_w + pad_x, y - half_h + pad_y))
+	return canvas.crop((pad_x, pad_y, pad_x + width, pad_y + height))
+
+
+def build_stamp_image(member_name: str, email: str, fmt: str) -> bytes:
+	"""Build a stand-alone stamp canvas carrying the learner's identity.
+
+	:param member_name: the learner's full name.
+	:param email: the learner's email address.
+	:param fmt: ``"png"`` or ``"jpeg"`` -- the container of the returned bytes.
+
+	The identity is tiled diagonally (45 degrees) every ~400 px in grey at
+	~12% opacity on an A4-sized canvas, exactly as build_stamp_pdf tiles its
+	page. ``png`` returns the compositable form: the RGBA layer itself, base
+	fully transparent. ``jpeg`` cannot carry that alpha, so it returns the
+	layer flattened onto BLACK -- a white-free base, chosen so the artifact
+	can never masquerade as page content (a white base would imply the stamp
+	assumes a white page). stamp_image never uses the jpeg form: it composites
+	the alpha onto the actual image, so no base colour reaches served bytes.
+
+	Raises ValueError when both inputs are blank or ``fmt`` is unknown; see
+	the module docstring for the blank-input rationale.
+	"""
+	key = (fmt or "").strip().lower()
+	if key not in IMAGE_STAMP_FORMATS:
+		raise ValueError(f"Image stamp format must be one of {sorted(IMAGE_STAMP_FORMATS)}, not {fmt!r}")
+
+	layer = _tiled_stamp_layer(STAMP_CANVAS_SIZE, member_name, email)
+	buf = io.BytesIO()
+	if key == "png":
+		layer.save(buf, format="PNG")
+	else:
+		flattened = Image.alpha_composite(Image.new("RGBA", layer.size, (0, 0, 0, 255)), layer)
+		flattened.convert("RGB").save(buf, format="JPEG", quality=JPEG_QUALITY)
+	return buf.getvalue()
+
+
+def stamp_image(source_bytes: bytes, member_name: str, email: str) -> tuple[bytes, str]:
+	"""Overlay the learner's stamp on an image; return ``(stamped, out_fmt)``.
+
+	``out_fmt`` is ``"png"`` or ``"jpeg"`` and always equals the source's own
+	format, detected from the image bytes (never the file name): a jpeg stays
+	jpeg, a png stays png. The stamp layer is drawn at the image's own size
+	(same lattice as the PDF stamp) and alpha-composited onto the actual
+	pixels, so for a jpeg the ~12% alpha flattens onto the image content --
+	never onto a white base -- and for a png the source's own transparency
+	survives the composite.
+
+	Raises ValueError for any non-png/jpeg input (gif, webp, or anything
+	Pillow does not recognise as an image). Pillow's own errors propagate for
+	damaged input; nothing is swallowed.
+	"""
+	with Image.open(io.BytesIO(source_bytes)) as image:
+		out_fmt = IMAGE_FORMAT_BY_PIL.get(image.format or "")
+		if out_fmt is None:
+			raise ValueError(
+				f"Image stamping supports PNG and JPEG sources, not {(image.format or 'unrecognised')!r}"
+			)
+		base = image.convert("RGBA")  # loads the image; normalises palette/CMYK
+
+	stamped = Image.alpha_composite(base, _tiled_stamp_layer(base.size, member_name, email))
+	buf = io.BytesIO()
+	if out_fmt == "jpeg":
+		stamped.convert("RGB").save(buf, format="JPEG", quality=JPEG_QUALITY)
+	else:
+		stamped.save(buf, format="PNG")
+	return buf.getvalue(), out_fmt

@@ -26,12 +26,15 @@ standard upload endpoint) into an ``LMS Document Asset``:
 The serving half (Task D2) is one GET endpoint, ``get_protected_document``:
 ``can_view_document`` makes the entitlement decision (fail closed, never
 cached, the same enrollment-join shape as ``can_play_media`` in
-lms/lms/api_media.py), then either the *original* bytes go out — only with
-``download=1`` on an asset flagged ``allow_download``, and every such serve
-appends an ``LMS Download Log`` row — or the member's watermarked view does
-(PDFs stamped per member by lms.lms.pdf_watermark into a cache under the
-asset's ``stamped`` dir, invalidated by the source file's mtime; images
-serve their original bytes inline with the viewer's own watermark overlay).
+lms/lms/api_media.py), then the member's STAMPED derivative goes out —
+PDFs (the original, or an office derivative) and images alike, stamped per
+member by lms.lms.pdf_watermark into a cache under the asset's ``stamped``
+dir, invalidated by the source file's mtime. An image keeps its own format
+(png stays png, jpeg stays jpeg); a gif/webp original is transcoded to a
+stamped png because those formats cannot carry a stamp and the original may
+never be served unstamped. ``download=1`` adds only the ``allow_download``
+gate, an ``LMS Download Log`` row and attachment disposition — it serves
+the same stamped bytes, so no path anywhere serves the original.
 ``documents_cache_sweep`` is the daily scheduler entry that prunes that
 cache. Nothing here ever returns an asset's path.
 
@@ -43,6 +46,7 @@ inside the functions.
 """
 
 import hashlib
+import io
 import os
 import shutil
 import time
@@ -54,7 +58,7 @@ from frappe import _
 from werkzeug.wrappers import Response
 
 from lms.lms.document_paths import asset_dir, derivative_path, original_path, original_url
-from lms.lms.pdf_watermark import build_stamp_pdf, stamp_pdf
+from lms.lms.pdf_watermark import build_stamp_pdf, stamp_image, stamp_pdf
 
 SNIFF_WINDOW = 64 * 1024
 
@@ -269,13 +273,12 @@ of days; a non-positive or missing value falls back to this default)."""
 
 SECONDS_PER_DAY = 24 * 60 * 60
 
-# The canonical MIME of each office flavour, for serving an office original
-# on a flagged download (magic bytes alone only say "zip").
-OFFICE_TO_MIME = {
-	"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-	"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-	"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-}
+# What an image asset's stamped derivative is served as, per stampable
+# format: a png stays png, a jpeg stays jpeg (gif/webp originals are
+# transcoded to png -- stamp_image stamps png/jpeg only, and no unstampable
+# original may ever be served).
+STAMPED_IMAGE_MIME = {"png": "image/png", "jpeg": "image/jpeg"}
+STAMPED_IMAGE_SUFFIX = {"png": ".png", "jpeg": ".jpg"}
 
 
 def can_view_document(asset_name: str, user: str) -> bool:
@@ -349,38 +352,99 @@ def _member_hash(member: str) -> str:
 	return hashlib.sha256(member.encode("utf-8")).hexdigest()
 
 
-def stamped_path(asset_name: str, member: str) -> Path:
-	"""The member's cached stamped PDF under the asset's ``stamped`` dir.
+def stamped_path(asset_name: str, member: str, ext: str = ".pdf") -> Path:
+	"""The member's cached stamped derivative under the asset's ``stamped`` dir.
 
 	The filename is the member's hash — never the email itself — so the cache
-	tree cannot be read as a member list. One file per (asset, member);
-	``_stamped_pdf`` decides whether it is still fresh.
+	tree cannot be read as a member list. One file per (asset, member, ext);
+	``_cached_derivative`` decides whether it is still fresh.
 	"""
-	return asset_dir(asset_name) / STAMPED_DIR_NAME / f"{_member_hash(member)}.pdf"
+	return asset_dir(asset_name) / STAMPED_DIR_NAME / f"{_member_hash(member)}{ext}"
 
 
-def _stamped_pdf(asset_name: str, source: Path, member: str) -> bytes:
-	"""The source PDF stamped for `member`, served from the stamped cache.
+def _member_identity(member: str) -> tuple[str, str]:
+	"""The (full_name, email) the member's stamp draws."""
+	return frappe.db.get_value("User", member, ["full_name", "email"]) or ("", "")
+
+
+def _cached_derivative(asset_name: str, source: Path, member: str, ext: str, build) -> bytes:
+	"""A stamped derivative served from the ``stamped/<hash><ext>`` cache.
 
 	Freshness is the source file's mtime: when the original (or an office
 	derivative) is rewritten, the cached stamp for it is older than its
-	source and is rebuilt. The write is tmp+replace with a per-write tmp
-	name, so a concurrent viewer never reads a half-written cache file — nor
-	can two racing first-views replace each other's tmp file out from under
-	them (the loser would see its ``replace`` source vanish mid-flight).
+	source and is rebuilt by calling ``build``. The write is tmp+replace
+	with a per-write tmp name, so a concurrent viewer never reads a
+	half-written cache file — nor can two racing first-views replace each
+	other's tmp file out from under them (the loser would see its
+	``replace`` source vanish mid-flight).
 	"""
-	cache = stamped_path(asset_name, member)
+	cache = stamped_path(asset_name, member, ext)
 	source_mtime = source.stat().st_mtime
 	if cache.is_file() and cache.stat().st_mtime >= source_mtime:
 		return cache.read_bytes()
 
-	full_name, email = frappe.db.get_value("User", member, ["full_name", "email"]) or ("", "")
-	stamped = stamp_pdf(source.read_bytes(), build_stamp_pdf(full_name, email))
+	stamped = build()
 	cache.parent.mkdir(parents=True, exist_ok=True)
 	temporary = cache.with_name(f"{cache.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
 	temporary.write_bytes(stamped)
 	temporary.replace(cache)
 	return stamped
+
+
+def _stamped_pdf(asset_name: str, source: Path, member: str) -> bytes:
+	"""The source PDF stamped for `member` (freshness: _cached_derivative)."""
+
+	def build() -> bytes:
+		full_name, email = _member_identity(member)
+		return stamp_pdf(source.read_bytes(), build_stamp_pdf(full_name, email))
+
+	return _cached_derivative(asset_name, source, member, ".pdf", build)
+
+
+def _transcoded_png(source: Path) -> bytes:
+	"""A gif/webp original re-encoded as PNG so stamp_image can stamp it.
+
+	The PNG is only an intermediate: it is stamped, and the STAMPED png
+	derivative is what gets served, so the unstampable original still never
+	leaves the server (an animated gif serves its first frame — attribution
+	beats animation).
+	"""
+	from PIL import Image  # lazy: keeps the module's import contract
+
+	with Image.open(source) as image:
+		out = io.BytesIO()
+		image.convert("RGBA").save(out, format="PNG")
+	return out.getvalue()
+
+
+def _stamped_image(asset_name: str, source: Path, member: str) -> tuple[bytes, str]:
+	"""(stamped image bytes, format token) for an image original, via the cache.
+
+	``stamp_image`` stamps PNG and JPEG only, so a gif/webp original goes
+	through ``_transcoded_png`` first; any other sniff result means the asset
+	holds no stampable image and fails closed. The cache entry is keyed on
+	the served format's suffix and mtime-checked against the source, exactly
+	like the PDF cache.
+	"""
+	with source.open("rb") as stream:
+		mime = sniff_document_magic(stream.read(SNIFF_WINDOW))
+	if mime == "image/png":
+		fmt = "png"
+	elif mime == "image/jpeg":
+		fmt = "jpeg"
+	elif mime in ("image/gif", "image/webp"):
+		fmt = "png"  # transcoded by build(); the derivative is a png
+	else:
+		frappe.throw(
+			_("Document asset {0} has no servable image.").format(asset_name), frappe.DoesNotExistError
+		)
+
+	def build() -> bytes:
+		payload = _transcoded_png(source) if mime in ("image/gif", "image/webp") else source.read_bytes()
+		stamped, _ = stamp_image(payload, *_member_identity(member))
+		return stamped
+
+	return _cached_derivative(asset_name, source, member, STAMPED_IMAGE_SUFFIX[fmt], build), fmt
 
 
 def _document_response(body: bytes, content_type: str, filename: str, *, inline: bool) -> Response:
@@ -399,21 +463,8 @@ def _document_response(body: bytes, content_type: str, filename: str, *, inline:
 	return response
 
 
-def _served_mime(head: bytes, office_type: str) -> str:
-	"""The content type of an original, decided by its bytes — never its name.
-
-	Office originals share the zip magic, so their flavour comes from the
-	row's ``office_type``; anything unrecognised serves as octet-stream
-	rather than a guessed type (``nosniff`` makes the claim binding).
-	"""
-	mime = sniff_document_magic(head)
-	if mime == "application/zip":
-		return OFFICE_TO_MIME.get(office_type or "", "application/octet-stream")
-	return mime or "application/octet-stream"
-
-
 def _log_download(asset_name: str, member: str) -> None:
-	"""Append the audit row for a served original (insert-only doctype)."""
+	"""Append the audit row for a served download (insert-only doctype)."""
 	frappe.get_doc(
 		{
 			"doctype": "LMS Download Log",
@@ -424,11 +475,24 @@ def _log_download(asset_name: str, member: str) -> None:
 	).insert(ignore_permissions=True)
 
 
-def _inline_pdf_name(original_name: str, asset: str) -> str:
-	"""The filename offered for an inline PDF view (office originals gain .pdf)."""
+def _stamped_pdf_name(original_name: str, asset: str) -> str:
+	"""The filename offered for a stamped PDF serve (office originals gain .pdf)."""
 	name = original_name or f"{asset}.pdf"
 	if Path(name).suffix.lower() != ".pdf":
 		name = f"{Path(name).stem}.pdf"
+	return name
+
+
+def _stamped_image_name(original_name: str, asset: str, fmt: str) -> str:
+	"""The filename offered for a stamped image serve.
+
+	The extension must describe the bytes actually served: a transcoded gif
+	or webp original is served as png, and the name follows the derivative.
+	"""
+	suffix = STAMPED_IMAGE_SUFFIX[fmt]
+	name = original_name or f"{asset}{suffix}"
+	if Path(name).suffix.lower() != suffix:
+		name = f"{Path(name).stem}{suffix}"
 	return name
 
 
@@ -438,13 +502,12 @@ def get_protected_document(asset: str = "", download: int = 0) -> Response:
 
 	The entitlement decision is ``can_view_document`` — fail closed, never
 	cached — and it runs on every fetch, so a revoked enrollment blocks the
-	very next request. ``download=1`` serves the *original* bytes, and only
-	when the asset carries ``allow_download``; every such serve appends an
-	``LMS Download Log`` row. Without ``download`` the member gets the
-	watermarked view: PDFs stamped per member (lms.lms.pdf_watermark, cached
-	under the asset's ``stamped`` dir), images their original bytes inline
-	(the viewer overlays its own watermark — there is no image stamping),
-	office kinds the stamped PDF derivative.
+	very next request. Every path serves the member's STAMPED derivative:
+	PDFs the stamped original, office kinds the stamped PDF derivative,
+	images a stamped png/jpeg (transcoded to png when the original is a
+	gif/webp). The original bytes never leave the server. ``download=1``
+	only adds the ``allow_download`` gate, an ``LMS Download Log`` row and
+	attachment disposition — it serves the same stamped bytes as the view.
 	"""
 	from frappe.utils import cint
 
@@ -464,52 +527,43 @@ def get_protected_document(asset: str = "", download: int = 0) -> Response:
 	if not original.is_file():
 		frappe.throw(_("Document asset {0} has no stored original.").format(asset), frappe.DoesNotExistError)
 
-	if cint(download):
-		if not cint(asset_row.allow_download):
-			# The flag is the instructor's decision, not the viewer's; an
-			# unflagged asset has no download path at all, only the stamped view.
-			frappe.throw(_("Document {0} is not downloadable.").format(asset), frappe.PermissionError)
-		original_bytes = original.read_bytes()
-		_log_download(asset, user)
-		return _document_response(
-			original_bytes,
-			_served_mime(original_bytes[:SNIFF_WINDOW], asset_row.office_type),
-			asset_row.original_name,
-			inline=False,
-		)
+	if cint(download) and not cint(asset_row.allow_download):
+		# The flag is the instructor's decision, not the viewer's; an
+		# unflagged asset has no download path at all, only the stamped view.
+		frappe.throw(_("Document {0} is not downloadable.").format(asset), frappe.PermissionError)
 
 	if asset_row.kind == "image":
-		# No image stamping exists: the protected viewer overlays its own
-		# watermark, so the original bytes are the inline view.
-		image_bytes = original.read_bytes()
-		return _document_response(
-			image_bytes,
-			_served_mime(image_bytes[:SNIFF_WINDOW], asset_row.office_type),
-			asset_row.original_name,
-			inline=True,
-		)
+		body, fmt = _stamped_image(asset, original, user)
+		content_type = STAMPED_IMAGE_MIME[fmt]
+		filename = _stamped_image_name(asset_row.original_name, asset, fmt)
+	else:
+		stamp_source = derivative_path(asset) if asset_row.kind == "office" else original
+		if not stamp_source.is_file():
+			frappe.throw(
+				_("Document asset {0} has no viewable PDF yet.").format(asset), frappe.DoesNotExistError
+			)
+		body = _stamped_pdf(asset, stamp_source, user)
+		content_type = "application/pdf"
+		filename = _stamped_pdf_name(asset_row.original_name, asset)
 
-	stamp_source = derivative_path(asset) if asset_row.kind == "office" else original
-	if not stamp_source.is_file():
-		frappe.throw(_("Document asset {0} has no viewable PDF yet.").format(asset), frappe.DoesNotExistError)
-	return _document_response(
-		_stamped_pdf(asset, stamp_source, user),
-		"application/pdf",
-		_inline_pdf_name(asset_row.original_name, asset),
-		inline=True,
-	)
+	if cint(download):
+		# Logged after the stamped bytes exist: a stamp failure must not
+		# append a row for a download that never happened.
+		_log_download(asset, user)
+		return _document_response(body, content_type, filename, inline=False)
+	return _document_response(body, content_type, filename, inline=True)
 
 
 def documents_cache_sweep() -> None:
 	"""Daily scheduler entry: prune stale stamped caches (never the originals).
 
 	Walks ``<site>/private/documents/<asset>/stamped/`` and unlinks cached
-	pdfs (and any ``.tmp`` a crashed serve left behind) older than
-	``STAMPED_CACHE_DAYS`` site-config days (default 30), then drops a
-	``stamped`` dir the sweep left empty. Originals and office derivatives
-	are rebuild sources, never cache, and are not touched; a swept stamp
-	rebuilds on that member's next view. A missing root is a site with no
-	documents — nothing to do.
+	derivatives (pdf, png, jpg — and any ``.tmp`` a crashed serve left
+	behind) older than ``STAMPED_CACHE_DAYS`` site-config days (default 30),
+	then drops a ``stamped`` dir the sweep left empty. Originals and office
+	derivatives are rebuild sources, never cache, and are not touched; a
+	swept stamp rebuilds on that member's next view. A missing root is a
+	site with no documents — nothing to do.
 	"""
 	from frappe.utils import cint
 
@@ -519,7 +573,7 @@ def documents_cache_sweep() -> None:
 	if not root.is_dir():
 		return
 	for cache in root.glob(f"*/{STAMPED_DIR_NAME}/*"):
-		if not (cache.name.endswith(".pdf") or cache.name.endswith(".tmp")):
+		if not cache.name.endswith((".pdf", ".png", ".jpg", ".tmp")):
 			continue
 		try:
 			stale = cache.stat().st_mtime < cutoff

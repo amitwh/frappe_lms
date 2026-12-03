@@ -4,10 +4,11 @@
 """Integration tests for protected-document serving (bench/CI only).
 
 Same contract as lms/lms/test_api_media_playback.py: the files are
-fabricated on disk (a real reportlab PDF, a magic-correct PNG, a real
+fabricated on disk (a real reportlab PDF, a real Pillow PNG, a real
 minimal docx zip) instead of uploaded, so the tests exercise exactly what
 Task D2 owns — the entitlement decision, the download flag + audit log, and
-the per-member stamped view with its mtime-invalidated cache. Serving is
+the per-member stamped derivative (PDFs and images alike) with its
+mtime-invalidated cache; no path serves the original bytes. Serving is
 asserted on the werkzeug ``Response`` the endpoint returns, the object
 frappe's handler passes straight to the wire (frappe/handler.py ``handle``).
 
@@ -28,6 +29,7 @@ from zipfile import ZipFile, ZipInfo
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from PIL import Image
 from pypdf import PdfReader
 from reportlab.pdfgen import canvas
 from werkzeug.wrappers import Response
@@ -38,6 +40,7 @@ from lms.lms.api_documents import (
 	create_document_asset,
 	documents_cache_sweep,
 	get_protected_document,
+	stamp_image,
 	stamped_path,
 )
 from lms.lms.document_paths import derivative_path, original_path, original_url
@@ -62,9 +65,21 @@ def make_source_pdf(marker: str = SOURCE_MARKER, page_count: int = 2) -> bytes:
 	return buf.getvalue()
 
 
+def _encoded_image(fmt: str, fill, size=(600, 400)) -> bytes:
+	"""A real single-colour image in ``fmt`` (Pillow output, stable bytes)."""
+	buf = io.BytesIO()
+	Image.new("RGB", size, fill).save(buf, format=fmt)
+	return buf.getvalue()
+
+
 def make_png() -> bytes:
-	"""Bytes whose magic sniffs as image/png (the classifier reads magic only)."""
-	return b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+	"""A real PNG original — the stamping path opens it with Pillow."""
+	return _encoded_image("PNG", (200, 30, 30))
+
+
+def make_gif() -> bytes:
+	"""A real GIF original — served as a stamped (transcoded) PNG derivative."""
+	return _encoded_image("GIF", (10, 200, 10), size=(60, 40))
 
 
 def make_docx() -> bytes:
@@ -288,7 +303,7 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 		# is the whole trace the attempt leaves.
 		self.assertFalse(stamped_path(asset, self.learner.email).exists())
 
-	def test_flagged_download_serves_original_bytes_and_logs(self):
+	def test_flagged_download_serves_stamped_bytes_and_logs(self):
 		asset = self._make_asset(kind="pdf", allow_download=1, data=make_source_pdf("ORIGINAL"))
 		self._referencing_lesson(asset)
 		self._enroll_learner()
@@ -298,7 +313,12 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 		self.assertIsInstance(response, Response)
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(response.mimetype, "application/pdf")
-		self.assertEqual(response.data, make_source_pdf("ORIGINAL"))
+		# A flagged download carries the member's stamp too: the original
+		# bytes are never what goes out, on any path.
+		self.assertNotEqual(response.data, make_source_pdf("ORIGINAL"))
+		text = pdf_text(response.data)
+		self.assertIn(self.learner.email, text)
+		self.assertIn("ORIGINAL", text)  # the content survives under the stamp
 		self.assertTrue(response.headers["Content-Disposition"].startswith("attachment"))
 		self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
 		self.assertEqual(response.headers["Cache-Control"], "no-cache")
@@ -307,17 +327,22 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 		self.assertEqual(len(logs), 1)
 		self.assertIsNotNone(logs[0].logged_at)
 
-	def test_office_original_downloads_with_office_mime(self):
+	def test_office_flagged_download_serves_the_stamped_pdf(self):
 		asset = self._make_asset(kind="office", office_type="docx", allow_download=1)
 		self._referencing_lesson(asset)
 		self._enroll_learner()
 
 		response = self._serve(self.learner.email, asset, download=1)
 
-		self.assertEqual(
-			response.mimetype, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-		)
-		self.assertEqual(response.data, make_docx())
+		# The office original (the docx) never leaves the server either: a
+		# flagged download serves the stamped PDF derivative of it.
+		self.assertEqual(response.mimetype, "application/pdf")
+		self.assertNotEqual(response.data, make_docx())
+		text = pdf_text(response.data)
+		self.assertIn(self.learner.email, text)
+		self.assertIn(SOURCE_MARKER, text)
+		self.assertTrue(response.headers["Content-Disposition"].startswith("attachment"))
+		self.assertIn("spec.pdf", response.headers["Content-Disposition"])
 
 	def test_revoked_enrollment_blocks_view_and_download(self):
 		asset = self._make_asset(allow_download=1)
@@ -380,7 +405,7 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 		self.assertIn(SOURCE_MARKER, text)
 		self.assertNotIn("d2-standin", text)
 
-	def test_image_view_serves_original_bytes_inline(self):
+	def test_image_view_serves_stamped_bytes_inline(self):
 		asset = self._make_asset(kind="image")
 		self._referencing_lesson(asset)
 		self._enroll_learner()
@@ -388,11 +413,62 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 		response = self._serve(self.learner.email, asset)
 
 		self.assertEqual(response.mimetype, "image/png")
-		self.assertEqual(response.data, make_png())
+		# The original bytes are never the view: the served png is the
+		# member's stamped derivative.
+		self.assertNotEqual(response.data, make_png())
+		with Image.open(io.BytesIO(response.data)) as served:
+			self.assertEqual(served.format, "PNG")
 		self.assertTrue(response.headers["Content-Disposition"].startswith("inline"))
 		self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
-		# No image stamping: nothing may have landed in a stamped cache.
-		self.assertFalse(stamped_path(asset, self.learner.email).exists())
+		self.assertEqual(response.headers["Cache-Control"], "no-cache")
+		# Same cache pattern as PDFs: one stamped derivative per member,
+		# mtime-keyed under the asset's stamped dir.
+		cache = stamped_path(asset, self.learner.email, ".png")
+		self.assertTrue(cache.is_file())
+		self.assertEqual(cache.read_bytes(), response.data)
+
+	def test_image_flagged_download_serves_stamped_attachment_and_logs(self):
+		asset = self._make_asset(kind="image", allow_download=1)
+		self._referencing_lesson(asset)
+		self._enroll_learner()
+
+		response = self._serve(self.learner.email, asset, download=1)
+
+		self.assertEqual(response.mimetype, "image/png")
+		self.assertNotEqual(response.data, make_png())  # stamped, not the original
+		self.assertTrue(response.headers["Content-Disposition"].startswith("attachment"))
+		self.assertIn("site.png", response.headers["Content-Disposition"])
+		logs = self._download_logs(asset, self.learner.email)
+		self.assertEqual(len(logs), 1)
+
+	def test_gif_view_serves_a_stamped_png_derivative(self):
+		# A gif cannot carry a stamp: it is transcoded, and the STAMPED png
+		# derivative is served — the gif original never leaves the server,
+		# and the offered filename follows the served bytes.
+		asset = self._make_asset(kind="image", data=make_gif())
+		frappe.db.set_value("LMS Document Asset", asset, "original_name", "diagram.gif")
+		self._referencing_lesson(asset)
+		self._enroll_learner()
+
+		response = self._serve(self.learner.email, asset)
+
+		self.assertEqual(response.mimetype, "image/png")
+		self.assertNotEqual(response.data, make_gif())
+		self.assertTrue(stamped_path(asset, self.learner.email, ".png").is_file())
+		self.assertIn("diagram.png", response.headers["Content-Disposition"])
+
+	def test_stamped_image_cache_is_reused_across_views(self):
+		asset = self._make_asset(kind="image")
+		self._referencing_lesson(asset)
+		self._enroll_learner()
+
+		with patch("lms.lms.api_documents.stamp_image", wraps=stamp_image) as stamp:
+			first = self._serve(self.learner.email, asset)
+			second = self._serve(self.learner.email, asset)
+
+		self.assertEqual(stamp.call_count, 1)  # the second view hit the cache
+		self.assertEqual(first.data, second.data)
+		self.assertTrue(stamped_path(asset, self.learner.email, ".png").is_file())
 
 	def test_office_ready_view_serves_stamped_derivative(self):
 		asset = self._make_asset(kind="office", office_type="docx", data=make_docx())
@@ -563,8 +639,10 @@ class TestCreateDocumentAsset(DocumentServingTestUtils):
 
 
 class TestDocumentsCacheSweep(DocumentServingTestUtils):
-	def _stamped_file(self, asset, member, age_days=None, name=None):
-		cache = stamped_path(asset, member) if name is None else stamped_path(asset, member).with_name(name)
+	def _stamped_file(self, asset, member, age_days=None, name=None, ext=".pdf"):
+		cache = stamped_path(asset, member, ext)
+		if name is not None:
+			cache = cache.with_name(name)
 		cache.parent.mkdir(parents=True, exist_ok=True)
 		cache.write_bytes(b"%PDF-1.4 cached stamp")
 		if age_days is not None:
@@ -575,6 +653,7 @@ class TestDocumentsCacheSweep(DocumentServingTestUtils):
 	def test_prunes_stale_caches_and_keeps_fresh_ones(self):
 		asset = self._make_asset(kind="pdf")
 		stale = self._stamped_file(asset, self.learner.email, age_days=45)
+		stale_png = self._stamped_file(asset, self.learner.email, age_days=45, ext=".png")
 		fresh = self._stamped_file(asset, self.other_learner.email)
 		crashtmp = self._stamped_file(asset, self.learner.email, age_days=45, name="orphan.tmp")
 		original = original_path(asset, ".pdf")
@@ -582,6 +661,7 @@ class TestDocumentsCacheSweep(DocumentServingTestUtils):
 		documents_cache_sweep()
 
 		self.assertFalse(stale.exists())
+		self.assertFalse(stale_png.exists())  # image stamp caches prune too
 		self.assertFalse(crashtmp.exists())
 		self.assertTrue(fresh.exists())
 		self.assertTrue(original.is_file())  # originals are never cache
