@@ -606,6 +606,17 @@ const getSidebarItems = (forMobile = false) => {
 					activeFor: ['Statistics'],
 				},
 				{
+					label: 'Leaderboard',
+					icon: 'Trophy',
+					to: 'Leaderboard',
+					activeFor: ['Leaderboard'],
+					// The board's API is students-and-logged-in only, so it is
+					// not offered to a guest.
+					condition: () => {
+						return userResource?.data
+					},
+				},
+				{
 					label: 'Contact Us',
 					icon: settings.data?.contact_us_url ? 'Headset' : 'Mail',
 					to: settings.data?.contact_us_url
