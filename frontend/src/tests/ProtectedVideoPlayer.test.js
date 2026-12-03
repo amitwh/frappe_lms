@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // default export (constructor, isSupported, Events, ErrorTypes) and instance
 // methods, so a fake class exercising exactly those stands in for the library.
 const hlsInstances = vi.hoisted(() => [])
+// Tests for Safari's native engine flip this to false (no MSE on iOS).
+const hlsState = vi.hoisted(() => ({ mseSupported: true }))
 
 vi.mock('hls.js', () => {
 	class MockHls {
@@ -19,7 +21,7 @@ vi.mock('hls.js', () => {
 		}
 
 		static isSupported() {
-			return true
+			return hlsState.mseSupported
 		}
 
 		static get Events() {
@@ -71,16 +73,19 @@ vi.mock('hls.js', () => {
 })
 
 // The playlist fetch is mocked at the module boundary, one queued outcome per
-// call; entries without an `ok` succeed with `text`.
+// call; entries without an `ok` succeed with `text`. The vi.fn handle is kept
+// on the hoisted object so a test can override one call with a promise it
+// settles by hand (the unmount race).
 const playlistMock = vi.hoisted(() => ({
 	text: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n/api/method/lms.lms.api_media.get_media_playlist_file?asset=MA-2026-00001&name=v0.m3u8&pt=token-one\n',
 	queue: [],
 	calls: [],
+	fetch: null,
 }))
 
 vi.mock('@/utils/mediaClient', async (importOriginal) => ({
 	...(await importOriginal()),
-	fetchMediaPlaylist: vi.fn(async (asset) => {
+	fetchMediaPlaylist: (playlistMock.fetch = vi.fn(async (asset) => {
 		playlistMock.calls.push(asset)
 		const next = playlistMock.queue.shift() ?? {
 			ok: true,
@@ -92,7 +97,7 @@ vi.mock('@/utils/mediaClient', async (importOriginal) => ({
 			throw error
 		}
 		return next.text
-	}),
+	})),
 }))
 
 import ProtectedVideoPlayer from '@/components/ProtectedVideoPlayer.vue'
@@ -129,10 +134,22 @@ const mountPlayer = (props = {}, options = {}) =>
 		},
 	})
 
+// Safari's answers: no MSE, but native HLS support. jsdom reports neither —
+// canPlayType returns '' — so the test supplies both signals itself.
+const forceNativeHls = () => ({
+	canPlayType: vi
+		.spyOn(HTMLMediaElement.prototype, 'canPlayType')
+		.mockReturnValue('maybe'),
+	load: vi
+		.spyOn(HTMLMediaElement.prototype, 'load')
+		.mockImplementation(() => {}),
+})
+
 beforeEach(() => {
 	playlistMock.queue = []
 	playlistMock.calls = []
 	hlsInstances.length = 0
+	hlsState.mseSupported = true
 	blobCount = 0
 	// jsdom does not implement the object-URL factory; the player only needs
 	// opaque unique strings it can hand to hls.js and later revoke.
@@ -300,6 +317,119 @@ describe('ProtectedVideoPlayer', () => {
 		await expect(blobs[1].text()).resolves.toContain('token-three')
 		expect(wrapper.vm.status).toBe('ready')
 		wrapper.unmount()
+	})
+
+	it('test_remint_on_native_hls_attach_error', async () => {
+		// iOS Safari: no MSE, so the blob plays through the native engine and
+		// a refused segment (expired token) surfaces only as the video's
+		// error event — here before the first frame, while the attach promise
+		// is still settling and `minting` is held.
+		const spies = forceNativeHls()
+		hlsState.mseSupported = false
+		playlistMock.queue = [
+			{ ok: true, text: PLAYLIST_MASTER },
+			{
+				ok: true,
+				text: PLAYLIST_MASTER.replace('token-one', 'token-two'),
+			},
+		]
+		const wrapper = mountPlayer()
+		await flushPromises()
+		await flushPromises()
+
+		wrapper.get('video').element.dispatchEvent(new Event('error'))
+		await flushPromises()
+		await flushPromises()
+
+		// The rejection released the attach, one re-mint fired and its fresh
+		// playlist became the new native source (still no hls.js instance).
+		expect(playlistMock.calls).toHaveLength(2)
+		const blobs = URL.createObjectURL.mock.calls.map(([blob]) => blob)
+		expect(blobs).toHaveLength(2)
+		await expect(blobs[1].text()).resolves.toContain('token-two')
+		expect(hlsInstances).toHaveLength(0)
+
+		// A second failure exhausts the once-only budget: the error state
+		// renders and `minting` released, so Try again is not deadlocked.
+		wrapper.get('video').element.dispatchEvent(new Event('error'))
+		await flushPromises()
+		await flushPromises()
+		expect(wrapper.vm.status).toBe('error')
+		expect(wrapper.get('[role="alert"]').text()).not.toBe('')
+
+		wrapper.get('[role="alert"] button').trigger('click')
+		await flushPromises()
+		expect(playlistMock.calls).toHaveLength(3)
+
+		wrapper.unmount()
+		spies.canPlayType.mockRestore()
+		spies.load.mockRestore()
+	})
+
+	it('test_remint_on_native_hls_playback_error', async () => {
+		// Same engine, later failure: the attach had settled (metadata fired)
+		// and playback was running when the token expired. The video's error
+		// handler must run the same re-mint-once flow mid-playback.
+		const spies = forceNativeHls()
+		hlsState.mseSupported = false
+		playlistMock.queue = [
+			{ ok: true, text: PLAYLIST_MASTER },
+			{
+				ok: true,
+				text: PLAYLIST_MASTER.replace('token-one', 'token-two'),
+			},
+		]
+		const wrapper = mountPlayer()
+		await flushPromises()
+		await flushPromises()
+
+		wrapper.get('video').element.dispatchEvent(new Event('loadedmetadata'))
+		await flushPromises()
+		expect(wrapper.vm.status).toBe('ready')
+
+		wrapper.get('video').element.dispatchEvent(new Event('error'))
+		await flushPromises()
+		await flushPromises()
+
+		expect(playlistMock.calls).toHaveLength(2)
+		const blobs = URL.createObjectURL.mock.calls.map(([blob]) => blob)
+		await expect(blobs[1].text()).resolves.toContain('token-two')
+
+		// The budget is shared with the attach path: a second error during
+		// the re-minted attach surfaces the error state, never a third mint.
+		wrapper.get('video').element.dispatchEvent(new Event('error'))
+		await flushPromises()
+		await flushPromises()
+		expect(playlistMock.calls).toHaveLength(2)
+		expect(wrapper.vm.status).toBe('error')
+
+		wrapper.unmount()
+		spies.canPlayType.mockRestore()
+		spies.load.mockRestore()
+	})
+
+	it('test_unmount_during_mint_does_not_construct_hls', async () => {
+		// The mint fetch is still pending when the component unmounts (the
+		// destroy hook sees a null hlsInstance); resolving it later must not
+		// attach a source — the instance built against the detached video
+		// would download the VOD with nothing left to destroy it.
+		let resolveFetch
+		playlistMock.fetch.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					resolveFetch = resolve
+				})
+		)
+		const wrapper = mountPlayer()
+		await flushPromises()
+
+		wrapper.unmount()
+		resolveFetch(PLAYLIST_MASTER)
+		await flushPromises()
+		await flushPromises()
+
+		expect(hlsInstances).toHaveLength(0)
+		expect(URL.createObjectURL.mock.calls).toHaveLength(0)
 	})
 
 	it('test_lessoncontent_renders_protected_video_block', async () => {

@@ -20,6 +20,7 @@
 			@timeupdate="syncTime"
 			@loadedmetadata="syncDuration"
 			@durationchange="syncDuration"
+			@error="onVideoError"
 		></video>
 
 		<!-- Forensic watermark: the learner's own identity, faint, untouchable
@@ -287,10 +288,29 @@ let playlistUrl: string | null = null
 let remintAttempts = 0
 let mediaRecoveryTried = false
 let minting = false
+// Set at unmount: an in-flight mint must abort instead of attaching a fresh
+// source to the dead component — the hls instance that would build against
+// the detached video is never destroyed.
+let disposed = false
 
 const showErrorState = (message: string): void => {
 	errorText.value = message
 	status.value = 'error'
+}
+
+// Safari's native HLS exposes no HTTP status for its playlist and segment
+// fetches: the page only ever sees the video's error event. On this
+// token-gated source an expired token is the dominant failure, so the
+// rejection carries the same remint-eligible marker a refused mint fetch
+// sets, and the once-only re-mint budget in mintAndAttach applies unchanged.
+const nativeHlsError = (): Error & { status?: number } => {
+	const error: Error & { status?: number } = new Error(
+		`native HLS playback failed (code ${
+			videoRef.value?.error?.code ?? 'unknown'
+		})`
+	)
+	error.status = 403
+	return error
 }
 
 const attachSource = async (url: string, resume: boolean): Promise<void> => {
@@ -301,6 +321,7 @@ const attachSource = async (url: string, resume: boolean): Promise<void> => {
 		// protected video never pay for the library.
 		;({ default: HlsCtor } = await import('hls.js'))
 	}
+	if (disposed) return
 
 	if (HlsCtor.isSupported()) {
 		if (!hlsInstance) {
@@ -325,14 +346,26 @@ const attachSource = async (url: string, resume: boolean): Promise<void> => {
 		// absolute by the time they get here.
 		const resumeAt = resume ? video.currentTime : 0
 		const wasPlaying = resume && !video.paused && !video.ended
-		await new Promise<void>((resolve) => {
-			const onMetadata = () => {
+		await new Promise<void>((resolve, reject) => {
+			const settle = () => {
 				video.removeEventListener('loadedmetadata', onMetadata)
+				video.removeEventListener('error', onAttachError)
+			}
+			const onMetadata = () => {
+				settle()
 				if (resumeAt > 0) video.currentTime = resumeAt
 				if (wasPlaying) video.play()?.catch(() => {})
 				resolve()
 			}
+			// A refused segment (expired token) surfaces only as this event;
+			// without a rejection the awaited promise — and with it `minting`
+			// — would never settle and the failure would go unhandled.
+			const onAttachError = () => {
+				settle()
+				reject(nativeHlsError())
+			}
 			video.addEventListener('loadedmetadata', onMetadata)
+			video.addEventListener('error', onAttachError)
 			video.src = url
 			video.load()
 		})
@@ -369,6 +402,21 @@ const onHlsError = (_event: unknown, data: any): void => {
 	}
 }
 
+// Mid-playback failures of the native engine get the same once-only re-mint
+// onHlsError gives the hls.js path. Only the native engine reports through
+// the video element — when hls.js owns the media it errors via onHlsError —
+// and errors arriving while a mint/attach is still settling are routed by
+// that flow's own rejection instead, so both guards.
+const onVideoError = (): void => {
+	if (hlsInstance || minting) return
+	if (remintAttempts < MAX_REMINT_ATTEMPTS) {
+		remintAttempts += 1
+		void mintAndAttach({ resume: true })
+	} else {
+		showErrorState(errorTextFor(videoRef.value?.error ?? new Error()))
+	}
+}
+
 const mintAndAttach = async ({ resume = false } = {}): Promise<void> => {
 	if (minting || !props.asset) return
 	minting = true
@@ -377,6 +425,8 @@ const mintAndAttach = async ({ resume = false } = {}): Promise<void> => {
 			// Re-mints must bypass any cached copy of the identical URL.
 			bust: resume ? `${Date.now()}` : '',
 		})
+		// Unmounted while the mint was in flight: nothing left to attach to.
+		if (disposed) return
 		await attachSource(playlistObjectUrl(text), resume)
 		remintAttempts = 0
 		mediaRecoveryTried = false
@@ -474,6 +524,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+	disposed = true
 	if (watermarkTimer) clearInterval(watermarkTimer)
 	hlsInstance?.destroy()
 	hlsInstance = null
