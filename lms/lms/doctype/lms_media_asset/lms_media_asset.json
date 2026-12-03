@@ -1,0 +1,156 @@
+{
+ "actions": [],
+ "autoname": "format:MA-{YYYY}-{#####}",
+ "creation": "2026-12-03 11:55:04.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "original_name",
+  "media_file",
+  "column_break_file",
+  "mime_type",
+  "owner_user",
+  "section_break_pipeline",
+  "status",
+  "is_preview_asset",
+  "column_break_pipeline",
+  "total_size_bytes",
+  "received_bytes",
+  "duration_seconds",
+  "section_break_error",
+  "error"
+ ],
+ "fields": [
+  {
+   "fieldname": "original_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Original Name",
+   "reqd": 1
+  },
+  {
+   "fieldname": "media_file",
+   "fieldtype": "Attach",
+   "label": "Media File"
+  },
+  {
+   "fieldname": "column_break_file",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "mime_type",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "MIME Type",
+   "options": "video/mp4\nvideo/quicktime\nvideo/x-matroska"
+  },
+  {
+   "fieldname": "owner_user",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Owner",
+   "options": "User"
+  },
+  {
+   "fieldname": "section_break_pipeline",
+   "fieldtype": "Section Break"
+  },
+  {
+   "default": "Uploading",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Uploading\nUploaded\nProcessing\nReady\nFailed"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_preview_asset",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Preview Asset"
+  },
+  {
+   "fieldname": "column_break_pipeline",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "total_size_bytes",
+   "fieldtype": "Long Int",
+   "in_list_view": 1,
+   "label": "Total Size (Bytes)"
+  },
+  {
+   "default": "0",
+   "fieldname": "received_bytes",
+   "fieldtype": "Long Int",
+   "label": "Received (Bytes)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "duration_seconds",
+   "fieldtype": "Float",
+   "label": "Duration (Seconds)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_error",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "error",
+   "fieldtype": "Small Text",
+   "label": "Error",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-03 11:55:04.000000",
+ "modified_by": "Administrator",
+ "module": "LMS",
+ "name": "LMS Media Asset",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Moderator",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "LMS Student"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "original_name"
+}
