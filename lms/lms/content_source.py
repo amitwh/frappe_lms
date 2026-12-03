@@ -40,7 +40,11 @@ _MD_BOLD = re.compile(r"\*\*(.+?)\*\*")
 _MD_ITALIC = re.compile(r"\*([^*]+)\*")
 _MD_CODE = re.compile(r"`([^`]+)`")
 _MD_LINK = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)")
-_MD_CODE_SLOT = re.compile("\x00(\\d+)\x00")
+# Private-use characters mark a stashed code span. A NUL sentinel could collide
+# with a literal NUL in the source and crash the restore with an IndexError.
+_CODE_SLOT_START = "\ue000"
+_CODE_SLOT_END = "\ue001"
+_MD_CODE_SLOT = re.compile(_CODE_SLOT_START + r"(\d+)" + _CODE_SLOT_END)
 
 _PAPER_TITLE = re.compile(r"^#\s+Quiz:\s*(.+?)\s*$")
 _PAPER_PASSING = re.compile(r"^passing:\s*(\d+)\s*$")
@@ -55,10 +59,16 @@ _PAPER_ANSWER = re.compile(r"^ans:\s*(.*)$")
 _PAPER_EXPLANATION = re.compile(r"^>\s*(?:Explanation:\s*)?(.*)$")
 
 QUESTION_TYPES = {"choices": "Choices", "input": "User Input", "open": "Open Ended"}
+MAX_PAPER_OPTIONS = 10
 
 
 def _escape_text(text):
-	"""Escape text-node characters; ampersand first so entities stay intact."""
+	"""Escape text-node characters; ampersand first so entities stay intact.
+
+	Code and table-cell text is STORED in this escaped form, the same convention
+	the editor writes (frontend escapeForStorage): the lesson save sanitizes any
+	string holding a raw "<" or ">" and truncates it at a tag-like "<".
+	"""
 	return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
@@ -68,7 +78,7 @@ def _inline_md(text):
 
 	def _stash(match):
 		code_spans.append(match.group(1))
-		return f"\x00{len(code_spans) - 1}\x00"
+		return f"{_CODE_SLOT_START}{len(code_spans) - 1}{_CODE_SLOT_END}"
 
 	out = _escape_text(text)
 	out = _MD_CODE.sub(_stash, out)
@@ -98,14 +108,14 @@ def markdown_to_blocks(md_text):
 		fence = _MD_FENCE.match(stripped)
 		if fence:
 			code, i = _md_collect_code(lines, i + 1)
-			blocks.append({"type": "codeBox", "data": {"code": code, "language": fence.group(1)}})
+			blocks.append(
+				{"type": "codeBox", "data": {"code": _escape_text(code), "language": fence.group(1)}}
+			)
 			continue
 		heading = _MD_HEADING.match(line)
 		if heading:
 			level = min(max(len(heading.group(1)), 2), 4)
-			blocks.append(
-				{"type": "header", "data": {"text": _inline_md(heading.group(2)), "level": level}}
-			)
+			blocks.append({"type": "header", "data": {"text": _inline_md(heading.group(2)), "level": level}})
 			i += 1
 			continue
 		image = _MD_IMAGE_LINE.match(stripped)
@@ -204,7 +214,22 @@ _DROP_TAGS = frozenset(
 	}
 )
 _VOID_TAGS = frozenset(
-	{"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+	{
+		"area",
+		"base",
+		"br",
+		"col",
+		"embed",
+		"hr",
+		"img",
+		"input",
+		"link",
+		"meta",
+		"param",
+		"source",
+		"track",
+		"wbr",
+	}
 )
 _INLINE_TAGS = frozenset(
 	{
@@ -332,7 +357,7 @@ class _PreFrame:
 		self.parts = []
 
 	def close(self):
-		code = "".join(self.parts).strip("\n")
+		code = _escape_text("".join(self.parts).strip("\n"))
 		if code:
 			self.out.append({"type": "codeBox", "data": {"code": code, "language": ""}})
 
@@ -378,7 +403,7 @@ class _CellFrame:
 		self.parts = []
 
 	def close(self):
-		self.row.cells.append(_collapse("".join(self.parts)))
+		self.row.cells.append(_escape_text(_collapse("".join(self.parts))))
 
 
 class _BlockParser(HTMLParser):
@@ -413,7 +438,7 @@ class _BlockParser(HTMLParser):
 				if tag in _DROP_TAGS and tag not in _VOID_TAGS:
 					self.stack.append(_DropFrame(tag))
 				return
-			if isinstance(frame, (_PreFrame, _CellFrame, _BlockquoteFrame)):
+			if isinstance(frame, _PreFrame | _CellFrame | _BlockquoteFrame):
 				return
 			if isinstance(frame, _TableFrame):
 				if tag == "tr":
@@ -468,11 +493,11 @@ class _BlockParser(HTMLParser):
 				self.stack.append(
 					_InlineScope(
 						tag,
-						lambda text, out=frame.out, lvl=level: out.append(
-							{"type": "header", "data": {"text": text, "level": lvl}}
-						)
-						if text
-						else None,
+						lambda text, out=frame.out, lvl=level: (
+							out.append({"type": "header", "data": {"text": text, "level": lvl}})
+							if text
+							else None
+						),
 					)
 				)
 			elif tag in ("ul", "ol"):
@@ -510,9 +535,9 @@ class _BlockParser(HTMLParser):
 
 	def handle_data(self, data):
 		frame = self.stack[-1]
-		if isinstance(frame, (_PreFrame, _CellFrame, _BlockquoteFrame)):
+		if isinstance(frame, _PreFrame | _CellFrame | _BlockquoteFrame):
 			frame.parts.append(data)
-		elif isinstance(frame, (_DropFrame, _TableFrame, _RowFrame, _ListFrame)):
+		elif isinstance(frame, _DropFrame | _TableFrame | _RowFrame | _ListFrame):
 			pass
 		elif isinstance(frame, _InlineTagFrame):
 			frame.scope.append(_escape_text(data))
@@ -559,6 +584,8 @@ def parse_question_paper(paper_md):
 			passing_match = _PAPER_PASSING.match(line)
 			if passing_match and passing_percentage is None:
 				passing_percentage = int(passing_match.group(1))
+				if passing_percentage > 100:
+					raise ValueError(f"passing: {passing_percentage} is above 100")
 				continue
 		question_match = _PAPER_QUESTION.match(line)
 		plain_match = None if question_match else _PAPER_QUESTION_PLAIN.match(line)
@@ -573,6 +600,8 @@ def parse_question_paper(paper_md):
 			_feed_question_line(current, line)
 	if current is not None:
 		_finalize_question(current, questions)
+	if title and not questions:
+		raise ValueError("The paper has a title but no questions")
 	return {"title": title, "passing_percentage": passing_percentage, "questions": questions}
 
 
@@ -585,13 +614,16 @@ def _new_question(number, rest):
 	marks_match = _PAPER_MARKS.search(meta)
 	type_match = _PAPER_TYPE.search(meta)
 	if type_match and type_match.group(1) not in QUESTION_TYPES:
-		raise ValueError(f"Q{number}: unknown question type \"{type_match.group(1)}\"")
+		raise ValueError(f'Q{number}: unknown question type "{type_match.group(1)}"')
 	question_type = QUESTION_TYPES[type_match.group(1)] if type_match else QUESTION_TYPES["choices"]
+	marks = int(marks_match.group(1)) if marks_match else 1
+	if marks < 1:
+		raise ValueError(f"Q{number}: marks must be at least 1")
 	return {
 		"number": number,
 		"question": question_text.strip(),
 		"type": question_type,
-		"marks": int(marks_match.group(1)) if marks_match else 1,
+		"marks": marks,
 		"options": [],
 		"correct": [],
 		"answers": [],
@@ -626,12 +658,20 @@ def _finalize_question(question, questions):
 	question_type = question["type"]
 	if question_type == "Choices":
 		if not question["correct"]:
-			raise ValueError(f"Q{number}: no option is marked correct with \"- [x]\"")
+			raise ValueError(f'Q{number}: no option is marked correct with "- [x]"')
+		if len(question["options"]) < 2:
+			raise ValueError(f"Q{number}: Choices questions need at least two options")
+		if len(question["options"]) > MAX_PAPER_OPTIONS:
+			raise ValueError(f"Q{number}: a question takes at most {MAX_PAPER_OPTIONS} options")
+		if len(set(question["options"])) != len(question["options"]):
+			raise ValueError(f"Q{number}: Choices question has duplicate options")
 	elif question_type == "User Input":
 		if question["options"]:
-			raise ValueError(f"Q{number}: User Input questions take \"ans:\" lines, not options")
+			raise ValueError(f'Q{number}: User Input questions take "ans:" lines, not options')
 		if not question["answers"]:
-			raise ValueError(f"Q{number}: User Input question has no \"ans:\" line")
+			raise ValueError(f'Q{number}: User Input question has no "ans:" line')
+		if len(question["answers"]) > MAX_PAPER_OPTIONS:
+			raise ValueError(f"Q{number}: a question takes at most {MAX_PAPER_OPTIONS} accepted answers")
 	elif question["options"]:
 		raise ValueError(f"Q{number}: Open Ended questions must not have options")
 	questions.append(

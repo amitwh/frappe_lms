@@ -71,16 +71,44 @@ class TestMarkdownToBlocks(unittest.TestCase):
 		)
 
 	def test_md_codeblock_and_image(self):
-		md = "```python\nprint(1)\n```\n\n![A caption](/img/x.png)"
+		md = "```python\nif (a<b) { x }\n```\n\n![A caption](/img/x.png)"
 		blocks = markdown_to_blocks(md)
 		self.assertEqual(
 			blocks[0],
-			{"type": "codeBox", "data": {"code": "print(1)", "language": "python"}},
+			# Code is stored entity-escaped, the editor's own storage form.
+			{"type": "codeBox", "data": {"code": "if (a&lt;b) { x }", "language": "python"}},
 		)
 		self.assertEqual(
 			blocks[1],
 			{"type": "image", "data": {"url": "/img/x.png", "caption": "A caption"}},
 		)
+
+	def test_md_code_survives_lesson_sanitizer(self):
+		# The lesson save runs nh3 over any stored string holding a raw "<" or
+		# ">", and a "<" followed by a letter is tokenised as a tag start, so
+		# raw code would be truncated. The stored form must hold entities only.
+		blocks = markdown_to_blocks("```js\nif (a<b) { x }\n```")
+		stored = blocks[0]["data"]["code"]
+		self.assertEqual(stored, "if (a&lt;b) { x }")
+		self.assertNotIn("<", stored)
+		self.assertNotIn(">", stored)
+		try:
+			import nh3
+		except ImportError:
+			nh3 = None
+		if nh3 is not None:
+			self.assertIn("if (a&lt;b) { x }", nh3.clean(stored))
+		else:
+			# Without nh3 to run, prove the property the sanitizer relies on:
+			# no raw "<" is stored, so no tag start can be tokenised.
+			self.assertIn("&lt;", stored)
+
+	def test_md_code_span_sentinel_never_collides(self):
+		# A literal NUL in the source once matched the code-span sentinel and
+		# crashed the restore with an IndexError; the sentinels are now
+		# private-use characters no authored source contains.
+		blocks = markdown_to_blocks("a \x005\x00 b and `code`")
+		self.assertEqual(blocks[0]["data"]["text"], "a \x005\x00 b and <code>code</code>")
 
 	def test_md_blank_line_separates_paragraphs(self):
 		blocks = markdown_to_blocks("first para\ncontinues\n\nsecond para")
@@ -97,10 +125,10 @@ class TestHtmlToBlocks(unittest.TestCase):
 			"<h1>Doc</h1>"
 			"<p>Hello <b>world</b></p>"
 			"<ul><li>a</li><li>b<ul><li>b1</li></ul></li></ul>"
-			"<pre><code class='language-python'>print(1)</code></pre>"
+			"<pre><code class='language-python'>if (a&lt;b) { x }</code></pre>"
 			"<img src='/x.png' alt='An image'>"
 			"<table><thead><tr><th>Col 1</th><th>Col 2</th></tr></thead>"
-			"<tbody><tr><td>a</td><td>b</td></tr></tbody></table>"
+			"<tbody><tr><td>a &lt; b</td><td>b</td></tr></tbody></table>"
 			"</body></html>"
 		)
 		blocks = html_to_blocks(html)
@@ -112,14 +140,12 @@ class TestHtmlToBlocks(unittest.TestCase):
 		self.assertEqual(blocks[2]["data"]["items"][1]["content"], "b")
 		self.assertEqual(blocks[2]["data"]["items"][1]["items"][0]["content"], "b1")
 		self.assertEqual(
-			blocks[3], {"type": "codeBox", "data": {"code": "print(1)", "language": ""}}
+			blocks[3], {"type": "codeBox", "data": {"code": "if (a&lt;b) { x }", "language": ""}}
 		)
-		self.assertEqual(
-			blocks[4], {"type": "image", "data": {"url": "/x.png", "caption": "An image"}}
-		)
+		self.assertEqual(blocks[4], {"type": "image", "data": {"url": "/x.png", "caption": "An image"}})
 		self.assertEqual(
 			blocks[5],
-			{"type": "table", "data": {"content": [["Col 1", "Col 2"], ["a", "b"]]}},
+			{"type": "table", "data": {"content": [["Col 1", "Col 2"], ["a &lt; b", "b"]]}},
 		)
 
 	def test_html_blockquote_and_script_stripped(self):
@@ -250,6 +276,51 @@ class TestParseQuestionPaper(unittest.TestCase):
 		with self.assertRaises(ValueError) as ctx:
 			parse_question_paper(paper)
 		self.assertIn("Q5", str(ctx.exception))
+
+	def test_paper_single_option_choices_raises(self):
+		paper = "## Q1. Only one? (type: choices)\n\n- [x] lone\n"
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper(paper)
+		self.assertIn("Q1", str(ctx.exception))
+
+	def test_paper_duplicate_options_raises(self):
+		paper = "## Q2. Twins (type: choices)\n\n- [x] same\n- [ ] same\n"
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper(paper)
+		self.assertIn("Q2", str(ctx.exception))
+
+	def test_paper_eleven_options_raises_with_heading_number(self):
+		# The over-limit question keeps the number of its own "## Q3." heading,
+		# not its position in the paper (position would say Q2).
+		options = "\n".join(f"- [{'x' if i == 1 else ' '}] o{i}" for i in range(1, 12))
+		paper = f"# Quiz: Big\n\n## Q1. First\n\n- [x] a\n- [ ] b\n\n## Q3. Many\n\n{options}\n"
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper(paper)
+		self.assertIn("Q3", str(ctx.exception))
+
+	def test_paper_eleven_answers_raises(self):
+		answers = "\n".join(f"ans: a{i}" for i in range(11))
+		paper = f"## Q4. Fill in (type: input)\n\n{answers}\n"
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper(paper)
+		self.assertIn("Q4", str(ctx.exception))
+
+	def test_paper_title_without_questions_raises(self):
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper("# Quiz: Empty Paper\n")
+		self.assertIn("no questions", str(ctx.exception))
+
+	def test_paper_passing_above_100_raises(self):
+		paper = "# Quiz: High\n\npassing: 101\n\n## Q1. Fine? (type: choices)\n\n- [x] a\n- [ ] b\n"
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper(paper)
+		self.assertIn("passing", str(ctx.exception))
+
+	def test_paper_marks_below_1_raises(self):
+		paper = "## Q1. Free? (marks: 0)\n\n- [x] a\n- [ ] b\n"
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper(paper)
+		self.assertIn("Q1", str(ctx.exception))
 
 
 if __name__ == "__main__":

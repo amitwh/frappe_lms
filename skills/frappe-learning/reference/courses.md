@@ -63,6 +63,8 @@ Write the JSON to a file and send it with `doc update "Course Lesson" "<lesson>"
 | `assignment` | `assignment`: an `LMS Assignment` name |
 | `program` | `exercise`: an `LMS Programming Exercise` name |
 
+A `codeBox`'s `code`, and the text of `table` cells, is stored entity-escaped — `&` as `&amp;`, `<` as `&lt;`, `>` as `&gt;` — exactly as the editor writes it; write such text in that form, because the save-time cleaning truncates a raw `<` as the start of a tag.
+
 When a lesson is saved, Learning does these things:
 
 - It cleans the HTML in each block. Script tags and event attributes are removed.

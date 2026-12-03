@@ -60,7 +60,7 @@ Names come from titles. A course or batch name is a slug of its title. A chapter
 | New course | `doc create "LMS Course"` with `title`, `short_introduction`, `description` (HTML) and `instructors` `[{"instructor": "<user>"}]` |
 | Add a chapter | `method call lms.lms.api.upsert_chapter -F course=<c> -F title=<t>` |
 | Add a lesson | `method call lms.lms.api.create_lesson -F chapter=<chapter name> -F title=<t> -F 'content:=<Editor.js JSON>'` |
-| Write a lesson from Markdown or HTML | `method call lms.lms.api_authoring.upsert_lesson_from_source -F chapter=<chapter name> -F title=<t> -F source_format=markdown -F source=<source text>`. Add `-F lesson=<l>` to replace an existing lesson's content. See `reference/authoring-sources.md`. |
+| Write a lesson from Markdown or HTML | `method call lms.lms.api_authoring.upsert_lesson_from_source -F chapter=<chapter name> -F title=<t> -F source_format=markdown -F 'source:=<source text>'`. Add `-F lesson=<l>` to replace an existing lesson's content. See `reference/authoring-sources.md`. |
 | Reorder | `method call lms.lms.api.update_chapter_index -F chapter=<ch> -F course=<c> -F idx=<n>`, or `update_lesson_index -F lesson=<l> -F sourceChapter=<ch> -F targetChapter=<ch> -F idx=<n>` to move a lesson, also to another chapter. `idx` counts from 0. |
 | Publish a course | `doc update "LMS Course" <c> --set published=1` |
 | Enroll a learner | `doc create "LMS Enrollment" --set course=<c> --set member=<user>` Many at once: `method call lms.lms.api.enroll_students_in_course -F course=<c> -F 'members:=[...]'` (up to 50; `purchased_certificate:=1` upgrades enrolled learners; same payment arguments as `add_students_to_batch`). |

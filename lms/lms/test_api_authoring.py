@@ -228,6 +228,8 @@ class TestCreateQuizFromPaper(BaseTestUtils):
 			create_quiz_from_paper(paper=BAD_PAPER)
 		self.assertIn("Q2", str(raised.exception))
 		# The paper is rejected at parse time, before any question is inserted.
+		# True mid-request rollback is not provable inside one test transaction;
+		# atomicity rests on frappe request semantics.
 		self.assertFalse(frappe.db.exists("LMS Question", {"question": ["like", "%Atomic one?%"]}))
 
 	def test_quiz_requires_title(self):

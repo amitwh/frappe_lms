@@ -16,15 +16,17 @@ Use them instead of hand-writing the Editor.js JSON of a lesson. The converter b
 | `source` | the raw source text |
 | `lesson` | optional: an existing `Course Lesson` name that sits in `chapter` |
 
-Without `lesson`, a new lesson is appended to the chapter and its name returned; you must be allowed to modify the chapter's course. With `lesson`, the lesson must already sit in that chapter, and its whole `content` is replaced: quiz, assignment and program blocks the lesson had before are gone, so add them again after. The method returns the lesson name either way.
+Without `lesson`, a new lesson is appended to the chapter and its name returned; you must be allowed to modify the chapter's course. With `lesson`, the lesson must already sit in that chapter, and its whole `content` is replaced: quiz, assignment and program blocks the lesson had before are gone, so add them again after. A `title` passed with `lesson` is ignored — the lesson keeps the title it has. The method returns the lesson name either way.
 
 Write the source to a file, so shell quoting stays out of the way:
 
 ```sh
 frappectl -s <p> method call lms.lms.api_authoring.upsert_lesson_from_source \
   -F chapter="<chapter name>" -F title="Mix design basics" \
-  -F source_format=markdown -F "source=$(cat lesson.md)"
+  -F source_format=markdown -F "source:=$(cat lesson.md)"
 ```
+
+The `:=` form passes the value raw: a plain `=` would read a value that starts with `<` or `@` as a filename, and HTML source starts with `<`.
 
 `lesson.md`:
 
@@ -73,6 +75,8 @@ For HTML, pass the same call with `source_format=html` and the file holding the 
 
 Nesting works inside one list: an indented item of the same kind joins the item above it, and a different kind starts a new list block.
 
+Code in a fenced block and the text of table cells are stored entity-escaped — `&` as `&amp;`, `<` as `&lt;`, `>` as `&gt;` — exactly as the editor stores them; the converters output that stored form, so the save-time cleaner leaves authored code such as `if (a<b)` intact.
+
 | HTML | Block |
 |---|---|
 | `h1` to `h6` | `header`, level clamped to 2 to 4 |
@@ -83,7 +87,7 @@ Nesting works inside one list: an indented item of the same kind joins the item 
 | `table` with `tr`, `td`, `th` | `table`, a list of cell-text rows |
 | `blockquote` | `paragraph` of its text |
 
-Markdown text is escaped before the inline formatting runs, and the HTML converter strips script, style and head elements, form controls and `on*` attributes. Anything else that wraps content, such as `div`, is dropped and its children become blocks.
+Markdown text is escaped before the inline formatting runs, and the HTML converter strips script, style and head elements, form controls, `iframe`, `object`, `embed`, `video` and `svg` elements, and `on*` attributes. Anything else that wraps content, such as `div`, is dropped and its children become blocks.
 
 ## Make a quiz from a question paper
 
@@ -98,12 +102,13 @@ Markdown text is escaped before the inline formatting runs, and the HTML convert
 
 The paper sets the quiz title, its `passing_percentage` and the questions. Each question becomes an `LMS Question`, with its `marks` on the quiz's question row. The method returns the quiz name. Add a `quiz` block that names it to a lesson, as in `reference/courses.md`.
 
-A question takes at most 10 options, and a `User Input` question at most 10 accepted answers. A malformed paper is refused with the offending `Q<n>` named, before anything is saved:
+A question takes at most 10 options, and a `User Input` question at most 10 accepted answers. A malformed paper is refused before anything is saved, with the offending `Q<n>` named when the fault is in a question:
 
 - a `type` that is not `choices`, `input` or `open`
 - a `choices` question where no option is marked `- [x]`
 - an `input` question with options, or with no `ans:` line
 - an `open` question with options
+- a paper with no `# Quiz: <title>` line, which the quiz needs for its title
 
 ### The paper grammar
 
@@ -164,9 +169,9 @@ passing: 60
 
 ```sh
 frappectl -s <p> method call lms.lms.api_authoring.create_quiz_from_paper \
-  -F course=<c> -F "paper=$(cat paper-objective.md)"
+  -F course=<c> -F "paper:=$(cat paper-objective.md)"
 frappectl -s <p> method call lms.lms.api_authoring.create_quiz_from_paper \
-  -F course=<c> -F "paper=$(cat paper-open.md)"
+  -F course=<c> -F "paper:=$(cat paper-open.md)"
 ```
 
 Then add a `quiz` block for each quiz, as in `reference/courses.md`.
@@ -177,3 +182,4 @@ Then add a `quiz` block for each quiz, as in `reference/courses.md`.
 - **Publishing can notify everyone.** When the site's notification setting is Email or In-app, every enabled user gets a message. Ask before you publish.
 - **Some calls are rate-limited.** `get_courses` and `get_batch_details` allow 500 calls an hour. Look up the chapter and lesson names once, and ask for bigger pages instead of looping over one page at a time.
 - **A paper with open questions is two papers.** The quiz save refuses the mixed quiz; split the paper as above.
+- **Bot-authored content belongs to the bot.** Lessons and questions the content bot authors belong to the bot. Course Creators can edit only their own lessons (if_owner), so bot content is editable by Moderators alone — author under the instructor's identity when instructors must edit afterwards.

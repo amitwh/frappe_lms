@@ -24,7 +24,6 @@ from lms.lms.content_source import html_to_blocks, markdown_to_blocks, parse_que
 
 EDITOR_VERSION = "2.29.0"
 SOURCE_FORMATS = {"markdown": markdown_to_blocks, "html": html_to_blocks}
-QUESTION_OPTION_LIMIT = 10
 _ANY_TAG = re.compile(r"</?[A-Za-z][^>]*>")
 
 
@@ -39,9 +38,10 @@ def upsert_lesson_from_source(
 	"""Create a lesson (or replace an existing lesson's content) from source text.
 
 	`source_format` picks the converter; `source` is the raw Markdown or HTML.
-	Without `lesson`, a new lesson is appended to `chapter` via `api.create_lesson`.
-	With `lesson`, the lesson must already sit in `chapter` and only its content
-	is replaced, saved through the lesson so the usual cleaning runs.
+	Without `lesson` (or given an empty one), a new lesson is appended to `chapter`
+	via `api.create_lesson`. With `lesson`, the lesson must already sit in
+	`chapter` and only its content is replaced, saved through the lesson so the
+	usual cleaning runs.
 	"""
 	convert = SOURCE_FORMATS.get(source_format)
 	if convert is None:
@@ -54,7 +54,7 @@ def upsert_lesson_from_source(
 	}
 	content = json.dumps(editor_doc)
 
-	if lesson is None:
+	if not lesson:
 		course = frappe.db.get_value("Course Chapter", chapter, "course")
 		if not course:
 			frappe.throw(_("Invalid chapter."))
@@ -101,9 +101,7 @@ def create_quiz_from_paper(
 	if not title:
 		frappe.throw(_('The paper must set a title with a "# Quiz: <title>" line.'), frappe.ValidationError)
 
-	question_names = [
-		_create_question(question, number) for number, question in enumerate(quiz_data["questions"], start=1)
-	]
+	question_names = [_create_question(question) for question in quiz_data["questions"]]
 
 	quiz = frappe.new_doc("LMS Quiz")
 	quiz.update(
@@ -121,12 +119,13 @@ def create_quiz_from_paper(
 	return quiz.name
 
 
-def _create_question(question: dict, number: int) -> str:
+def _create_question(question: dict) -> str:
 	"""Insert one LMS Question from a parsed paper question.
 
 	Options map onto `option_N`/`is_correct_N`, accepted answers onto
 	`possibility_N`. Marks are not set here; they live on the quiz's question
-	row. `number` is the question's 1-based position, used to name it in errors.
+	row. Count and duplicate limits are already refused by the parser, with the
+	paper's own `Q<n>` numbering, before anything is inserted.
 	"""
 	doc = frappe.new_doc("LMS Question")
 	doc.update(
@@ -140,11 +139,6 @@ def _create_question(question: dict, number: int) -> str:
 
 	if question["type"] == "Choices":
 		options = question["options"]
-		if len(options) > QUESTION_OPTION_LIMIT:
-			frappe.throw(
-				_("Q{0}: a question supports at most {1} options.").format(number, QUESTION_OPTION_LIMIT),
-				frappe.ValidationError,
-			)
 		for slot, option in enumerate(options, start=1):
 			doc.set(f"option_{slot}", option)
 			doc.set(f"is_correct_{slot}", 1 if slot in question["correct"] else 0)
@@ -154,13 +148,6 @@ def _create_question(question: dict, number: int) -> str:
 				doc.set(f"explanation_{slot}", explanation)
 	elif question["type"] == "User Input":
 		answers = question["answers"]
-		if len(answers) > QUESTION_OPTION_LIMIT:
-			frappe.throw(
-				_("Q{0}: a question supports at most {1} accepted answers.").format(
-					number, QUESTION_OPTION_LIMIT
-				),
-				frappe.ValidationError,
-			)
 		for slot, answer in enumerate(answers, start=1):
 			doc.set(f"possibility_{slot}", answer)
 		if explanation:
