@@ -59,4 +59,23 @@ describe('getSidebarLinks', () => {
 		user.data = null
 		expect(labels()).not.toContain('Leaderboard')
 	})
+
+	it('shows Analytics to a Moderator and to a System Manager', () => {
+		user.data = { email: 'mod@example.com', is_moderator: true }
+		expect(labels()).toContain('Analytics')
+
+		user.data = { email: 'admin@example.com', is_system_manager: true }
+		expect(labels()).toContain('Analytics')
+	})
+
+	it('hides Analytics from instructors, learners and guests', () => {
+		user.data = { email: 'author@example.com', is_instructor: true }
+		expect(labels()).not.toContain('Analytics')
+
+		user.data = { email: 'learner@example.com', roles: ['LMS Student'] }
+		expect(labels()).not.toContain('Analytics')
+
+		user.data = null
+		expect(labels()).not.toContain('Analytics')
+	})
 })

@@ -619,6 +619,17 @@ const getSidebarItems = (forMobile = false) => {
 					},
 				},
 				{
+					label: 'Analytics',
+					icon: 'BarChart3',
+					to: 'Analytics',
+					activeFor: ['Analytics'],
+					// The same two roles get_admin_overview admits
+					// (lms.lms.api_analytics).
+					condition: () => {
+						return isSiteAnalyticsViewer()
+					},
+				},
+				{
 					label: 'Contact Us',
 					icon: settings.data?.contact_us_url ? 'Headset' : 'Mail',
 					to: settings.data?.contact_us_url
@@ -702,6 +713,14 @@ const isAdmin = () => {
 const isLmsStudent = () => {
 	const { userResource } = usersStore()
 	return userResource?.data?.roles?.includes('LMS Student')
+}
+
+const isSiteAnalyticsViewer = () => {
+	const { userResource } = usersStore()
+	return Boolean(
+		userResource?.data?.is_moderator ||
+			userResource?.data?.is_system_manager
+	)
 }
 
 const checkIfCanAddProgram = (forMobile = false) => {

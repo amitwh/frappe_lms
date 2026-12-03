@@ -159,6 +159,11 @@ export const routes = [
 		component: () => import('@/pages/Leaderboard.vue'),
 	},
 	{
+		path: '/analytics',
+		name: 'Analytics',
+		component: () => import('@/pages/AnalyticsHome.vue'),
+	},
+	{
 		path: '/user/:username',
 		name: 'Profile',
 		component: () => import('@/pages/Profile.vue'),
