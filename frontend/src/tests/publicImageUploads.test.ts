@@ -311,6 +311,9 @@ const MANIFEST: Record<string, Privacy[]> = {
 	// deliberately not done here.
 	'components/ContactUsEmail.vue': ['undeclared'],
 	'components/DiscussionReplies.vue': ['undeclared', 'undeclared'],
+	// The lesson Q&A board: a RichTextEditor for asking and one for answering,
+	// neither with uploadArgs — same shape as the discussion replies above.
+	'components/LessonDiscussion.vue': ['undeclared', 'undeclared'],
 	'components/Modals/DiscussionModal.vue': ['undeclared'],
 	'components/Quiz.vue': ['undeclared'],
 	'components/Quiz/QuestionEditor.vue': ['undeclared'],

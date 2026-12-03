@@ -37,7 +37,13 @@ vi.mock('frappe-ui', async () => {
 })
 
 // The real editor is tiptap; the component only needs content out and `change` back.
+// LessonDiscussion loads the editor lazily (`defineAsyncComponent`), and Vue
+// unwraps a dynamic import's `.default` only when the module reports
+// `__esModule` (runtime-core's async loader). Vitest's factory mock does not
+// report it on its own, so without the flag Vue treats the mock's namespace as
+// the component and the editor never renders.
 vi.mock('@/components/RichTextEditor.vue', () => ({
+	__esModule: true,
 	default: {
 		name: 'RichTextEditor',
 		props: ['content', 'ariaLabel'],
