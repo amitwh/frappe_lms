@@ -29,6 +29,11 @@ class TestCreateContentBot(BaseTestUtils):
 		user = frappe.get_doc("User", self.BOT_EMAIL)
 		self.assertEqual(user.user_type, "Website User")
 		self.assertFalse(user.send_welcome_email)
+		# api_secret is a Password field: its plaintext only comes back through
+		# get_password, so this proves the returned pair is exactly what was
+		# stored — not a post-save mask and not an unsaved local.
+		self.assertEqual(result["api_key"], user.api_key)
+		self.assertEqual(result["api_secret"], user.get_password("api_secret"))
 
 	def test_repeat_call_rotates_without_duplicating(self):
 		frappe.set_user("Administrator")

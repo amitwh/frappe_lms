@@ -283,8 +283,14 @@ def create_content_bot(email: str = "content@concreteinfo.co.in") -> dict:
 
 	# A reload carries the doctype default (1), and the bot must never email.
 	user.send_welcome_email = 0
-	user.api_key = frappe.generate_hash(length=20)
-	user.api_secret = frappe.generate_hash(length=20)
+	# Captured into locals before the save, as frappe's generate_keys does:
+	# api_secret is a write-only Password field (the value lives in __Auth), so
+	# what the doc attribute holds after save is a framework implementation
+	# detail — the return value must be the hash that was just generated.
+	api_key = frappe.generate_hash(length=20)
+	api_secret = frappe.generate_hash(length=20)
+	user.api_key = api_key
+	user.api_secret = api_secret
 	# nosemgrep: lms-unjustified-ignore-permissions - persisting the freshly generated pair, as frappe's own generate_keys does
 	user.save(ignore_permissions=True)
-	return {"email": user.name, "api_key": user.api_key, "api_secret": user.api_secret}
+	return {"email": user.name, "api_key": api_key, "api_secret": api_secret}
