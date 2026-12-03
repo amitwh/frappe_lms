@@ -60,6 +60,7 @@ Names come from titles. A course or batch name is a slug of its title. A chapter
 | New course | `doc create "LMS Course"` with `title`, `short_introduction`, `description` (HTML) and `instructors` `[{"instructor": "<user>"}]` |
 | Add a chapter | `method call lms.lms.api.upsert_chapter -F course=<c> -F title=<t>` |
 | Add a lesson | `method call lms.lms.api.create_lesson -F chapter=<chapter name> -F title=<t> -F 'content:=<Editor.js JSON>'` |
+| Write a lesson from Markdown or HTML | `method call lms.lms.api_authoring.upsert_lesson_from_source -F chapter=<chapter name> -F title=<t> -F source_format=markdown -F source=<source text>`. Add `-F lesson=<l>` to replace an existing lesson's content. See `reference/authoring-sources.md`. |
 | Reorder | `method call lms.lms.api.update_chapter_index -F chapter=<ch> -F course=<c> -F idx=<n>`, or `update_lesson_index -F lesson=<l> -F sourceChapter=<ch> -F targetChapter=<ch> -F idx=<n>` to move a lesson, also to another chapter. `idx` counts from 0. |
 | Publish a course | `doc update "LMS Course" <c> --set published=1` |
 | Enroll a learner | `doc create "LMS Enrollment" --set course=<c> --set member=<user>` Many at once: `method call lms.lms.api.enroll_students_in_course -F course=<c> -F 'members:=[...]'` (up to 50; `purchased_certificate:=1` upgrades enrolled learners; same payment arguments as `add_students_to_batch`). |
@@ -67,6 +68,7 @@ Names come from titles. A course or batch name is a slug of its title. A chapter
 | New batch | `doc create "LMS Batch"`. See `reference/batches.md`. |
 | Add students to a batch | `method call lms.lms.api.add_students_to_batch -F batch=<b> -F 'members:=["<user>", ...]'`. It also enrolls them in each batch course, and lists the ones it could not add. Pass `payment_details` (`source` and `address` optional), `member_payment_details` for per-student overrides, or `linked_payments` to record payments for a paid batch. |
 | Make a quiz, assignment or exercise | `doc create "LMS Quiz"`, `"LMS Assignment"` or `"LMS Programming Exercise"`, then add its block to a lesson. See `reference/courses.md`. |
+| Make a quiz from a question paper | `method call lms.lms.api_authoring.create_quiz_from_paper -F course=<c> -F paper=<question paper>`. Open-ended questions need their own quiz. See `reference/authoring-sources.md`. |
 | Read submissions | `doc list "LMS Quiz Submission" -f quiz=<q>`. Also `"LMS Assignment Submission"` (`-f assignment=<a>`) and `"LMS Programming Exercise Submission"` (`-f exercise=<e>`). Add `-f member=<user>` for one learner. |
 | Grade an assignment | `doc update "LMS Assignment Submission" <name> --set status=Pass --set comments="<feedback>" < /dev/null`. `status` is `Pass`, `Fail`, `Not Graded` or `Not Applicable`. |
 | Read payments | `doc list "LMS Payment" -f payment_for_document=<course or batch> -f payment_received=1`. Each row has the member, amount, currency and any coupon. |
@@ -100,3 +102,4 @@ Several methods act only for the signed-in user: `enroll_in_batch`, `enroll_in_p
 - `reference/courses.md`: course structure, lesson content blocks, quizzes, assignments, programming exercises and programs.
 - `reference/batches.md`: batch fields, students, live classes, evaluations and certificates.
 - `reference/people.md`: members, Learning roles and what each one can do.
+- `reference/authoring-sources.md`: writing lessons from Markdown or HTML, and quizzes from a Markdown question paper.
