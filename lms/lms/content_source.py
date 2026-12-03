@@ -188,6 +188,13 @@ def _md_collect_paragraph(lines, i):
 			or _MD_IMAGE_LINE.match(stripped)
 			or _MD_BULLET.match(line)
 			or _MD_ORDERED.match(line)
+			# A pipe row glued straight onto the paragraph text with its
+			# delimiter row under it opens a table (the same header detection
+			# _md_collect_table applies): end the paragraph here and let the
+			# table collector take over, or the pair renders as pipe text.
+			or (
+				_MD_CELL_PIPE.search(stripped) and i + 1 < len(lines) and _table_delimiter_cells(lines[i + 1])
+			)
 		):
 			break
 		paragraph.append(stripped)

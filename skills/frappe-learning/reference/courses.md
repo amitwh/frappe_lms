@@ -63,6 +63,7 @@ Write the JSON to a file and send it with `doc update "Course Lesson" "<lesson>"
 | `assignment` | `assignment`: an `LMS Assignment` name |
 | `program` | `exercise`: an `LMS Programming Exercise` name |
 | `protected_video` | `asset`: an `LMS Media Asset` name. See "Protected videos" below. |
+| `protected_document` | `asset`: an `LMS Document Asset` name. See "Protected documents" below. |
 
 A `codeBox`'s `code`, and the text of `table` cells, is stored entity-escaped — `&` as `&amp;`, `<` as `&lt;`, `>` as `&gt;` — exactly as the editor writes it; write such text in that form, because the save-time cleaning truncates a raw `<` as the start of a tag.
 
@@ -139,9 +140,45 @@ The Editor.js block, the stored form in a lesson's `content`:
 
 ### Who can play
 
-The playback gate mints a token only for: the asset's owner, a Moderator, an instructor of a course whose lesson `content` references the asset, an enrolled learner of a *published* referencing course — and anyone at all when the asset's `is_preview_asset` is set.
+The playback gate mints a token only for: the asset's owner, a Moderator, an instructor of a course whose lesson `content` or `body` references the asset, an enrolled learner of a *published* referencing course whose enrollment window (`access_until`) is still open — and anyone at all when the asset's `is_preview_asset` is set.
 
 The preview flag lives on the asset, not the lesson: setting a lesson's `include_in_preview` does **not** make its protected video guest-playable. To ship a teaser anyone can watch, set `is_preview_asset` on the `LMS Media Asset` itself.
+
+## Protected documents
+
+A protected document is a PDF, image (PNG, JPEG, GIF, WebP) or office file (DOCX, PPTX, XLSX) whose original never reaches the learner: every view and every download serves a **stamped** copy carrying the viewer's name and email, so a leaked file names its leaker. Use it in place of the `upload` block for material you must not leak.
+
+### The `LMS Document Asset` document
+
+Every protected document is an `LMS Document Asset`, autonamed `DA-<year>-<number>` (e.g. `DA-2026-00042`). Its `status` is `Ready` at once for pdf and image kinds; an office kind starts `Converting` while a background job makes its PDF derivative, then becomes `Ready`. `allow_download` on the asset is the instructor's switch for whether learners may download at all — without it there is no download path, only the inline stamped view.
+
+### Upload
+
+A Moderator or any course instructor may upload. Upload the file with `frappectl file upload` (a plain frappe `File`), then wrap that file's URL into an asset:
+
+```sh
+url=$(frappectl -s <p> file upload manual.pdf)   # prints the file_url
+frappectl -s <p> method call lms.lms.api_documents.create_document_asset \
+  -F file_url="$url" -F allow_download:=0
+```
+
+Only the file's owner or a Moderator may wrap it. The kind is decided by the file's content, never its name; a password-protected PDF is refused here, at upload. The file is moved out of the uploads tree into `private/documents`, so the URL the upload handed out stops working the moment the wrap lands.
+
+An office kind is not viewable until its conversion finishes: poll `doc get "LMS Document Asset" DA-2026-00042` until `status` is `Ready` before adding the block to a lesson.
+
+### Put the document in a lesson
+
+The Editor.js block, the stored form in a lesson's `content`:
+
+```json
+{"type": "protected_document", "data": {"asset": "DA-2026-00042"}}
+```
+
+A legacy markdown `body` lesson can render the same viewer with the macro `{{ ProtectedDocument("DA-2026-00042") }}` on its own line.
+
+### Who can view
+
+The gate serves only: the asset's owner (the uploading user), a Moderator, an instructor of a course whose lesson `content` or `body` references the asset, and an enrolled learner of a *published* referencing course whose enrollment window (`access_until`) is still open. Every serve is stamped per member and cached under the asset's `stamped` dir; a flagged download additionally appends an `LMS Download Log` row and serves the same stamped bytes as an attachment. Deleting the asset document removes its files with it, but an asset with download logs refuses to delete — the audit trail goes first.
 
 ## Which assessment to use
 

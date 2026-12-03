@@ -339,10 +339,23 @@ class TestPointsLeaderboards(PointsFixtures):
 		frappe.set_user(self.student.email)
 		rows = get_leaderboard(course=self.course.name)
 
-		self.assertEqual([row.member for row in rows], [self.student.email, self.peer.email])
+		self.assertEqual([row.member_name for row in rows], [self.student.full_name, self.peer.full_name])
 		self.assertEqual(rows[0].points, 135)
 		self.assertEqual(rows[1].points, 10)
 		self.assertEqual(rows[0].member_name, self.student.full_name)
+
+	def test_leaderboard_rows_expose_no_login_emails(self):
+		# The board goes to every cohort member: rows carry the display name
+		# and points, never the member login email.
+		self._insert_progress(self.student.email, self.lesson_a.name)
+		self._insert_progress(self.peer.email, self.lesson_b.name)
+
+		frappe.set_user(self.student.email)
+		rows = get_leaderboard(course=self.course.name)
+
+		self.assertTrue(rows)
+		for row in rows:
+			self.assertNotIn("@", "".join(str(value) for value in row.values() if value is not None))
 
 	def test_period_month_drops_old_awards(self):
 		self._insert_progress(self.peer.email, self.lesson_a.name)  # this month: 10
@@ -372,8 +385,11 @@ class TestPointsLeaderboards(PointsFixtures):
 		frappe.set_user(self.student.email)
 		rows = get_leaderboard(course=self.course.name)
 		self.assertEqual(len(rows), 50)
-		# Every bot row ties at 1 point, so the tiebreak is member ascending.
-		self.assertEqual(rows[0].member, "points.bot0@example.com")
+		# Every bot row ties at 1 point (the member-ascending tiebreak is the
+		# server's internal business now); the bots have no User row, so the
+		# joined name reads as None rather than crashing the board.
+		self.assertTrue(all(row.points == 1 for row in rows))
+		self.assertTrue(all(row.member_name is None for row in rows))
 
 	def test_course_leaderboard_denies_non_enrolled_users(self):
 		frappe.set_user(self.outsider.email)
@@ -398,7 +414,7 @@ class TestPointsLeaderboards(PointsFixtures):
 
 		frappe.set_user(self.student.email)
 		rows = get_leaderboard(batch=self.batch.name)
-		self.assertEqual([row.member for row in rows], [self.student.email])
+		self.assertEqual([row.member_name for row in rows], [self.student.full_name])
 		self.assertEqual(rows[0].points, 10)
 
 	def test_batch_leaderboard_denies_non_members(self):

@@ -161,6 +161,27 @@ class TestUpsertLessonFromSource(BaseTestUtils):
 				source=".. reStructuredText",
 			)
 
+	def test_upsert_surfaces_converter_validation_errors(self):
+		# An 11-column table makes the markdown converter raise ValueError; the
+		# endpoint must answer with the same ValidationError a bad question
+		# paper gets, not an unhandled 500.
+		header = "| " + " | ".join(f"col {i}" for i in range(11)) + " |"
+		delimiter = "|" + "---|" * 11
+		row = "| " + " | ".join("x" for _ in range(11)) + " |"
+
+		frappe.set_user(self.author.email)
+		with self.assertRaises(frappe.ValidationError) as raised:
+			upsert_lesson_from_source(
+				chapter=self.chapter.name,
+				title="Too Wide Lesson",
+				source_format="markdown",
+				source=f"# Wide\n\n{header}\n{delimiter}\n{row}\n",
+			)
+		self.assertIn("at most 10 columns", str(raised.exception))
+		self.assertFalse(
+			frappe.db.exists("Course Lesson", {"chapter": self.chapter.name, "title": "Too Wide Lesson"})
+		)
+
 
 class TestCreateQuizFromPaper(BaseTestUtils):
 	def setUp(self):

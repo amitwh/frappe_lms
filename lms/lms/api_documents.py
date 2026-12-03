@@ -306,6 +306,12 @@ of days; a non-positive or missing value falls back to this default)."""
 
 SECONDS_PER_DAY = 24 * 60 * 60
 
+STAMP_BUILD_LOCK_TTL = 120
+"""Seconds a stamp build may hold its single-flight lock, and how long a
+concurrent first-view waits for that build before building unlocked. No
+stamp of one file takes anywhere near this long; the TTL only bounds a
+wedged builder so a cohort is never queued behind a dead worker."""
+
 # What an image asset's stamped derivative is served as, per stampable
 # format: a png stays png, a jpeg stays jpeg (gif/webp originals are
 # transcoded to png -- stamp_image stamps png/jpeg only, and no unstampable
@@ -360,10 +366,19 @@ def _courses_referencing(asset_name: str) -> set[str]:
 	matching the quotes makes the LIKE a whole-token match — a bare
 	``%DA-2026-00001%`` would also hit ``DA-2026-000010`` and every longer
 	sibling, granting the shorter asset to a learner enrolled through the
-	longer one.
+	longer one. A legacy ``body`` lesson names the asset inside the
+	``{{ ProtectedDocument("DA-2026-00001") }}`` macro, where the same quoted
+	token appears — so the join reads both columns.
 	"""
 	return set(
-		frappe.get_all("Course Lesson", filters={"content": ["like", f'%"{asset_name}"%']}, pluck="course")
+		frappe.get_all(
+			"Course Lesson",
+			or_filters=[
+				["content", "like", f'%"{asset_name}"%'],
+				["body", "like", f'%"{asset_name}"%'],
+			],
+			pluck="course",
+		)
 	)
 
 
@@ -410,18 +425,49 @@ def _cached_derivative(asset_name: str, source: Path, member: str, ext: str, bui
 	half-written cache file — nor can two racing first-views replace each
 	other's tmp file out from under them (the loser would see its
 	``replace`` source vanish mid-flight).
+
+	The build itself is single-flight per cache file: a redis lock (one key
+	per asset and member hash) is held across the build, so a cohort opening
+	the same large manual together runs ONE pypdf/Pillow pass while the
+	waiters block and then read the file the winner wrote — instead of every
+	worker building its own copy in parallel and multiplying the memory
+	peak. The lock carries its own TTL: a worker that dies mid-build cannot
+	wedge the cohort. A waiter that outlives ``blocking_timeout`` builds
+	unlocked — the tmp+replace write is what keeps the cache correct, the
+	lock only keeps it cheap.
 	"""
+
+	def _fresh() -> bool:
+		return cache.is_file() and cache.stat().st_mtime >= source.stat().st_mtime
+
 	cache = stamped_path(asset_name, member, ext)
-	source_mtime = source.stat().st_mtime
-	if cache.is_file() and cache.stat().st_mtime >= source_mtime:
+	if _fresh():
 		return cache.read_bytes()
 
-	stamped = build()
-	cache.parent.mkdir(parents=True, exist_ok=True)
-	temporary = cache.with_name(f"{cache.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
-	temporary.write_bytes(stamped)
-	temporary.replace(cache)
-	return stamped
+	# The key is unprefixed by a site on purpose: make_key reads thread-local
+	# conf, and a cross-site collision only over-serializes two builds for
+	# the TTL, it never mixes files (the cache tree is per site).
+	lock = frappe.cache.lock(
+		f"lms:document-stamp:{asset_name}:{cache.name}",
+		timeout=STAMP_BUILD_LOCK_TTL,
+		blocking_timeout=STAMP_BUILD_LOCK_TTL,
+		raise_on_release_error=False,
+	)
+	acquired = lock.acquire()
+	try:
+		# The winner of the race may have written the cache while this request
+		# waited on the lock; look again before building.
+		if acquired and _fresh():
+			return cache.read_bytes()
+		stamped = build()
+		cache.parent.mkdir(parents=True, exist_ok=True)
+		temporary = cache.with_name(f"{cache.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+		temporary.write_bytes(stamped)
+		temporary.replace(cache)
+		return stamped
+	finally:
+		if acquired:
+			lock.release()
 
 
 def _stamped_pdf(asset_name: str, source: Path, member: str) -> bytes:
@@ -484,15 +530,16 @@ def _document_response(body: bytes, content_type: str, filename: str, *, inline:
 	"""A werkzeug Response returned straight to the wire by frappe's handler.
 
 	``nosniff`` plus an honest content type (sniffed or mapped, never guessed
-	from the file name) and ``no-cache`` — a stamped view is per member, so
-	any shared cache would hand one viewer another's stamp.
+	from the file name) and ``private, no-cache, no-store`` — a stamped view
+	is per member, so neither a shared cache nor the browser's own may keep
+	it and hand one viewer another's stamp later.
 	"""
 	response = Response(body, content_type=content_type)
 	disposition = "inline" if inline else "attachment"
 	safe_name = (filename or "document").replace('"', "'").replace("\r", " ").replace("\n", " ")
 	response.headers["Content-Disposition"] = f'{disposition}; filename="{safe_name}"'
 	response.headers["X-Content-Type-Options"] = "nosniff"
-	response.headers["Cache-Control"] = "no-cache"
+	response.headers["Cache-Control"] = "private, no-cache, no-store"
 	return response
 
 

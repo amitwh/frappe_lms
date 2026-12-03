@@ -3,8 +3,8 @@
  * switch asks again with the new period rather than re-showing the old board.
  *
  * The resource is the mocked one, so the rows here are the API's shape
- * (member, member_name, points) — member_name, not full_name, is the joined
- * name the server returns.
+ * (member_name, points) — the server never returns the member login email,
+ * and member_name, not full_name, is the joined name it returns.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -122,17 +122,14 @@ describe('Leaderboard', () => {
 	it('renders the ranked rows with en-IN formatted points', async () => {
 		leaderboardState.data = [
 			{
-				member: 'a@example.com',
 				member_name: 'Alpha Learner',
 				points: 125000,
 			},
 			{
-				member: 'b@example.com',
 				member_name: 'Beta Learner',
 				points: 98000,
 			},
 			{
-				member: 'c@example.com',
 				member_name: 'Gamma Learner',
 				points: 1200,
 			},
@@ -152,12 +149,14 @@ describe('Leaderboard', () => {
 		// Indian grouping: 1,25,000 rather than 125,000.
 		expect(rows[0].text()).toContain('1,25,000')
 		expect(rows[1].text()).toContain('98,000')
+
+		// No login email reaches the page: rows carry names and points only.
+		expect(wrapper.text()).not.toContain('@')
 	})
 
 	it('says the board is capped, whatever the period', async () => {
 		leaderboardState.data = [
 			{
-				member: 'a@example.com',
 				member_name: 'Alpha Learner',
 				points: 10,
 			},

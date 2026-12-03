@@ -59,11 +59,15 @@ def get_leaderboard(course: str | None = None, batch: str | None = None, period:
 	event = frappe.qb.DocType(EVENT_DOCTYPE)
 	user = frappe.qb.DocType("User")
 	total = Sum(event.points).as_("points")
+	# member_name, never member: the rows go to every cohort member, and a
+	# login email is PII the board has no need to show. The query still groups
+	# and tie-breaks on event.member internally — the identity just never
+	# leaves the server.
 	query = (
 		frappe.qb.from_(event)
 		.left_join(user)
 		.on(user.name == event.member)
-		.select(event.member, user.full_name.as_("member_name"), total)
+		.select(user.full_name.as_("member_name"), total)
 		.groupby(event.member)
 		.orderby(total, order=frappe.qb.desc)
 		.orderby(event.member)

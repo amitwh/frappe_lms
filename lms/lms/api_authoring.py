@@ -47,10 +47,18 @@ def upsert_lesson_from_source(
 	if convert is None:
 		frappe.throw(_('source_format must be one of "markdown" or "html".'), frappe.ValidationError)
 
+	try:
+		blocks = convert(source)
+	except ValueError as error:
+		# The converters validate as they parse (e.g. a table wider than
+		# MAX_TABLE_COLUMNS) and already word the message; surface it as the
+		# same 422-shaped ValidationError a bad question paper gets.
+		frappe.throw(str(error), frappe.ValidationError)
+
 	editor_doc = {
 		"time": int(time.time() * 1000),
 		"version": EDITOR_VERSION,
-		"blocks": convert(source),
+		"blocks": blocks,
 	}
 	content = json.dumps(editor_doc)
 

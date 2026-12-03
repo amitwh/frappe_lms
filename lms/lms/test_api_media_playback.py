@@ -285,6 +285,27 @@ class TestCanPlayMedia(PlaybackTestUtils):
 		self._enroll_learner()
 		self.assertFalse(can_play_media(asset, self.learner.email))
 
+	def _body_macro_lesson(self, asset):
+		"""A legacy-shape lesson: the macro lives in markdown ``body``, and
+		``content`` is empty — the join must read the body column to find it."""
+		frappe.set_user("Administrator")
+		return frappe.get_doc(
+			{
+				"doctype": "Course Lesson",
+				"course": self.course.name,
+				"chapter": self.chapter.name,
+				"title": f"Legacy macro lesson {asset}",
+				"body": f'Details in the video.\n\n{{{{ ProtectedVideo("{asset}") }}}}\n',
+				"content": "",
+			}
+		).insert(ignore_permissions=True)
+
+	def test_legacy_body_macro_lesson_grants_the_enrolled_member(self):
+		asset = self._make_asset()
+		self._body_macro_lesson(asset)
+		self._enroll_learner()
+		self.assertTrue(can_play_media(asset, self.learner.email))
+
 
 class TestRetryTranscode(PlaybackTestUtils):
 	"""The Failed → re-enqueue affordance (M6): one claim, one enqueue."""

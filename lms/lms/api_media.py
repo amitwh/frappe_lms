@@ -516,17 +516,26 @@ def can_play_media(asset_name: str, user: str) -> bool:
 
 
 def _courses_referencing(asset_name: str) -> set[str]:
-	"""Courses with a lesson whose ``protected_video`` block names the asset.
+	"""Courses with a lesson whose content names the asset.
 
 	The block stores the asset name as a JSON string value, so the stored
 	content carries it inside double quotes (``{"asset": "MA-2026-00001"}``).
 	Matching the quotes makes the LIKE a whole-token match: a bare
 	``%MA-2026-00001%`` would also hit ``MA-2026-000010`` and every longer
 	sibling, granting the shorter asset to a learner enrolled through the
-	longer one.
+	longer one. A legacy ``body`` lesson names the asset inside the
+	``{{ ProtectedVideo("MA-2026-00001") }}`` macro, where the same quoted
+	token appears — so the join reads both columns.
 	"""
 	return set(
-		frappe.get_all("Course Lesson", filters={"content": ["like", f'%"{asset_name}"%']}, pluck="course")
+		frappe.get_all(
+			"Course Lesson",
+			or_filters=[
+				["content", "like", f'%"{asset_name}"%'],
+				["body", "like", f'%"{asset_name}"%'],
+			],
+			pluck="course",
+		)
 	)
 
 

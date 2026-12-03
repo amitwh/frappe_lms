@@ -163,6 +163,18 @@ class TestMarkdownToBlocks(unittest.TestCase):
 		blocks = markdown_to_blocks("| a | b |\n| c | d |")
 		self.assertEqual([b["type"] for b in blocks], ["paragraph"])
 
+	def test_md_table_glued_to_a_paragraph_still_becomes_a_table(self):
+		# A header+delimiter pair glued straight onto paragraph text (no blank
+		# line, the shape authors paste most) must end the paragraph and open
+		# the table — not render as pipe text.
+		blocks = markdown_to_blocks("Properties of the mix:\n| a | b |\n|---|---|\n| 1 | 2 |")
+		self.assertEqual([b["type"] for b in blocks], ["paragraph", "table"])
+		self.assertEqual(blocks[0]["data"]["text"], "Properties of the mix:")
+		self.assertEqual(
+			blocks[1]["data"],
+			{"withHeadings": True, "content": [["a", "b"], ["1", "2"]]},
+		)
+
 	def test_md_table_escaped_pipe_is_a_literal_pipe(self):
 		# GFM: \| inside a cell does not separate cells.
 		blocks = markdown_to_blocks("| a \\| b | c |\n|---|---|\n| d | e |")

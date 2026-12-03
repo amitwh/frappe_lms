@@ -610,10 +610,12 @@ const getSidebarItems = (forMobile = false) => {
 					icon: 'Trophy',
 					to: 'Leaderboard',
 					activeFor: ['Leaderboard'],
-					// The board's API is students-and-logged-in only, so it is
-					// not offered to a guest.
+					// The global board's API is LMS Students only (it 403s
+					// anyone else), so the entry mirrors that exact server
+					// check instead of offering every logged-in user a link
+					// that dead-ends on the error page.
 					condition: () => {
-						return userResource?.data
+						return isLmsStudent()
 					},
 				},
 				{
@@ -692,6 +694,14 @@ const isAdmin = () => {
 		userResource?.data?.is_moderator ||
 		userResource.data?.is_evaluator
 	)
+}
+
+// The same role the global leaderboard's server gate requires
+// (lms.lms.api_points: "LMS Student" in frappe.get_roles()). get_user_info
+// ships the full roles list, so the client check can mirror it exactly.
+const isLmsStudent = () => {
+	const { userResource } = usersStore()
+	return userResource?.data?.roles?.includes('LMS Student')
 }
 
 const checkIfCanAddProgram = (forMobile = false) => {

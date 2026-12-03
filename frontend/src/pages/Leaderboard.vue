@@ -45,9 +45,12 @@
 			</div>
 
 			<ul v-else class="flex flex-col rounded-5 border">
+				<!-- The API rows carry no member key (emails never leave the
+					server), and each fetch replaces the whole server-sorted
+					list, so the rank index is the key. -->
 				<li
 					v-for="(row, index) in rows"
-					:key="row.member"
+					:key="index"
 					data-testid="leaderboard-row"
 					class="flex items-center gap-3 border-b border-outline-gray-1 px-4 py-2.5 last:border-b-0"
 				>

@@ -22,6 +22,7 @@ import io
 import json
 import os
 import shutil
+import threading
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -36,12 +37,14 @@ from reportlab.pdfgen import canvas
 from werkzeug.wrappers import Response
 
 from lms.lms.api_documents import (
+	_cached_derivative,
 	build_stamp_pdf,
 	can_view_document,
 	create_document_asset,
 	documents_cache_sweep,
 	get_protected_document,
 	stamp_image,
+	stamp_pdf,
 	stamped_path,
 )
 from lms.lms.document_paths import derivative_path, original_path, original_url
@@ -308,6 +311,25 @@ class TestCanViewDocument(DocumentServingTestUtils):
 		self._enroll_learner()
 		self.assertFalse(can_view_document(asset, self.learner.email))
 
+	def test_legacy_body_macro_lesson_grants_the_enrolled_member(self):
+		# A legacy lesson keeps the macro in its markdown body, not a content
+		# block: the entitlement join must read both columns or these learners
+		# 403 on a document their course legitimately ships.
+		asset = self._make_asset()
+		frappe.set_user("Administrator")
+		frappe.get_doc(
+			{
+				"doctype": "Course Lesson",
+				"course": self.course.name,
+				"chapter": self.chapter.name,
+				"title": f"Legacy document macro lesson {asset}",
+				"body": f'Details in the manual.\n\n{{{{ ProtectedDocument("{asset}") }}}}\n',
+				"content": "",
+			}
+		).insert(ignore_permissions=True)
+		self._enroll_learner()
+		self.assertTrue(can_view_document(asset, self.learner.email))
+
 
 class TestGetProtectedDocument(DocumentServingTestUtils):
 	def test_missing_asset_is_refused_as_permission_error(self):
@@ -351,7 +373,7 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 		self.assertIn("ORIGINAL", text)  # the content survives under the stamp
 		self.assertTrue(response.headers["Content-Disposition"].startswith("attachment"))
 		self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
-		self.assertEqual(response.headers["Cache-Control"], "no-cache")
+		self.assertEqual(response.headers["Cache-Control"], "private, no-cache, no-store")
 
 		logs = self._download_logs(asset, self.learner.email)
 		self.assertEqual(len(logs), 1)
@@ -427,7 +449,7 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 		self.assertEqual(response.mimetype, "application/pdf")
 		self.assertTrue(response.headers["Content-Disposition"].startswith("inline"))
 		self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
-		self.assertEqual(response.headers["Cache-Control"], "no-cache")
+		self.assertEqual(response.headers["Cache-Control"], "private, no-cache, no-store")
 		# Attribution: the member's email is in the served bytes, and the
 		# content the stamp overlays is still there.
 		text = pdf_text(response.data)
@@ -450,7 +472,7 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 			self.assertEqual(served.format, "PNG")
 		self.assertTrue(response.headers["Content-Disposition"].startswith("inline"))
 		self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
-		self.assertEqual(response.headers["Cache-Control"], "no-cache")
+		self.assertEqual(response.headers["Cache-Control"], "private, no-cache, no-store")
 		# Same cache pattern as PDFs: one stamped derivative per member,
 		# mtime-keyed under the asset's stamped dir.
 		cache = stamped_path(asset, self.learner.email, ".png")
@@ -771,6 +793,45 @@ class TestDocumentsCacheSweep(DocumentServingTestUtils):
 			"lms.lms.api_documents.documents_cache_sweep",
 			frappe.get_hooks("daily"),
 		)
+
+
+class TestStampSingleFlight(DocumentServingTestUtils):
+	"""The F5a rider: concurrent first views of one (asset, member) run ONE
+	stamp build — the second viewer waits on the redis lock and reads the file
+	the first wrote — instead of multiplying the pypdf/Pillow memory peak by
+	the cohort size inside the backend's memory cap."""
+
+	def test_concurrent_first_views_build_the_stamp_once(self):
+		asset = self._make_asset(kind="pdf")
+		source = original_path(asset, ".pdf")
+		builds = []
+		build_gate = threading.Lock()
+		results, errors = {}, []
+
+		def build() -> bytes:
+			with build_gate:
+				builds.append(threading.get_ident())
+			time.sleep(0.5)  # hold the door so the second viewer must queue
+			return stamp_pdf(source.read_bytes(), build_stamp_pdf("Race", "race@example.com"))
+
+		def viewer():
+			try:
+				results[threading.get_ident()] = _cached_derivative(
+					asset, source, self.learner.email, ".pdf", build
+				)
+			except Exception as error:  # reported through the asserts below
+				errors.append(error)
+
+		threads = [threading.Thread(target=viewer) for _ in range(2)]
+		for thread in threads:
+			thread.start()
+		for thread in threads:
+			thread.join()
+
+		self.assertEqual(errors, [])
+		self.assertEqual(len(builds), 1)  # one build served both viewers
+		self.assertEqual(len(set(results.values())), 1)  # both served the same bytes
+		self.assertTrue(stamped_path(asset, self.learner.email).is_file())
 
 
 class TestDocumentAssetDeletion(DocumentServingTestUtils):
