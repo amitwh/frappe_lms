@@ -11,6 +11,7 @@
   "payment",
   "current_lesson",
   "enrollment_from_batch",
+  "access_until",
   "column_break_3",
   "member",
   "member_name",
@@ -139,6 +140,12 @@
    "label": "Enrollment from Batch",
    "options": "LMS Batch",
    "set_only_once": 1
+  },
+  {
+   "description": "Lesson access is closed once this datetime is reached. Leave blank for lifetime access.",
+   "fieldname": "access_until",
+   "fieldtype": "Datetime",
+   "label": "Access Until"
   }
  ],
  "grid_page_length": 50,

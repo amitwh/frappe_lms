@@ -9,10 +9,13 @@ all rely on, mirroring the dedicated permissions module pattern used by frappe
 core (frappe/permissions.py), CRM (crm.permissions.*), and Raven (raven.permissions).
 """
 
+from datetime import datetime
+
 import frappe
 from frappe import _
 from frappe.permissions import get_role_permissions
 from frappe.query_builder import Bracket
+from frappe.utils import get_datetime, now_datetime
 from pypika import Case
 from pypika import functions as fn
 from pypika.terms import LiteralValue
@@ -75,7 +78,10 @@ def can_access_course(course: str, *, user: str | None = None) -> bool:
 		return True
 	if can_author_course(course, user=user):
 		return True
-	return bool(get_membership(course, user or frappe.session.user))
+	membership = get_membership(course, user or frappe.session.user)
+	# get_membership projects fixed fields and carries no access_until, so judge
+	# by the row's name and let enrollment_is_current read the window itself.
+	return bool(membership and enrollment_is_current(membership.name))
 
 
 def course_has_permission(doc, ptype="read", user=None) -> bool:
@@ -467,6 +473,42 @@ def coupon_query_conditions(user=None) -> str:
 	return _render(coupon.name.isin(authored_coupons))
 
 
+def enrollment_is_current(enrollment: str | dict, now: datetime | None = None) -> bool:
+	"""Whether an LMS Enrollment row still opens the course it records.
+
+	An ``access_until`` that is NULL or absent means lifetime access. Once ``now``
+	reaches ``access_until`` the window is closed and the member reads as not
+	enrolled at every gate that consults this function, while their progress rows
+	and certificate links stay untouched. A window that cannot be parsed closes
+	the enrollment too (fail closed). A dict must carry its own ``access_until``
+	(as the enrollment rows fetched in this module do); a name is resolved
+	against the database. ``now`` is injectable so tests can sit exactly on the
+	boundary; it defaults to ``frappe.utils.now_datetime()`` (system timezone,
+	naive, matching how Datetime fields are stored).
+	"""
+	if isinstance(enrollment, str):
+		if not enrollment:
+			return False
+		enrollment = frappe.db.get_value("LMS Enrollment", enrollment, "access_until", as_dict=True) or {}
+	if not enrollment:
+		return False
+
+	access_until = enrollment.get("access_until")
+	if not access_until:
+		return True
+
+	try:
+		parsed = get_datetime(access_until)
+	except ValueError:
+		parsed = None
+	if parsed is None:
+		frappe.logger("lms.security").warning(
+			"Unparseable access_until on LMS Enrollment %s; treating as expired", enrollment.get("name")
+		)
+		return False
+	return (now or now_datetime()) < parsed
+
+
 def resolve_lesson_access(lesson: str, *, user: str | None = None) -> tuple[bool, bool]:
 	"""Return ``(is_instructor, can_access)`` for a lesson, computed in a single pass.
 
@@ -492,7 +534,9 @@ def resolve_lesson_access(lesson: str, *, user: str | None = None) -> tuple[bool
 		frappe.session.user = user
 		if can_modify_course(lesson_row.course):
 			return True, True
-		if get_membership(lesson_row.course, user):
+		membership = get_membership(lesson_row.course, user)
+		# By name, not by the projected dict: get_membership carries no access_until.
+		if membership and enrollment_is_current(membership.name):
 			return False, True
 		# Preview is for prospective students of a LIVE course. Require the course to be
 		# published so draft lessons don't leak via this gate (matches get_course_details,
@@ -618,7 +662,8 @@ def enforces_lesson_completion(course: str) -> bool:
 		return False
 	if can_modify_course(course):
 		return False
-	return bool(get_membership(course))
+	membership = get_membership(course)
+	return bool(membership and enrollment_is_current(membership.name))
 
 
 def _lock_state(course: str) -> tuple[set, list, set]:
@@ -986,16 +1031,16 @@ def _reaches_through_a_course(doctype: str, name: str, user: str, *, include_mem
 
 def _enrolled_in(courses: set, user: str) -> set:
 	"""Which of `courses` `user` is enrolled in -- one query for every candidate
-	course, not one per course."""
+	course, not one per course. An expired access_until window reads as not
+	enrolled here too, exactly as it does at the lesson gate."""
 	if not courses:
 		return set()
-	return set(
-		frappe.get_all(
-			"LMS Enrollment",
-			filters={"member": user, "course": ("in", list(courses))},
-			pluck="course",
-		)
+	rows = frappe.get_all(
+		"LMS Enrollment",
+		filters={"member": user, "course": ("in", list(courses))},
+		fields=["course", "access_until"],
 	)
+	return {row.course for row in rows if enrollment_is_current(row)}
 
 
 def _evaluated_courses(user: str):

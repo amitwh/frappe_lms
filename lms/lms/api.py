@@ -3622,13 +3622,16 @@ def enroll_students_in_course(
 	course: str,
 	members: list | str,
 	purchased_certificate: bool = False,
+	access_until: str | None = None,
 	payment_details: dict | str | None = None,
 	linked_payments: dict | str | None = None,
 	member_payment_details: dict | str | None = None,
 ) -> dict:
 	"""Enroll each member in the course; one who cannot be enrolled is reported in `errors`. With
 	`purchased_certificate`, members already enrolled are upgraded to the certificate instead.
-	`member_payment_details` overrides payment values and address for named members."""
+	`member_payment_details` overrides payment values and address for named members.
+	`access_until` optionally closes each enrollment's lesson access at that datetime
+	(IST wall clock, e.g. "2027-03-31 23:59:59"); omit it for lifetime access."""
 	if not isinstance(course, str) or not frappe.db.exists("LMS Course", course):
 		frappe.throw(_("Invalid course."))
 	if not can_enroll_others("LMS Course", course):
@@ -3642,6 +3645,16 @@ def enroll_students_in_course(
 		for arg in (payment_details, linked_payments, member_payment_details)
 	):
 		frappe.throw(_("Payment arguments must be JSON objects."))
+
+	enrollment_access_until = None
+	if access_until is not None:
+		if not isinstance(access_until, str) or not access_until.strip():
+			frappe.throw(_("Access Until must be a datetime string."))
+		try:
+			get_datetime(access_until.strip())
+		except Exception:
+			frappe.throw(_("{0} is not a valid datetime.").format(access_until))
+		enrollment_access_until = access_until.strip()
 
 	purchased_certificate = bool(purchased_certificate)
 	kind = get_paid_kind("LMS Course", course, purchased_certificate)
@@ -3690,6 +3703,8 @@ def enroll_students_in_course(
 			enrollment.purchased_certificate = 1
 			if payment:
 				enrollment.payment = payment
+			if enrollment_access_until:
+				enrollment.access_until = enrollment_access_until
 			enrollment.save()
 			return "upgraded"
 
@@ -3700,6 +3715,7 @@ def enroll_students_in_course(
 				"member": member,
 				"purchased_certificate": int(purchased_certificate),
 				"payment": payment,
+				"access_until": enrollment_access_until,
 			}
 		).insert()
 		return "added"
