@@ -217,8 +217,19 @@ doc_events = {
 	"LMS Live Class": {"after_insert": "lms.lms.telemetry.live_class_created"},
 	"LMS Enrollment": {"after_insert": "lms.lms.telemetry.enrolled_in_course"},
 	"LMS Batch Enrollment": {"after_insert": "lms.lms.telemetry.enrolled_in_batch"},
-	"LMS Certificate": {"after_insert": "lms.lms.telemetry.certificate_issued"},
+	"LMS Certificate": {
+		"after_insert": [
+			"lms.lms.telemetry.certificate_issued",
+			"lms.lms.points.on_certificate_insert",
+		]
+	},
 	"LMS Settings": {"on_update": "lms.lms.telemetry.payment_gateway_saved"},
+	# Points ledger (lms.lms.points): one entry per event that can earn.
+	# award() no-ops until an operator saves the LMS Point Rule single, so
+	# this wiring is inert on sites that never configure points.
+	"LMS Course Progress": {"after_insert": "lms.lms.points.on_course_progress_insert"},
+	"LMS Quiz Submission": {"after_insert": "lms.lms.points.on_quiz_submission_insert"},
+	"LMS Assignment Submission": {"on_update": "lms.lms.points.on_assignment_submission_update"},
 }
 
 # Scheduled Tasks

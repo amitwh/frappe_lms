@@ -1,0 +1,73 @@
+{
+ "actions": [],
+ "creation": "2026-12-03 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "points_lesson_complete",
+  "points_quiz_first_pass",
+  "points_assignment_on_time",
+  "points_course_complete",
+  "points_question_accepted"
+ ],
+ "fields": [
+  {
+   "default": "10",
+   "fieldname": "points_lesson_complete",
+   "fieldtype": "Int",
+   "label": "Lesson Completion Points",
+   "non_negative": 1
+  },
+  {
+   "default": "25",
+   "fieldname": "points_quiz_first_pass",
+   "fieldtype": "Int",
+   "label": "Quiz First Pass Points",
+   "non_negative": 1
+  },
+  {
+   "default": "40",
+   "fieldname": "points_assignment_on_time",
+   "fieldtype": "Int",
+   "label": "Assignment On-Time Points",
+   "non_negative": 1
+  },
+  {
+   "default": "100",
+   "fieldname": "points_course_complete",
+   "fieldtype": "Int",
+   "label": "Course Completion Points",
+   "non_negative": 1
+  },
+  {
+   "default": "15",
+   "fieldname": "points_question_accepted",
+   "fieldtype": "Int",
+   "label": "Question Accepted Points",
+   "non_negative": 1
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-03 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "LMS",
+ "name": "LMS Point Rule",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
