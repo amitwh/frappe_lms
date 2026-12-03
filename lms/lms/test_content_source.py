@@ -1,0 +1,241 @@
+import unittest
+
+from lms.lms.content_source import (
+	EDITOR_BLOCK_TYPES,
+	html_to_blocks,
+	markdown_to_blocks,
+	parse_question_paper,
+)
+
+
+class TestMarkdownToBlocks(unittest.TestCase):
+	def test_md_headers_clamped(self):
+		blocks = markdown_to_blocks("# One\n\n### Three\n\n##### Five")
+		self.assertEqual(
+			[(b["type"], b["data"]["level"]) for b in blocks],
+			[("header", 2), ("header", 3), ("header", 4)],
+		)
+		self.assertEqual(blocks[0]["data"]["text"], "One")
+		self.assertEqual(blocks[2]["data"]["text"], "Five")
+
+	def test_md_lists_nested_one_level(self):
+		blocks = markdown_to_blocks("- a\n  - b\n    - c\n- d")
+		self.assertEqual(len(blocks), 1)
+		data = blocks[0]["data"]
+		self.assertEqual(data["style"], "unordered")
+		self.assertEqual(data["items"][0]["content"], "a")
+		self.assertEqual(data["items"][0]["items"][0]["content"], "b")
+		self.assertEqual(data["items"][0]["items"][1]["content"], "c")
+		self.assertEqual(data["items"][1]["content"], "d")
+		self.assertEqual(data["items"][1]["items"], [])
+
+	def test_md_ordered_list_style(self):
+		blocks = markdown_to_blocks("1. first\n2. second\n  1. nested")
+		data = blocks[0]["data"]
+		self.assertEqual(blocks[0]["type"], "list")
+		self.assertEqual(data["style"], "ordered")
+		self.assertEqual(data["items"][0]["content"], "first")
+		self.assertEqual(data["items"][0]["items"], [])
+		self.assertEqual(data["items"][1]["items"][0]["content"], "nested")
+
+	def test_md_inline_formatting_and_escaping(self):
+		blocks = markdown_to_blocks("**b** *i* `c` [t](/u)")
+		self.assertEqual(len(blocks), 1)
+		self.assertEqual(blocks[0]["type"], "paragraph")
+		self.assertEqual(
+			blocks[0]["data"]["text"],
+			'<b>b</b> <i>i</i> <code>c</code> <a href="/u">t</a>',
+		)
+		escaped = markdown_to_blocks("Fish & <Chips> > all")
+		self.assertEqual(escaped[0]["data"]["text"], "Fish &amp; &lt;Chips&gt; &gt; all")
+
+	def test_md_script_tag_escaped(self):
+		blocks = markdown_to_blocks("Intro <script>alert(1)</script> done")
+		self.assertEqual(
+			blocks[0]["data"]["text"],
+			"Intro &lt;script&gt;alert(1)&lt;/script&gt; done",
+		)
+		html = '<p><img src="/x.png" onerror="alert(1)" alt="x"></p>'
+		html_blocks = html_to_blocks(html)
+		self.assertEqual(html_blocks[0]["data"]["text"], '<img src="/x.png" alt="x">')
+
+	def test_md_codeblock_and_image(self):
+		md = "```python\nprint(1)\n```\n\n![A caption](/img/x.png)"
+		blocks = markdown_to_blocks(md)
+		self.assertEqual(
+			blocks[0],
+			{"type": "codeBox", "data": {"code": "print(1)", "language": "python"}},
+		)
+		self.assertEqual(
+			blocks[1],
+			{"type": "image", "data": {"url": "/img/x.png", "caption": "A caption"}},
+		)
+
+	def test_md_blank_line_separates_paragraphs(self):
+		blocks = markdown_to_blocks("first para\ncontinues\n\nsecond para")
+		self.assertEqual(
+			[b["data"]["text"] for b in blocks],
+			["first para continues", "second para"],
+		)
+
+
+class TestHtmlToBlocks(unittest.TestCase):
+	def test_html_to_blocks_full_document(self):
+		html = (
+			"<html><body>"
+			"<h1>Doc</h1>"
+			"<p>Hello <b>world</b></p>"
+			"<ul><li>a</li><li>b<ul><li>b1</li></ul></li></ul>"
+			"<pre><code class='language-python'>print(1)</code></pre>"
+			"<img src='/x.png' alt='An image'>"
+			"<table><thead><tr><th>Col 1</th><th>Col 2</th></tr></thead>"
+			"<tbody><tr><td>a</td><td>b</td></tr></tbody></table>"
+			"</body></html>"
+		)
+		blocks = html_to_blocks(html)
+		self.assertEqual(blocks[0], {"type": "header", "data": {"text": "Doc", "level": 2}})
+		self.assertEqual(blocks[1], {"type": "paragraph", "data": {"text": "Hello <b>world</b>"}})
+		self.assertEqual(blocks[2]["type"], "list")
+		self.assertEqual(blocks[2]["data"]["style"], "unordered")
+		self.assertEqual(blocks[2]["data"]["items"][0], {"content": "a", "items": []})
+		self.assertEqual(blocks[2]["data"]["items"][1]["content"], "b")
+		self.assertEqual(blocks[2]["data"]["items"][1]["items"][0]["content"], "b1")
+		self.assertEqual(
+			blocks[3], {"type": "codeBox", "data": {"code": "print(1)", "language": ""}}
+		)
+		self.assertEqual(
+			blocks[4], {"type": "image", "data": {"url": "/x.png", "caption": "An image"}}
+		)
+		self.assertEqual(
+			blocks[5],
+			{"type": "table", "data": {"content": [["Col 1", "Col 2"], ["a", "b"]]}},
+		)
+
+	def test_html_blockquote_and_script_stripped(self):
+		html = "<blockquote><p>Quoted</p></blockquote><p>before<script>evil()</script>after</p>"
+		blocks = html_to_blocks(html)
+		self.assertEqual([b["type"] for b in blocks], ["paragraph", "paragraph"])
+		self.assertEqual(blocks[0]["data"]["text"], "Quoted")
+		self.assertEqual(blocks[1]["data"]["text"], "beforeafter")
+
+	def test_html_header_level_clamped(self):
+		blocks = html_to_blocks("<h3>mid</h3><h5>deep</h5><h6>deepest</h6>")
+		self.assertEqual(
+			[(b["data"]["text"], b["data"]["level"]) for b in blocks],
+			[("mid", 3), ("deep", 4), ("deepest", 4)],
+		)
+
+	def test_only_known_block_types(self):
+		md = "# H\n\npara\n\n- a\n  - b\n\n```py\nx=1\n```\n\n![alt](/i.png)\n"
+		for block in markdown_to_blocks(md):
+			self.assertIn(block["type"], EDITOR_BLOCK_TYPES)
+		html = "<div><h5>x</h5><p>y <em>z</em></p><ul><li>z</li></ul><blockquote>q</blockquote></div>"
+		for block in html_to_blocks(html):
+			self.assertIn(block["type"], EDITOR_BLOCK_TYPES)
+
+
+class TestParseQuestionPaper(unittest.TestCase):
+	def test_paper_mcq_single_and_multiple(self):
+		paper = (
+			"# Quiz: Basics\n"
+			"\n"
+			"passing: 60\n"
+			"\n"
+			"## Q1. Pick one (marks: 2, type: choices)\n"
+			"\n"
+			"- [ ] wrong\n"
+			"- [x] right\n"
+			"\n"
+			"## Q2. Pick two (marks: 1)\n"
+			"\n"
+			"- [x] a\n"
+			"- [ ] b\n"
+			"- [x] c\n"
+		)
+		result = parse_question_paper(paper)
+		self.assertEqual(result["title"], "Basics")
+		self.assertEqual(result["passing_percentage"], 60)
+		self.assertEqual(len(result["questions"]), 2)
+		q1, q2 = result["questions"]
+		self.assertEqual(q1["question"], "Pick one")
+		self.assertEqual(q1["type"], "Choices")
+		self.assertFalse(q1["multiple"])
+		self.assertEqual(q1["marks"], 2)
+		self.assertEqual(q1["options"], ["wrong", "right"])
+		self.assertEqual(q1["correct"], [2])
+		self.assertEqual(q1["answers"], [])
+		self.assertIsNone(q1["explanation"])
+		self.assertEqual(q2["type"], "Choices")
+		self.assertTrue(q2["multiple"])
+		self.assertEqual(q2["marks"], 1)
+		self.assertEqual(q2["correct"], [1, 3])
+
+	def test_paper_input_and_open_types(self):
+		paper = (
+			"# Quiz: Mix\n"
+			"\n"
+			"## Q1. Unit of force? (type: input)\n"
+			"\n"
+			"ans: newton\n"
+			"ans: N\n"
+			"\n"
+			"> Explanation: SI unit of force.\n"
+			"\n"
+			"## Q2. Discuss the water-cement ratio. (type: open)\n"
+			"\n"
+			"> Explanation: Graded manually.\n"
+		)
+		result = parse_question_paper(paper)
+		q1, q2 = result["questions"]
+		self.assertEqual(q1["type"], "User Input")
+		self.assertEqual(q1["multiple"], False)
+		self.assertEqual(q1["answers"], ["newton", "N"])
+		self.assertEqual(q1["options"], [])
+		self.assertEqual(q1["correct"], [])
+		self.assertEqual(q1["explanation"], "SI unit of force.")
+		self.assertEqual(q2["type"], "Open Ended")
+		self.assertEqual(q2["answers"], [])
+		self.assertEqual(q2["options"], [])
+		self.assertEqual(q2["explanation"], "Graded manually.")
+
+	def test_paper_marks_and_passing_defaults(self):
+		paper = "## Q1. Default marks?\n\n- [x] yes\n- [ ] no\n"
+		result = parse_question_paper(paper)
+		self.assertIsNone(result["title"])
+		self.assertIsNone(result["passing_percentage"])
+		self.assertEqual(result["questions"][0]["marks"], 1)
+		self.assertEqual(result["questions"][0]["type"], "Choices")
+
+	def test_paper_missing_correct_option_raises(self):
+		paper = "## Q1. None marked (type: choices)\n\n- [ ] a\n- [ ] b\n"
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper(paper)
+		self.assertIn("Q1", str(ctx.exception))
+
+	def test_paper_input_without_answer_raises(self):
+		paper = "## Q2. Fill in (type: input)\n\nnothing here\n"
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper(paper)
+		self.assertIn("Q2", str(ctx.exception))
+
+	def test_paper_unknown_type_raises(self):
+		paper = "## Q3. Odd one (type: matching)\n\n- [x] a\n"
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper(paper)
+		self.assertIn("Q3", str(ctx.exception))
+
+	def test_paper_open_with_options_raises(self):
+		paper = "## Q4. Essay (type: open)\n\n- [x] a\n"
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper(paper)
+		self.assertIn("Q4", str(ctx.exception))
+
+	def test_paper_choices_without_options_raises(self):
+		paper = "## Q5. Empty (type: choices)\n\nNo options given.\n"
+		with self.assertRaises(ValueError) as ctx:
+			parse_question_paper(paper)
+		self.assertIn("Q5", str(ctx.exception))
+
+
+if __name__ == "__main__":
+	unittest.main()
