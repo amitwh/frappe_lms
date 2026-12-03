@@ -289,6 +289,46 @@ class TestPointsAwarding(PointsFixtures):
 		self.assertEqual(quiz_row.points, 25)
 
 
+class TestLedgerDoesNotBlockDeletes(PointsFixtures):
+	"""The ledger is append-only history, not a live link: an award must
+	outlive the quiz, assignment or course it was earned in, instead of
+	raising LinkExistsError against its deletion (the ignore_links_on_delete
+	hook in lms/hooks.py)."""
+
+	def test_ledger_row_does_not_block_quiz_deletion(self):
+		self._insert_ledger_row(self.student.email, "quiz_first_pass", 25, "LMS Quiz", self.quiz.name)
+		ledger = frappe.db.get_value(
+			EVENT_DOCTYPE, {"ref_doctype": "LMS Quiz", "ref_name": self.quiz.name}, "name"
+		)
+		self.assertTrue(ledger)
+
+		frappe.delete_doc("LMS Quiz", self.quiz.name, ignore_permissions=True)
+
+		self.assertFalse(frappe.db.exists("LMS Quiz", self.quiz.name))
+		self.assertTrue(frappe.db.exists(EVENT_DOCTYPE, ledger))  # history persists
+
+	def test_ledger_rows_do_not_block_assignment_or_course_deletion(self):
+		self._insert_ledger_row(
+			self.student.email, "assignment_on_time", 40, "LMS Assignment", self.assignment.name
+		)
+		self._insert_ledger_row(self.student.email, "course_complete", 100, "LMS Course", self.course.name)
+
+		frappe.delete_doc("LMS Assignment", self.assignment.name, ignore_permissions=True)
+		frappe.delete_doc("LMS Course", self.course.name, ignore_permissions=True)
+
+		self.assertFalse(frappe.db.exists("LMS Assignment", self.assignment.name))
+		self.assertFalse(frappe.db.exists("LMS Course", self.course.name))
+		# Both awards survive the deletes they once blocked.
+		self.assertEqual(
+			frappe.db.count(EVENT_DOCTYPE, {"member": self.student.email, "event": "assignment_on_time"}),
+			1,
+		)
+		self.assertEqual(
+			frappe.db.count(EVENT_DOCTYPE, {"member": self.student.email, "event": "course_complete"}),
+			1,
+		)
+
+
 class TestPointsLeaderboards(PointsFixtures):
 	def test_course_leaderboard_sums_each_event_per_member(self):
 		self._insert_progress(self.student.email, self.lesson_a.name)  # 10

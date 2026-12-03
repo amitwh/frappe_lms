@@ -4,6 +4,7 @@
 import shutil
 
 import frappe
+from frappe import _
 from frappe.model.document import Document
 
 from lms.lms.document_paths import ASSET_NAME_PATTERN, derivative_path
@@ -23,6 +24,15 @@ class LMSDocumentAsset(Document):
 	def on_trash(self):
 		"""Delete the asset's directory and its re-pointed File row along with the row.
 
+		This runs BEFORE frappe's own link check (delete_doc calls on_trash
+		first), so a link that would have refused the delete must be refused
+		here instead — otherwise the rmtree below destroys files the later
+		LinkExistsError rollback cannot bring back. ``LMS Download Log`` is
+		the one linking doctype (an append-only audit trail): an asset with
+		download logs must be refused before anything on disk is touched.
+		Lesson content references are JSON strings, not Link fields, and the
+		File row is cleaned up below, so neither needs a guard.
+
 		Without the File cleanup, trashing leaves a File row aimed at the
 		pinned originals tree that the rmtree below empties — a dangling row
 		whose ``get_full_path`` resolves to a file that no longer exists.
@@ -33,6 +43,8 @@ class LMSDocumentAsset(Document):
 		it — ``asset_dir`` would mkdir — under the same validation, so its
 		parent is the asset dir.
 		"""
+		if frappe.db.exists("LMS Download Log", {"document_asset": self.name}):
+			frappe.throw(_("Asset {0} has download logs; delete them first.").format(self.name))
 		frappe.db.delete("File", {"attached_to_doctype": "LMS Document Asset", "attached_to_name": self.name})
 		if not ASSET_NAME_PATTERN.fullmatch(self.name or ""):
 			return

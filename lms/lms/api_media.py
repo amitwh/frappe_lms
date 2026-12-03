@@ -555,13 +555,20 @@ def _enrolled_in_published_course(user: str, courses) -> bool:
 
 	Course Lesson has no published flag, so the lessons are only the join from
 	asset to their courses — the published check belongs to the course, and
-	the enrollment to the user.
+	the enrollment to the user. An expired ``access_until`` window reads as
+	not enrolled here, exactly as it does at the lesson gate
+	(``permissions.enrollment_is_current``): the window check runs on the
+	fetched rows themselves — ``access_until`` rides the same query — the
+	shape ``permissions._enrolled_in`` uses, so no row is re-fetched by name.
 	"""
-	enrolled = set(
-		frappe.get_all(
-			"LMS Enrollment", filters={"member": user, "course": ["in", list(courses)]}, pluck="course"
-		)
+	from lms.lms.permissions import enrollment_is_current
+
+	rows = frappe.get_all(
+		"LMS Enrollment",
+		filters={"member": user, "course": ["in", list(courses)]},
+		fields=["course", "access_until"],
 	)
+	enrolled = {row.course for row in rows if enrollment_is_current(row)}
 	if not enrolled:
 		return False
 	return bool(

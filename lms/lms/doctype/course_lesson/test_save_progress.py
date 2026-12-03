@@ -5,6 +5,7 @@ from contextlib import contextmanager
 
 import frappe
 from frappe.model import document
+from frappe.utils import add_days, now_datetime
 
 from lms.lms import utils
 from lms.lms.doctype.course_lesson import course_lesson
@@ -65,6 +66,41 @@ class TestSaveProgressEnrollmentLifecycle(BaseTestUtils):
 			return course_lesson.save_progress(self.lesson.name, self.course.name)
 		finally:
 			frappe.set_user("Administrator")
+
+	def test_expired_enrollment_writes_no_progress(self):
+		"""The window check in _save_progress: an expired access_until reads
+		exactly like no enrollment — no progress row, no enrollment write."""
+		frappe.db.set_value(
+			"LMS Enrollment", self.enrollment.name, "access_until", add_days(now_datetime(), -1)
+		)
+
+		result = self._save_progress_as_student()
+
+		self.assertEqual(result, 0)
+		self.assertFalse(
+			frappe.db.exists(
+				"LMS Course Progress", {"lesson": self.lesson.name, "member": self.student.email}
+			)
+		)
+		stored = frappe.db.get_value(
+			"LMS Enrollment", self.enrollment.name, ["progress", "current_lesson"], as_dict=True
+		)
+		self.assertEqual(stored.progress, 0)
+		self.assertIsNone(stored.current_lesson)
+
+	def test_current_enrollment_window_writes_progress(self):
+		frappe.db.set_value(
+			"LMS Enrollment", self.enrollment.name, "access_until", add_days(now_datetime(), 1)
+		)
+
+		result = self._save_progress_as_student()
+
+		self.assertEqual(result, 100)
+		self.assertTrue(
+			frappe.db.exists(
+				"LMS Course Progress", {"lesson": self.lesson.name, "member": self.student.email}
+			)
+		)
 
 	def test_concurrent_progress_writes_survive_the_race(self):
 		"""Both writers land, neither raises, and each still dispatches on_update."""

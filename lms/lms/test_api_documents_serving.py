@@ -29,8 +29,9 @@ from zipfile import ZipFile, ZipInfo
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import add_days, now_datetime
 from PIL import Image
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen import canvas
 from werkzeug.wrappers import Response
 
@@ -213,6 +214,35 @@ class TestCanViewDocument(DocumentServingTestUtils):
 		self._referencing_lesson(asset)
 		self._enroll_learner()
 		self.assertTrue(can_view_document(asset, self.learner.email))
+
+	def test_expired_enrollment_window_is_false(self):
+		# The enrollment row exists and the course is published, but access_until
+		# has passed: the gate must consult the window, not the row's existence.
+		asset = self._make_asset()
+		self._referencing_lesson(asset)
+		enrollment = self._enroll_learner()
+		frappe.db.set_value("LMS Enrollment", enrollment.name, "access_until", add_days(now_datetime(), -1))
+		self.assertFalse(can_view_document(asset, self.learner.email))
+
+	def test_current_enrollment_window_passes(self):
+		asset = self._make_asset()
+		self._referencing_lesson(asset)
+		enrollment = self._enroll_learner()
+		frappe.db.set_value("LMS Enrollment", enrollment.name, "access_until", add_days(now_datetime(), 1))
+		self.assertTrue(can_view_document(asset, self.learner.email))
+
+	def test_owner_and_moderator_are_unaffected_by_windows(self):
+		# Owner and Moderator pass through branches that never read the
+		# enrollment — an expired window of their own must change nothing.
+		moderator = self._create_user("moderator-d2w@example.com", "Mona", "Moderator", ["Moderator"])
+		asset = self._make_asset(owner=self.author.email)
+		self._referencing_lesson(asset)
+		for member in (self.author.email, moderator.email):
+			enrollment = self._enroll_learner(member)
+			frappe.db.set_value(
+				"LMS Enrollment", enrollment.name, "access_until", add_days(now_datetime(), -1)
+			)
+			self.assertTrue(can_view_document(asset, member))
 
 	def test_enrollment_without_referencing_lesson_is_false(self):
 		asset = self._make_asset()
@@ -533,9 +563,11 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 class TestCreateDocumentAsset(DocumentServingTestUtils):
 	"""The deferred D1 request-path rider: a real File row, a real move."""
 
-	def _uploaded_file(self, data, filename):
-		"""A frappe File row the way the standard upload endpoint leaves it."""
-		frappe.set_user("Administrator")
+	def _uploaded_file(self, data, filename, owner=None):
+		"""A frappe File row the way the standard upload endpoint leaves it —
+		owned by whoever uploaded it (``owner`` defaults to the author, since
+		the endpoint sets owner to the uploading user)."""
+		frappe.set_user(owner or self.author.email)
 		files_dir = Path(frappe.get_site_path("private", "files"))
 		files_dir.mkdir(parents=True, exist_ok=True)
 		stored = files_dir / filename
@@ -637,6 +669,48 @@ class TestCreateDocumentAsset(DocumentServingTestUtils):
 		with self.assertRaises(frappe.PermissionError):
 			create_document_asset(file_url=file_doc.file_url)
 
+	def test_another_author_cannot_wrap_a_foreign_file(self):
+		# The upload gate lets every instructor upload, but the wrap moves the
+		# file: author B must not be able to name author A's file URL and
+		# thereby wrap — and move — A's upload.
+		file_doc = self._uploaded_file(make_source_pdf(), self._unique("spec") + ".pdf")
+		other = self._create_user("author-d2b@example.com", "Bart", "Other", ["Course Creator"])
+		self._create_course(title="Documents Other Author Course", instructor=other.email)
+		frappe.set_user(other.email)
+
+		with self.assertRaises(frappe.PermissionError):
+			create_document_asset(file_url=file_doc.file_url)
+		# The refusal left the file where it was.
+		self.assertTrue(Path(file_doc.get_full_path()).is_file())
+
+	def test_moderator_may_wrap_anyones_file(self):
+		moderator = self._create_user("moderator-d2c@example.com", "Mona", "Moderator", ["Moderator"])
+		file_doc = self._uploaded_file(make_source_pdf(), self._unique("spec") + ".pdf")
+		frappe.set_user(moderator.email)
+
+		name = create_document_asset(file_url=file_doc.file_url)
+		self.assets.append(name)
+		self.assertEqual(frappe.db.get_value("LMS Document Asset", name, "kind"), "pdf")
+
+	def test_encrypted_pdf_is_refused_at_upload(self):
+		# A password-protected PDF cannot be stamped without its password: the
+		# refusal belongs at upload, not on every later view.
+		writer = PdfWriter()
+		writer.append(PdfReader(io.BytesIO(make_source_pdf())))
+		writer.encrypt("site-secret")
+		encrypted = io.BytesIO()
+		writer.write(encrypted)
+
+		file_doc = self._uploaded_file(encrypted.getvalue(), self._unique("secret") + ".pdf")
+		frappe.set_user(self.author.email)
+
+		with self.assertRaises(frappe.ValidationError) as raised:
+			create_document_asset(file_url=file_doc.file_url)
+		self.assertIn("Password-protected", str(raised.exception))
+		# No asset row was created and the upload is untouched.
+		self.assertEqual(frappe.db.get_value("File", file_doc.name, "attached_to_doctype"), None)
+		self.assertTrue(Path(file_doc.get_full_path()).is_file())
+
 
 class TestDocumentsCacheSweep(DocumentServingTestUtils):
 	def _stamped_file(self, asset, member, age_days=None, name=None, ext=".pdf"):
@@ -697,3 +771,40 @@ class TestDocumentsCacheSweep(DocumentServingTestUtils):
 			"lms.lms.api_documents.documents_cache_sweep",
 			frappe.get_hooks("daily"),
 		)
+
+
+class TestDocumentAssetDeletion(DocumentServingTestUtils):
+	"""The on_trash guard: an asset with download logs must be refused BEFORE
+	any file is touched — delete_doc runs on_trash ahead of its own link
+	check, so without the guard the rmtree wins and a later rollback cannot
+	bring the files back."""
+
+	def _log_download(self, asset):
+		frappe.set_user("Administrator")
+		return frappe.get_doc(
+			{
+				"doctype": "LMS Download Log",
+				"member": self.learner.email,
+				"document_asset": asset,
+			}
+		).insert(ignore_permissions=True)
+
+	def test_download_logs_block_trash_and_files_survive(self):
+		asset = self._make_asset(kind="pdf")
+		self._log_download(asset)
+
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc("LMS Document Asset", asset)
+
+		# The refusal is the point: both the row and the pinned original are
+		# still exactly where they were.
+		self.assertTrue(frappe.db.exists("LMS Document Asset", asset))
+		self.assertTrue(original_path(asset, ".pdf").is_file())
+
+	def test_trash_without_logs_removes_row_and_files(self):
+		asset = self._make_asset(kind="pdf")
+
+		frappe.delete_doc("LMS Document Asset", asset)
+
+		self.assertFalse(frappe.db.exists("LMS Document Asset", asset))
+		self.assertFalse(original_path(asset, ".pdf").exists())

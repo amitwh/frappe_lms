@@ -24,6 +24,7 @@ from frappe.utils import (
 )
 
 from lms.lms.locking import locked_count
+from lms.lms.permissions import enrollment_is_current
 from lms.lms.utils import (
 	PRIVILEGED_ROLES,
 	convert_from_system_timezone,
@@ -57,10 +58,16 @@ class LMSCertificateRequest(Document):
 		self.member = frappe.session.user
 
 	def enforce_course_membership(self):
-		"""A learner books an evaluation only for a course they are enrolled in."""
+		"""A learner books an evaluation only for a course their enrollment still opens.
+
+		An expired ``access_until`` window reads as not enrolled (the Phase A
+		rule every gate shares), so an expired member cannot book a
+		certificate evaluation either.
+		"""
 		if PRIVILEGED_ROLES & set(frappe.get_roles()):
 			return
-		if not get_membership(self.course, self.member):
+		membership = get_membership(self.course, self.member)
+		if not (membership and enrollment_is_current(membership.name)):
 			frappe.throw(_("You are not enrolled in this course."), frappe.PermissionError)
 
 	def after_insert(self):

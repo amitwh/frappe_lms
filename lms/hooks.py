@@ -232,6 +232,18 @@ doc_events = {
 	"LMS Assignment Submission": {"on_update": "lms.lms.points.on_assignment_submission_update"},
 }
 
+# Doctypes whose rows must never block the delete of a document they reference.
+# The points ledger (LMS Point Event) is append-only: an award for a quiz first
+# pass, an assignment or a course completion PERSISTS after that quiz,
+# assignment or course is deleted, instead of raising LinkExistsError against
+# it. This is frappe's hook form of the controllers' owned-doctypes pattern
+# (COURSE_OWNED_DOCTYPES in lms_course.py): the framework reads this list in
+# get_linked_docs (frappe/model/delete_doc.py) for both Link and Dynamic Link
+# fields, which a controller attribute cannot reach.
+ignore_links_on_delete = [
+	"LMS Point Event",
+]
+
 # Scheduled Tasks
 # ---------------
 scheduler_events = {

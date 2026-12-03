@@ -27,6 +27,7 @@ from lms.lms.permissions import (
 	can_author_assessment,
 	can_author_course,
 	courses_authored_by_each,
+	enrollment_is_current,
 	get_locked_lessons,
 	unplaceable_assessments,
 )
@@ -592,11 +593,17 @@ def save_progress(lesson: str, course: str | None = None, scorm_details: dict = 
 
 def _save_progress(lesson: str, course: str, scorm_details: dict = None):
 	# Locked first, so completions for one enrollment run one after the other and the
-	# recount below sees the lessons the earlier ones recorded.
+	# recount below sees the lessons the earlier ones recorded. The row is fetched
+	# with its access_until so the window check runs on the row already in hand —
+	# an expired enrollment completes nothing, exactly like no enrollment at all.
 	membership = frappe.db.get_value(
-		"LMS Enrollment", {"course": course, "member": frappe.session.user}, "name", for_update=True
+		"LMS Enrollment",
+		{"course": course, "member": frappe.session.user},
+		["name", "access_until"],
+		as_dict=True,
+		for_update=True,
 	)
-	if not membership:
+	if not membership or not enrollment_is_current(membership):
 		return 0
 
 	# On a sequential course this endpoint writes the gate's own unlock state, so an
@@ -674,7 +681,7 @@ def _save_progress(lesson: str, course: str, scorm_details: dict = None):
 	# Completing the lesson advances the pointer; otherwise it parks on the one opened.
 	# Both fields go through update_enrollment() in one write. The raw set_values this
 	# replaces fired no on_update, which is the webhook regression being fixed.
-	update_enrollment(membership, {"current_lesson": next_lesson or lesson, "progress": progress})
+	update_enrollment(membership.name, {"current_lesson": next_lesson or lesson, "progress": progress})
 
 	# Addressed to the member who completed the lesson, not the whole website room.
 	# Everything in this payload is theirs alone — `progress` is their course progress,

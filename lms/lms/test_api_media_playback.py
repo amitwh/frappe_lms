@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlparse
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import add_days, now_datetime
 from werkzeug.wrappers import Response
 
 from lms.lms import api_media
@@ -190,6 +191,35 @@ class TestCanPlayMedia(PlaybackTestUtils):
 		self._referencing_lesson(asset)
 		self._enroll_learner()
 		self.assertTrue(can_play_media(asset, self.learner.email))
+
+	def test_expired_enrollment_window_is_false(self):
+		# The enrollment row exists and the course is published, but access_until
+		# has passed: the gate must consult the window, not the row's existence.
+		asset = self._make_asset()
+		self._referencing_lesson(asset)
+		enrollment = self._enroll_learner()
+		frappe.db.set_value("LMS Enrollment", enrollment.name, "access_until", add_days(now_datetime(), -1))
+		self.assertFalse(can_play_media(asset, self.learner.email))
+
+	def test_current_enrollment_window_passes(self):
+		asset = self._make_asset()
+		self._referencing_lesson(asset)
+		enrollment = self._enroll_learner()
+		frappe.db.set_value("LMS Enrollment", enrollment.name, "access_until", add_days(now_datetime(), 1))
+		self.assertTrue(can_play_media(asset, self.learner.email))
+
+	def test_owner_and_moderator_are_unaffected_by_windows(self):
+		# Owner and Moderator pass through branches that never read the
+		# enrollment — an expired window of their own must change nothing.
+		moderator = self._create_user("moderator-b5w@example.com", "Mona", "Moderator", ["Moderator"])
+		asset = self._make_asset()
+		self._referencing_lesson(asset)
+		for member in (self.author.email, moderator.email):
+			enrollment = self._enroll_learner(member)
+			frappe.db.set_value(
+				"LMS Enrollment", enrollment.name, "access_until", add_days(now_datetime(), -1)
+			)
+			self.assertTrue(can_play_media(asset, member))
 
 	def test_enrollment_in_course_without_referencing_lesson_is_false(self):
 		asset = self._make_asset()

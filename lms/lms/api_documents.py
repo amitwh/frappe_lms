@@ -144,13 +144,26 @@ def _require_upload_permission() -> None:
 
 
 def _file_for_url(file_url: str):
-	"""The frappe File row the standard upload endpoint created for this URL."""
+	"""The frappe File row the standard upload endpoint created for this URL.
+
+	Only the file's owner or a Moderator may wrap it (``_require_asset_access``
+	in lms/lms/api_media.py is the pattern): the upload gate says who may
+	upload at all, but a File URL is guessable, and without this check one
+	author could wrap — and thereby move — a file another author uploaded.
+	"""
+	from lms.lms.utils import has_moderator_role
+
 	if not file_url or not isinstance(file_url, str):
 		frappe.throw(_("A file_url is required."), frappe.ValidationError)
 	name = frappe.db.get_value("File", {"file_url": file_url})
 	if name is None:
 		frappe.throw(_("No uploaded file matches {0}.").format(file_url), frappe.DoesNotExistError)
 	file_doc = frappe.get_doc("File", name)
+	if not (file_doc.owner == frappe.session.user or has_moderator_role()):
+		frappe.throw(
+			_("Only the file's owner or a Moderator may wrap a file into an asset."),
+			frappe.PermissionError,
+		)
 	if file_doc.attached_to_doctype == "LMS Document Asset":
 		# A URL that already points under the pinned originals tree belongs to
 		# a live asset: wrapping it again would re-find this row and move that
@@ -160,6 +173,25 @@ def _file_for_url(file_url: str):
 			frappe.ValidationError,
 		)
 	return file_doc
+
+
+def _refuse_encrypted_pdf(full_path: Path) -> None:
+	"""Refuse a password-protected PDF at upload, not on every later view.
+
+	An encrypted original cannot be stamped without its password: serving it
+	would fail per view, forever. ``is_encrypted`` is pypdf's own verdict on
+	the file as opened (owner-only encryption included — the derivative could
+	not carry the stamp either way), so the check runs before any row or move.
+	Lazy import: keeps the module's import contract (pypdf is a serving-time
+	dependency, not an upload-sniffing one).
+	"""
+	from pypdf import PdfReader
+
+	if PdfReader(full_path).is_encrypted:
+		frappe.throw(
+			_("Password-protected PDFs are not supported; upload an unencrypted PDF."),
+			frappe.ValidationError,
+		)
 
 
 def _classify(full_path: Path) -> tuple[str, str, str]:
@@ -176,6 +208,7 @@ def _classify(full_path: Path) -> tuple[str, str, str]:
 			frappe.ValidationError,
 		)
 	if mime == "application/pdf":
+		_refuse_encrypted_pdf(full_path)
 		return "pdf", "", ".pdf"
 	if mime.startswith("image/"):
 		return "image", "", IMAGE_TO_SUFFIX[mime]

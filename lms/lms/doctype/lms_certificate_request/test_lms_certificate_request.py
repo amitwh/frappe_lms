@@ -1,10 +1,11 @@
 # Copyright (c) 2022, Frappe and Contributors
 # See license.txt
 
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import frappe
-from frappe.utils import add_days, getdate
+from frappe.utils import add_days, getdate, now_datetime
 
 from lms.lms.doctype.lms_certificate_request.lms_certificate_request import (
 	get_unscheduled_evaluations,
@@ -58,6 +59,29 @@ class TestLMSCertificateRequest(MemberOwnershipTestMixin, BaseTestUtils):
 
 	def _new_doc(self, member=None, variant=0):
 		return self._new_request(member=member, day_offset=variant)
+
+	def test_expired_enrollment_cannot_book_an_evaluation(self):
+		# An expired access_until window reads as not enrolled at this gate
+		# too, with the same error the unenrolled get.
+		enrollment = frappe.db.get_value(
+			"LMS Enrollment", {"course": self.course.name, "member": self.student_a.name}, "name"
+		)
+		frappe.db.set_value("LMS Enrollment", enrollment, "access_until", now_datetime() - timedelta(days=1))
+
+		frappe.set_user(self.student_a.name)
+		with self.assertRaises(frappe.PermissionError) as raised:
+			self._new_request(day_offset=4).insert()
+		self.assertIn("not enrolled", str(raised.exception))
+
+	def test_current_enrollment_window_may_book_an_evaluation(self):
+		enrollment = frappe.db.get_value(
+			"LMS Enrollment", {"course": self.course.name, "member": self.student_b.name}, "name"
+		)
+		frappe.db.set_value("LMS Enrollment", enrollment, "access_until", now_datetime() + timedelta(days=30))
+
+		frappe.set_user(self.student_b.name)
+		request = self._new_request(day_offset=3).insert()
+		self.assertTrue(frappe.db.exists("LMS Certificate Request", request.name))
 
 
 class TestEvaluationCalendarEvents(BaseTestUtils):
