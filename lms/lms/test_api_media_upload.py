@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 import frappe
 
+from lms.lms import api_media
 from lms.lms.api_media import (
 	MAX_CHUNK_BYTES,
 	MAX_TOTAL_BYTES,
@@ -229,6 +230,23 @@ class TestPutMediaChunk(MediaUploadTestUtils):
 		with self.assertRaises(frappe.ValidationError):
 			self._put(self.author.email, asset, 0, b"\x00" * (MAX_CHUNK_BYTES + 1))
 
+	def test_chunk_rejects_bytes_beyond_declared_total(self):
+		"""total_size is a ceiling enforced at put time, not only at complete."""
+		asset = self._init(self.author.email, total_size=10)
+		self._put(self.author.email, asset, 0, b"0123456789")  # exactly the declaration
+		with self.assertRaises(frappe.ValidationError):
+			self._put(self.author.email, asset, 1, b"x")  # one byte past it
+
+		# A re-sent part replaces the old one, so its previous size must leave
+		# the running total: an equal re-send fits, a larger one does not.
+		self._put(self.author.email, asset, 0, b"0123456789")
+		with self.assertRaises(frappe.ValidationError):
+			self._put(self.author.email, asset, 0, b"0123456789!")
+
+		self.assertEqual(frappe.db.get_value("LMS Media Asset", asset, "received_bytes"), 10)
+		self.assertFalse((asset_dir(asset) / "parts" / "part-00001").exists())
+		self.assertEqual((asset_dir(asset) / "parts" / "part-00000").read_bytes(), b"0123456789")
+
 	def test_chunk_rejects_empty_body(self):
 		asset = self._init(self.author.email, total_size=4)
 		with self.assertRaises(frappe.ValidationError):
@@ -282,6 +300,49 @@ class TestCompleteMediaUpload(MediaUploadTestUtils):
 				self._put_all(self.author.email, asset, payload, 4 * 1024)
 				self._complete(self.author.email, asset)
 				self.assertEqual((asset_dir(asset) / f"original{suffix}").read_bytes(), payload)
+
+	def test_complete_twice_returns_name_without_reenqueueing(self):
+		"""A second complete after Uploaded is an idempotent no-op."""
+		payload = _video_bytes("video/mp4", 12)
+		asset = self._init(self.author.email, total_size=len(payload))
+		self._put_all(self.author.email, asset, payload, 6)
+
+		frappe.set_user(self.author.email)
+		with patch("frappe.enqueue") as enqueue:
+			first = complete_media_upload(asset=asset)
+			second = complete_media_upload(asset=asset)
+
+		self.assertEqual(first, asset)
+		self.assertEqual(second, asset)
+		self.assertEqual(enqueue.call_count, 1)
+
+	def test_complete_that_loses_the_claim_does_not_assemble(self):
+		"""Two racers both read status Uploading; only the one whose conditional
+		UPDATE flips it assembles — the loser returns the name untouched."""
+		payload = _video_bytes("video/mp4", 12)
+		asset = self._init(self.author.email, total_size=len(payload))
+		self._put_all(self.author.email, asset, payload, 6)
+
+		received_seqs = api_media._received_seqs
+
+		def winner_commits_mid_request(asset_arg):
+			# Interposed between this request's status read and its claim, the
+			# winning request's transaction commits.
+			frappe.db.set_value("LMS Media Asset", asset, "status", "Uploaded")
+			return received_seqs(asset_arg)
+
+		frappe.set_user(self.author.email)
+		with (
+			patch("frappe.enqueue") as enqueue,
+			patch("lms.lms.api_media._received_seqs", side_effect=winner_commits_mid_request),
+		):
+			returned = complete_media_upload(asset=asset)
+
+		self.assertEqual(returned, asset)
+		enqueue.assert_not_called()
+		# The loser assembled no original of its own and left the parts alone.
+		self.assertFalse((asset_dir(asset) / "original.mp4").exists())
+		self.assertTrue((asset_dir(asset) / "parts").exists())
 
 	def test_complete_rejects_seq_gap_and_stays_resumable(self):
 		payload = _video_bytes("video/mp4", 12)

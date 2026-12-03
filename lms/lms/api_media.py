@@ -11,11 +11,16 @@ without its per-course argument), ``put_media_chunk`` and
 1. ``init_media_upload`` — validate the claimed MIME and total size, create the
    ``LMS Media Asset`` row (status ``Uploading``), return its name.
 2. ``put_media_chunk`` — append one ≤ 6 MiB part as
-   ``<asset>/parts/part-<seq:05d>``; the response lists every part already on
-   disk so an interrupted upload can resume where it stopped.
-3. ``complete_media_upload`` — stream-concatenate the parts, verify the
-   assembled size and magic bytes against the claimed MIME, move the file to
-   ``<asset>/original.<ext>`` (never URL-routable) and enqueue the transcode.
+   ``<asset>/parts/part-<seq:05d>``, never past the declared total; the
+   response lists every part already on disk so an interrupted upload can
+   resume where it stopped.
+3. ``complete_media_upload`` — claim the completion with a conditional
+   ``Uploading → Uploaded`` UPDATE (exactly one of two racing requests wins,
+   the same compare-and-set the email queue's ``claim()`` runs), then
+   stream-concatenate the parts, verify the assembled size and magic bytes
+   against the claimed MIME, move the file to ``<asset>/original.<ext>``
+   (never URL-routable) and enqueue the transcode. A call that finds the
+   asset already claimed returns its name without redoing any of that.
 
 The module imports only ``frappe`` and the frappe-free ``lms.lms.media_paths``
 at top level, so ``sniff_video_magic`` is importable and testable without a
@@ -177,6 +182,7 @@ def init_media_upload(file_name: str, total_size: int, content_type: str) -> str
 	# can_upload_media() above authorizes the whole lifecycle of this row; the
 	# doctype's create perm is Moderator-only, which would otherwise lock
 	# course authors (Course Instructor, not Moderator) out of uploading.
+	# nosemgrep: lms-unjustified-ignore-permissions - the API-layer gate above is the authorization; mirrors add_member precedent
 	asset.insert(ignore_permissions=True)
 	return asset.name
 
@@ -212,12 +218,22 @@ def put_media_chunk(asset: str, seq: int) -> dict:
 	# A re-sent part replaces the old bytes, so its previous size leaves the
 	# received_bytes total the same way the new size enters it.
 	previous = part.stat().st_size if part.exists() else 0
+	received = frappe.db.get_value("LMS Media Asset", asset, "received_bytes") or 0
+	# The declaration is a ceiling on the bytes that may land under private/media,
+	# not just a promise checked once complete assembles: without this, an asset
+	# initialized as 4 GiB could carry unlimited re-sent and extra parts.
+	if received - previous + len(data) > asset_row.total_size_bytes:
+		frappe.throw(
+			_("This chunk would push media asset {0} past its declared {1} bytes.").format(
+				asset, asset_row.total_size_bytes
+			),
+			frappe.ValidationError,
+		)
 	temporary = part.with_name(part.name + ".tmp")
 	with open(temporary, "wb") as target:
 		target.write(data)
 	temporary.replace(part)  # a crash mid-write never leaves a half-written part
 
-	received = frappe.db.get_value("LMS Media Asset", asset, "received_bytes") or 0
 	frappe.db.set_value("LMS Media Asset", asset, "received_bytes", received - previous + len(data))
 
 	return {"received_seqs": _received_seqs(asset)}
@@ -225,9 +241,17 @@ def put_media_chunk(asset: str, seq: int) -> dict:
 
 @frappe.whitelist(methods=["POST"])
 def complete_media_upload(asset: str) -> str:
-	"""Assemble the parts into the asset's original file and enqueue the transcode."""
+	"""Assemble the parts into the asset's original file and enqueue the transcode.
+
+	Idempotent: a call that finds the asset already Uploaded — or loses the
+	claim to a concurrent call — returns its name without re-assembling.
+	"""
 	_require_upload_permission()
 	asset_row = _require_asset_access(asset)
+	if asset_row.status == "Uploaded":
+		# A repeated complete (double-click, retried POST) must not re-assemble
+		# or re-enqueue; the first one already did both.
+		return asset
 	if asset_row.status != "Uploading":
 		frappe.throw(
 			_("Media asset {0} has already left the upload stage (status: {1}).").format(
@@ -247,6 +271,28 @@ def complete_media_upload(asset: str) -> str:
 			frappe.ValidationError,
 		)
 
+	# Claim the completion before touching the filesystem. The conditional
+	# UPDATE is a compare-and-set — the email queue's claim() runs the same
+	# shape (frappe/email/doctype/email_queue/email_queue.py) — so of two
+	# requests that both read status Uploading only the one whose UPDATE flips
+	# it assembles; the loser returns instead of deleting parts under the
+	# winner or enqueueing a second transcode.
+	from frappe.utils import now
+
+	media_asset = frappe.qb.DocType("LMS Media Asset")
+	(
+		frappe.qb.update(media_asset)
+		.set(media_asset.status, "Uploaded")
+		.set(media_asset.modified, now())
+		.where(media_asset.name == asset)
+		.where(media_asset.status == "Uploading")
+	).run()
+	# rowcount is the DB-API cursor's count of rows the claim changed, read the
+	# same way the email queue reads it. Anything but 1 means another request
+	# claimed the completion first.
+	if frappe.db._cursor.rowcount != 1:
+		return asset
+
 	destination = original_path(asset, MIME_TO_SUFFIX[asset_row.mime_type])
 	assembled = destination.with_name(".assembling")
 	with open(assembled, "wb") as target:
@@ -257,6 +303,10 @@ def complete_media_upload(asset: str) -> str:
 
 	if assembled_size != asset_row.total_size_bytes:
 		assembled.unlink(missing_ok=True)
+		# A request rolls the claim back with everything else on throw; restore
+		# the status explicitly so the mismatch leaves the upload resumable for
+		# any caller, not only ones wrapped in a request transaction.
+		frappe.db.set_value("LMS Media Asset", asset, "status", "Uploading")
 		frappe.throw(
 			_("Media asset {0} received {1} bytes but {2} were declared.").format(
 				asset, assembled_size, asset_row.total_size_bytes
@@ -292,7 +342,6 @@ def complete_media_upload(asset: str) -> str:
 	# The parts duplicate the assembled original on disk; failing to remove
 	# them only leaks space, never correctness, so the cleanup is best-effort.
 	shutil.rmtree(parts_dir(asset), ignore_errors=True)
-	frappe.db.set_value("LMS Media Asset", asset, "status", "Uploaded")
 	frappe.enqueue(
 		"lms.lms.media_transcode.transcode_asset",
 		queue="long",
