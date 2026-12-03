@@ -1,4 +1,5 @@
 import frappe
+from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.permissions import add_permission, update_permission_property
 from frappe.search.sqlite_search import build_index_in_background
@@ -231,3 +232,59 @@ def delete_lms_roles():
 			frappe.db.delete("Has Role", {"role": role})
 			frappe.db.delete("Custom DocPerm", {"role": role})
 			frappe.db.delete("Role", role)
+
+
+def create_content_bot(email: str = "content@concreteinfo.co.in") -> dict:
+	"""Create or refresh the content bot, the Moderator service account the
+	authoring channel authenticates as.
+
+	Not whitelisted: operators run it with `bench execute lms.install.create_content_bot`,
+	and `frappe.only_for("System Manager")` keeps any other session from minting
+	a Moderator's credentials.
+
+	Idempotent: a missing bot is created the way add_member makes members — a
+	Website User with no welcome email, LMS Student arriving through the User
+	before_insert hook — and then granted Moderator; an existing bot keeps its
+	account as found.
+
+	Rotates: api_key and api_secret are generated fresh on every call, so the
+	previous pair stops working the moment this returns. The secret is readable
+	only because it was just set — frappe never returns it again — so the caller
+	must keep the return value out of logs (the distribution repo's
+	scripts/create-content-bot.sh writes it straight to a root-only file).
+
+	Returns {"email", "api_key", "api_secret"}.
+	"""
+	frappe.only_for("System Manager")
+	# Lowercased as User names are, so the duplicate check matches them; the
+	# comma guard plus equality check rejects anything validate_email_address
+	# would have "fixed", exactly as add_member does.
+	email = (email or "").strip().lower()
+	if "," in email or frappe.utils.validate_email_address(email) != email:
+		frappe.throw(_("Enter a valid email address."))
+
+	if frappe.db.exists("User", email):
+		user = frappe.get_doc("User", email)
+	else:
+		user = frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": "Content Bot",
+				"user_type": "Website User",
+				"send_welcome_email": 0,
+			}
+		)
+		# nosemgrep: lms-unjustified-ignore-permissions - operator provisioning already guarded by only_for above; granting Moderator is the point of the call
+		user.insert(ignore_permissions=True)
+
+	if "Moderator" not in frappe.get_roles(user.name):
+		user.add_roles("Moderator")
+
+	# A reload carries the doctype default (1), and the bot must never email.
+	user.send_welcome_email = 0
+	user.api_key = frappe.generate_hash(length=20)
+	user.api_secret = frappe.generate_hash(length=20)
+	# nosemgrep: lms-unjustified-ignore-permissions - persisting the freshly generated pair, as frappe's own generate_keys does
+	user.save(ignore_permissions=True)
+	return {"email": user.name, "api_key": user.api_key, "api_secret": user.api_secret}
