@@ -5,6 +5,9 @@ import { ShieldCheck } from 'lucide-vue-next'
 import ProtectedVideoPlayer from '@/components/ProtectedVideoPlayer.vue'
 import { registerDirectives } from '@/directives'
 import { mountBlock } from '@/utils/blockMount'
+import { pollAsset, uploadVideo } from '@/utils/mediaUpload'
+import { createUploadField } from '@/utils/mediaUploadField'
+import type { UploadField } from '@/utils/mediaUploadField'
 
 type ProtectedVideoData = {
 	asset?: string
@@ -20,6 +23,7 @@ export class ProtectedVideo {
 	block?: BlockAPI
 	wrapper!: HTMLDivElement
 	playerApp: App | null = null
+	uploadField: UploadField | null = null
 
 	constructor({
 		data,
@@ -82,12 +86,16 @@ export class ProtectedVideo {
 		})
 	}
 
-	// Instructor edit view: name the asset (and optionally a poster URL). A
-	// live player here would mint playback tokens on every editor open, so the
-	// edit view is a plain form, not a preview.
+	// Instructor edit view: upload a video or name an existing asset (and
+	// optionally a poster URL). A live player here would mint playback tokens on
+	// every editor open, so the edit view is a plain form, not a preview.
 	renderConfig(): void {
 		const box = document.createElement('div')
 		box.className = 'rounded-6 bg-surface-gray-2 p-3'
+		// A moving progress bar is not an edit. The form reports real changes
+		// through dispatchChange, so EditorJS need not watch its DOM and autosave
+		// on every tick.
+		box.dataset.mutationFree = 'true'
 
 		const title = document.createElement('div')
 		title.className = 'text-p-sm-medium text-ink-gray-8'
@@ -97,14 +105,44 @@ export class ProtectedVideo {
 		const hint = document.createElement('div')
 		hint.className = 'text-p-sm text-ink-gray-6 mt-1'
 		hint.textContent = __(
-			'The transcoded asset name (MA-YYYY-NNNNN). Learners get a watermarked streaming player.'
+			'Upload a video, or enter the name of a transcoded asset (MA-YYYY-NNNNN). Learners get a watermarked streaming player.'
 		)
 		box.append(hint)
 
-		box.append(this.makeField('asset', __('Asset name')))
+		const assetRow = this.makeField('asset', __('Asset name'))
+		const assetInput = assetRow.querySelector('input') as HTMLInputElement
+		this.uploadField = this.makeUploadField(assetInput)
+		box.append(this.uploadField.element, assetRow)
 		box.append(this.makeField('poster', __('Poster image URL')))
 
 		this.wrapper.append(box)
+	}
+
+	private makeUploadField(assetInput: HTMLInputElement): UploadField {
+		return createUploadField({
+			label: __('Choose a video file…'),
+			accept: 'video/*',
+			run: async (file, report, signal) => {
+				const { asset } = await uploadVideo(
+					file,
+					({ sentBytes, totalBytes }) =>
+						report({
+							phase: 'uploading',
+							percent: Math.floor((sentBytes / totalBytes) * 100),
+						}),
+					{ signal }
+				)
+				report({ phase: 'converting', asset })
+				await pollAsset('LMS Media Asset', asset, { signal })
+				this.data.asset = asset
+				assetInput.value = asset
+				this.block?.dispatchChange()
+				return asset
+			},
+			onBusyChange: (busy) => {
+				assetInput.disabled = busy
+			},
+		})
 	}
 
 	private makeField(field: 'asset' | 'poster', label: string): HTMLElement {
@@ -129,8 +167,11 @@ export class ProtectedVideo {
 	}
 
 	// Tear down the inline player when EditorJS removes the block so the hls
-	// instance and its timers do not outlive the lesson view.
+	// instance and its timers do not outlive the lesson view. An upload still
+	// running in the edit form is aborted with it.
 	destroy(): void {
+		this.uploadField?.destroy()
+		this.uploadField = null
 		this.playerApp?.unmount()
 		this.playerApp = null
 	}

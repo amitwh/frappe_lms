@@ -5,8 +5,21 @@ import { FileLock2 } from 'lucide-vue-next'
 import ProtectedFileViewer from '@/components/ProtectedFileViewer.vue'
 import { registerDirectives } from '@/directives'
 import { mountBlock } from '@/utils/blockMount'
+import { fileExtension, pollAsset, uploadDocument } from '@/utils/mediaUpload'
+import type { DocumentKind } from '@/utils/mediaUpload'
+import { createUploadField } from '@/utils/mediaUploadField'
+import type { UploadField } from '@/utils/mediaUploadField'
 
-type DocumentKind = 'pdf' | 'image' | 'office' | 'html'
+const UPLOAD_EXTENSIONS = [
+	'pdf',
+	'docx',
+	'pptx',
+	'xlsx',
+	'html',
+	'png',
+	'jpg',
+	'jpeg',
+]
 
 type ProtectedDocumentData = {
 	asset?: string
@@ -30,6 +43,7 @@ export class ProtectedDocument {
 	block?: BlockAPI
 	wrapper!: HTMLDivElement
 	viewerApp: App | null = null
+	uploadField: UploadField | null = null
 
 	constructor({
 		data,
@@ -92,12 +106,15 @@ export class ProtectedDocument {
 		})
 	}
 
-	// Instructor edit view: name the asset and its kind. A live viewer here
-	// would fetch the member-stamped document on every editor open, so the
-	// edit view is a plain form, not a preview.
+	// Instructor edit view: upload a document, or name an existing asset and its
+	// kind. A live viewer here would fetch the member-stamped document on every
+	// editor open, so the edit view is a plain form, not a preview.
 	renderConfig(): void {
 		const box = document.createElement('div')
 		box.className = 'rounded-6 bg-surface-gray-2 p-3'
+		// A moving progress bar is not an edit. The form reports real changes
+		// through dispatchChange, so EditorJS need not watch its DOM.
+		box.dataset.mutationFree = 'true'
 
 		const title = document.createElement('div')
 		title.className = 'text-p-sm-medium text-ink-gray-8'
@@ -107,14 +124,48 @@ export class ProtectedDocument {
 		const hint = document.createElement('div')
 		hint.className = 'text-p-sm text-ink-gray-6 mt-1'
 		hint.textContent = __(
-			'The document asset name (DA-YYYY-NNNNN) and its kind. Learners get a watermarked viewer with no download.'
+			'Upload a document, or enter the name of an asset (DA-YYYY-NNNNN) and its kind. Learners get a watermarked viewer with no download.'
 		)
 		box.append(hint)
 
-		box.append(this.makeAssetField())
-		box.append(this.makeKindSelect())
+		const assetRow = this.makeAssetField()
+		const kindRow = this.makeKindSelect()
+		this.uploadField = this.makeUploadField(
+			assetRow.querySelector('input') as HTMLInputElement,
+			kindRow.querySelector('select') as HTMLSelectElement
+		)
+		box.append(this.uploadField.element, assetRow, kindRow)
 
 		this.wrapper.append(box)
+	}
+
+	private makeUploadField(
+		assetInput: HTMLInputElement,
+		kindSelect: HTMLSelectElement
+	): UploadField {
+		return createUploadField({
+			label: __('Choose a document file…'),
+			accept: UPLOAD_EXTENSIONS.map((extension) => `.${extension}`).join(','),
+			accepts: (file) => UPLOAD_EXTENSIONS.includes(fileExtension(file.name)),
+			run: async (file, report, signal) => {
+				// One request carries the whole file, and fetch does not say how
+				// much of it has gone, so there is no percentage to show.
+				report({ phase: 'uploading', percent: null })
+				const { asset, kind } = await uploadDocument(file, false, { signal })
+				report({ phase: 'converting', asset })
+				await pollAsset('LMS Document Asset', asset, { signal })
+				this.data.asset = asset
+				this.data.kind = kind
+				assetInput.value = asset
+				kindSelect.value = kind
+				this.block?.dispatchChange()
+				return asset
+			},
+			onBusyChange: (busy) => {
+				assetInput.disabled = busy
+				kindSelect.disabled = busy
+			},
+		})
 	}
 
 	private makeAssetField(): HTMLElement {
@@ -166,8 +217,10 @@ export class ProtectedDocument {
 
 	// Tear down the inline viewer when EditorJS removes the block so the pdf.js
 	// document, its render tasks and the shared worker ref do not outlive the
-	// lesson view.
+	// lesson view. An upload still running in the edit form is aborted too.
 	destroy(): void {
+		this.uploadField?.destroy()
+		this.uploadField = null
 		this.viewerApp?.unmount()
 		this.viewerApp = null
 	}
