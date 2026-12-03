@@ -43,6 +43,7 @@ from lms.lms.api_documents import (
 	create_document_asset,
 	documents_cache_sweep,
 	get_protected_document,
+	inject_stamp,
 	sniff_document_magic,
 	stamp_image,
 	stamp_pdf,
@@ -96,6 +97,15 @@ def make_docx() -> bytes:
 	return buf.getvalue()
 
 
+def make_html(marker: str = SOURCE_MARKER) -> bytes:
+	"""A branded standalone HTML original — the html kind's byte-stable fixture."""
+	return (
+		f'<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8">'
+		f"<title>Mix Design Manual</title></head>\n"
+		f"<body>\n<h1>{marker}</h1>\n<p>Chapter 1: the water-cement ratio.</p>\n</body>\n</html>\n"
+	).encode()
+
+
 def pdf_text(pdf_bytes: bytes) -> str:
 	"""All extractable text of every page, concatenated."""
 	return "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(pdf_bytes)).pages)
@@ -133,14 +143,21 @@ class DocumentServingTestUtils(BaseTestUtils):
 	):
 		"""One LMS Document Asset row plus its fabricated files; returns the name."""
 		frappe.set_user(owner or "Administrator")  # the row's `owner` is its creator
-		suffix = {"pdf": ".pdf", "image": ".png", "office": f".{office_type or 'docx'}"}[kind]
+		suffix = {"pdf": ".pdf", "image": ".png", "office": f".{office_type or 'docx'}", "html": ".html"}[
+			kind
+		]
 		asset_doc = frappe.new_doc("LMS Document Asset")
 		asset_doc.update(
 			{
 				# source_file is rewritten below once the row's name exists; the
 				# stand-in value only satisfies the mandatory Attach field.
 				"source_file": f"/private/files/d2-standin-{frappe.generate_hash()}.{kind}",
-				"original_name": {"pdf": "spec.pdf", "image": "site.png", "office": "spec.docx"}[kind],
+				"original_name": {
+					"pdf": "spec.pdf",
+					"image": "site.png",
+					"office": "spec.docx",
+					"html": "module.html",
+				}[kind],
 				"kind": kind,
 				"office_type": office_type,
 				"status": status,
@@ -154,7 +171,12 @@ class DocumentServingTestUtils(BaseTestUtils):
 		original = original_path(asset, suffix)
 		original.parent.mkdir(parents=True, exist_ok=True)
 		if data is None:
-			data = {"pdf": make_source_pdf(), "image": make_png(), "office": make_docx()}[kind]
+			data = {
+				"pdf": make_source_pdf(),
+				"image": make_png(),
+				"office": make_docx(),
+				"html": make_html(),
+			}[kind]
 		original.write_bytes(data)
 		frappe.db.set_value("LMS Document Asset", asset, "source_file", original_url(asset, suffix))
 		if kind == "office" and write_derivative and status == "Ready":
@@ -582,6 +604,97 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 		self.assertIn("REPLACED CONTENT", text)
 		self.assertNotIn(SOURCE_MARKER, text)
 
+	def test_html_view_serves_banner_injected_text_html(self):
+		asset = self._make_asset(kind="html")
+		self._referencing_lesson(asset)
+		self._enroll_learner()
+
+		response = self._serve(self.learner.email, asset)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.mimetype, "text/html")
+		self.assertEqual(response.charset, "utf-8")
+		self.assertTrue(response.headers["Content-Disposition"].startswith("inline"))
+		self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+		self.assertEqual(response.headers["Cache-Control"], "private, no-cache, no-store")
+
+		served = response.data.decode("utf-8")
+		# The member's banner is IN the document: identity as text and as the
+		# grep-able comment stamp, with the page's own content intact.
+		self.assertIn(self.learner.email, served)
+		self.assertIn("Lee Learner", served)
+		self.assertIn("<!-- ci-stamp:", served)
+		self.assertIn(SOURCE_MARKER, served)
+		# The unstamped original never leaves the server, html included.
+		self.assertNotEqual(response.data, make_html())
+		self.assertIn("data-ci-stamp", served)
+		# Same stamped-cache pattern as pdf/image: one .html derivative per
+		# member under the asset's stamped dir, mtime-keyed.
+		cache = stamped_path(asset, self.learner.email, ".html")
+		self.assertTrue(cache.is_file())
+		self.assertEqual(cache.read_bytes(), response.data)
+
+	def test_html_two_members_get_their_own_banners(self):
+		asset = self._make_asset(kind="html")
+		self._referencing_lesson(asset)
+		self._enroll_learner()
+		self._enroll_learner(self.other_learner.email)
+
+		first = self._serve(self.learner.email, asset).data.decode("utf-8")
+		second = self._serve(self.other_learner.email, asset).data.decode("utf-8")
+
+		self.assertIn(self.learner.email, first)
+		self.assertNotIn(self.other_learner.email, first)
+		self.assertIn(self.other_learner.email, second)
+		self.assertNotEqual(first, second)
+
+	def test_html_flagged_download_serves_stamped_attachment_and_logs(self):
+		asset = self._make_asset(kind="html", allow_download=1)
+		self._referencing_lesson(asset)
+		self._enroll_learner()
+
+		response = self._serve(self.learner.email, asset, download=1)
+
+		self.assertEqual(response.mimetype, "text/html")
+		self.assertNotEqual(response.data, make_html())  # banner-injected, not the original
+		self.assertIn(self.learner.email, response.data.decode("utf-8"))
+		self.assertTrue(response.headers["Content-Disposition"].startswith("attachment"))
+		self.assertIn("module.html", response.headers["Content-Disposition"])
+		logs = self._download_logs(asset, self.learner.email)
+		self.assertEqual(len(logs), 1)
+
+	def test_html_flag_blocked_download_is_refused_and_unlogged(self):
+		asset = self._make_asset(kind="html", allow_download=0)
+		self._referencing_lesson(asset)
+		self._enroll_learner()
+
+		with self.assertRaises(frappe.PermissionError):
+			self._serve(self.learner.email, asset, download=1)
+		self.assertEqual(self._download_logs(asset), [])
+		self.assertFalse(stamped_path(asset, self.learner.email, ".html").exists())
+
+	def test_html_view_refuses_the_unenrolled(self):
+		# The entitlement gate is the kind-agnostic one: html rides the same
+		# fail-closed decision every other kind does.
+		asset = self._make_asset(kind="html")
+		self._referencing_lesson(asset)
+
+		with self.assertRaises(frappe.PermissionError):
+			self._serve(self.learner.email, asset)
+
+	def test_stamped_html_cache_is_reused_across_views(self):
+		asset = self._make_asset(kind="html")
+		self._referencing_lesson(asset)
+		self._enroll_learner()
+
+		with patch("lms.lms.api_documents.inject_stamp", wraps=inject_stamp) as inject:
+			first = self._serve(self.learner.email, asset)
+			second = self._serve(self.learner.email, asset)
+
+		self.assertEqual(inject.call_count, 1)  # the second view hit the cache
+		self.assertEqual(first.data, second.data)
+		self.assertTrue(stamped_path(asset, self.learner.email, ".html").is_file())
+
 
 class TestCreateDocumentAsset(DocumentServingTestUtils):
 	"""The deferred D1 request-path rider: a real File row, a real move."""
@@ -661,6 +774,24 @@ class TestCreateDocumentAsset(DocumentServingTestUtils):
 		kwargs = enqueue.call_args.kwargs
 		self.assertEqual(kwargs["queue"], "long")
 		self.assertEqual(kwargs["asset_name"], name)
+
+	@patch("frappe.enqueue")
+	def test_html_upload_wraps_ready_at_once(self, enqueue):
+		# A branded standalone .html page: classified html by its content,
+		# nothing to convert, Ready the moment the wrap lands.
+		filename = self._unique("module") + ".html"
+		file_doc = self._uploaded_file(make_html(), filename)
+		frappe.set_user(self.author.email)
+
+		name = create_document_asset(file_url=file_doc.file_url)
+		self.assets.append(name)
+
+		row = frappe.db.get_value("LMS Document Asset", name, ["kind", "status", "source_file"], as_dict=True)
+		self.assertEqual(row.kind, "html")
+		self.assertEqual(row.status, "Ready")
+		self.assertEqual(row.source_file, original_url(name, ".html"))
+		self.assertTrue(original_path(name, ".html").is_file())
+		enqueue.assert_not_called()
 
 	def test_double_wrap_of_the_repointed_url_is_rejected(self):
 		file_doc = self._uploaded_file(make_source_pdf(), self._unique("spec") + ".pdf")
@@ -766,6 +897,7 @@ class TestDocumentsCacheSweep(DocumentServingTestUtils):
 		asset = self._make_asset(kind="pdf")
 		stale = self._stamped_file(asset, self.learner.email, age_days=45)
 		stale_png = self._stamped_file(asset, self.learner.email, age_days=45, ext=".png")
+		stale_html = self._stamped_file(asset, self.learner.email, age_days=45, ext=".html")
 		fresh = self._stamped_file(asset, self.other_learner.email)
 		crashtmp = self._stamped_file(asset, self.learner.email, age_days=45, name="orphan.tmp")
 		original = original_path(asset, ".pdf")
@@ -774,6 +906,7 @@ class TestDocumentsCacheSweep(DocumentServingTestUtils):
 
 		self.assertFalse(stale.exists())
 		self.assertFalse(stale_png.exists())  # image stamp caches prune too
+		self.assertFalse(stale_html.exists())  # html stamp caches prune too
 		self.assertFalse(crashtmp.exists())
 		self.assertTrue(fresh.exists())
 		self.assertTrue(original.is_file())  # originals are never cache

@@ -40,7 +40,7 @@
    "fieldtype": "Select",
    "in_standard_filter": 1,
    "label": "Kind",
-   "options": "pdf\nimage\noffice",
+   "options": "pdf\nimage\noffice\nhtml",
    "read_only": 1
   },
   {

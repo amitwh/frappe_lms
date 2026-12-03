@@ -9,10 +9,10 @@ standard upload endpoint) into an ``LMS Document Asset``:
 1. the permission gate is the media pipeline's ``can_upload_media`` — a
    Moderator or the instructor of any course (the author-style bar);
 2. the file's first bytes are magic-sniffed (``sniff_document_magic`` /
-   ``office_type_of`` — pure/stdlib, importable and testable without a
-   site, see lms/lms/test_document_convert.py) and classified
-   pdf / image / office (docx, pptx, xlsx); anything else is rejected
-   without touching the upload;
+   ``office_type_of`` / ``looks_like_html`` — pure/stdlib, importable and
+   testable without a site, see lms/lms/test_document_convert.py) and
+   classified pdf / image / office (docx, pptx, xlsx) / html; anything
+   else is rejected without touching the upload;
 3. the file is MOVED out of the uploads tree into
    ``<site>/private/documents/<asset>/original.<ext>`` — the pinned
    originals convention (lms.lms.document_paths): originals live only
@@ -20,8 +20,8 @@ standard upload endpoint) into an ``LMS Document Asset``:
    endpoint handed out stops working the moment the move lands. The File
    row is re-pointed at the new location so it never dangles;
 4. office kinds stay ``Converting`` and enqueue the soffice job
-   (lms.lms.document_convert.convert_document) after commit; pdf and
-   image kinds are ``Ready`` immediately — there is nothing to convert.
+   (lms.lms.document_convert.convert_document) after commit; pdf, image
+   and html kinds are ``Ready`` immediately — there is nothing to convert.
 
 The serving half (Task D2) is one GET endpoint, ``get_protected_document``:
 ``can_view_document`` makes the entitlement decision (fail closed, never
@@ -32,9 +32,13 @@ member by lms.lms.pdf_watermark into a cache under the asset's ``stamped``
 dir, invalidated by the source file's mtime. An image keeps its own format
 (png stays png, jpeg stays jpeg); a gif/webp original is transcoded to a
 stamped png because those formats cannot carry a stamp and the original may
-never be served unstamped. ``download=1`` adds only the ``allow_download``
-gate, an ``LMS Download Log`` row and attachment disposition — it serves
-the same stamped bytes, so no path anywhere serves the original.
+never be served unstamped. An html original serves as ``text/html`` with
+the member's identity banner injected (``inject_stamp`` — string insertion
+only, no parser, no new dependency), cached under the same stamped pattern;
+it is the branch that lets branded standalone .html pages ship as protected
+training material. ``download=1`` adds only the ``allow_download`` gate,
+an ``LMS Download Log`` row and attachment disposition — it serves the
+same stamped bytes, so no path anywhere serves the original.
 ``documents_cache_sweep`` is the daily scheduler entry that prunes that
 cache. Nothing here ever returns an asset's path.
 
@@ -58,9 +62,10 @@ from frappe import _
 from werkzeug.wrappers import Response
 
 from lms.lms.document_paths import asset_dir, derivative_path, original_path, original_url
-from lms.lms.pdf_watermark import build_stamp_pdf, stamp_image, stamp_pdf
+from lms.lms.pdf_watermark import build_stamp_pdf, inject_stamp, stamp_image, stamp_pdf
 
 SNIFF_WINDOW = 64 * 1024
+HTML_SNIFF_WINDOW = 1024
 
 CONVERT_JOB_TIMEOUT = 300
 """RQ job timeout: the job's own soffice cap is 120 s; the rest is move
@@ -135,6 +140,20 @@ def office_type_of(path: Path) -> str | None:
 	return None
 
 
+def looks_like_html(head: bytes) -> bool:
+	"""Does ``head`` open like an HTML document (``<!doctype html`` / ``<html``)?
+
+	HTML has no magic bytes — it is text — so the sniff is a case-insensitive
+	search for either signature within the first KB (a long preamble of
+	comments or metadata before the root element stays html; a marker further
+	than 1 KB in does not). Pure function: no frappe, no I/O. The binary
+	checks in ``sniff_document_magic`` always win: this only ever runs on
+	what they rejected, so a pdf/png/zip never reaches it.
+	"""
+	sample = head[:HTML_SNIFF_WINDOW].decode("utf-8", errors="replace").lower()
+	return "<!doctype html" in sample or "<html" in sample
+
+
 def _require_upload_permission() -> None:
 	"""The media pipeline's author-style gate: can_upload_media."""
 	from lms.lms.api_media import can_upload_media
@@ -207,9 +226,11 @@ def _classify(full_path: Path) -> tuple[str, str, str]:
 
 	mime = sniff_document_magic(head)
 	if mime is None:
+		if looks_like_html(head):
+			return "html", "", ".html"
 		frappe.throw(
 			_(
-				"The uploaded file is not a supported document (PDF, PNG, JPEG, GIF, WebP, DOCX, PPTX or XLSX)."
+				"The uploaded file is not a supported document (PDF, PNG, JPEG, GIF, WebP, HTML, DOCX, PPTX or XLSX)."
 			),
 			frappe.ValidationError,
 		)
@@ -532,6 +553,25 @@ def _stamped_image(asset_name: str, source: Path, member: str) -> tuple[bytes, s
 	return _cached_derivative(asset_name, source, member, STAMPED_IMAGE_SUFFIX[fmt], build), fmt
 
 
+def _stamped_html(asset_name: str, source: Path, member: str) -> bytes:
+	"""The source HTML with the member's banner injected, via the same cache.
+
+	No conversion, no parser: the original's bytes are decoded (utf-8 with
+	``errors="replace"`` so a stray invalid byte still serves), the identity
+	banner is inserted by string surgery (lms.lms.pdf_watermark.inject_stamp)
+	and the result is cached as ``.html`` under the same stamped-dir
+	pattern — mtime-invalidated, single-flight built — as the PDF and image
+	derivatives. The unstamped original never leaves the server here either.
+	"""
+
+	def build() -> bytes:
+		full_name, email = _member_identity(member)
+		text = source.read_bytes().decode("utf-8", errors="replace")
+		return inject_stamp(full_name, email, text).encode("utf-8")
+
+	return _cached_derivative(asset_name, source, member, ".html", build)
+
+
 def _document_response(body: bytes, content_type: str, filename: str, *, inline: bool) -> Response:
 	"""A werkzeug Response returned straight to the wire by frappe's handler.
 
@@ -582,6 +622,14 @@ def _stamped_image_name(original_name: str, asset: str, fmt: str) -> str:
 	return name
 
 
+def _stamped_html_name(original_name: str, asset: str) -> str:
+	"""The filename offered for a stamped html serve (never the raw original name)."""
+	name = original_name or f"{asset}.html"
+	if Path(name).suffix.lower() != ".html":
+		name = f"{Path(name).stem}.html"
+	return name
+
+
 @frappe.whitelist(methods=["GET"])
 def get_protected_document(asset: str = "", download: int = 0) -> Response:
 	"""Serve one protected document to an entitled viewer.
@@ -591,9 +639,11 @@ def get_protected_document(asset: str = "", download: int = 0) -> Response:
 	very next request. Every path serves the member's STAMPED derivative:
 	PDFs the stamped original, office kinds the stamped PDF derivative,
 	images a stamped png/jpeg (transcoded to png when the original is a
-	gif/webp). The original bytes never leave the server. ``download=1``
-	only adds the ``allow_download`` gate, an ``LMS Download Log`` row and
-	attachment disposition — it serves the same stamped bytes as the view.
+	gif/webp), html kinds the original with the member's banner injected,
+	served as ``text/html``. The original bytes never leave the server.
+	``download=1`` only adds the ``allow_download`` gate, an ``LMS Download
+	Log`` row and attachment disposition — it serves the same stamped bytes
+	as the view.
 	"""
 	from frappe.utils import cint
 
@@ -622,6 +672,12 @@ def get_protected_document(asset: str = "", download: int = 0) -> Response:
 		body, fmt = _stamped_image(asset, original, user)
 		content_type = STAMPED_IMAGE_MIME[fmt]
 		filename = _stamped_image_name(asset_row.original_name, asset, fmt)
+	elif asset_row.kind == "html":
+		# An html original serves inline as text/html — the viewer renders it
+		# in an iframe — with the member's banner already in the bytes.
+		body = _stamped_html(asset, original, user)
+		content_type = "text/html; charset=utf-8"
+		filename = _stamped_html_name(asset_row.original_name, asset)
 	else:
 		stamp_source = derivative_path(asset) if asset_row.kind == "office" else original
 		if not stamp_source.is_file():
@@ -644,12 +700,12 @@ def documents_cache_sweep() -> None:
 	"""Daily scheduler entry: prune stale stamped caches (never the originals).
 
 	Walks ``<site>/private/documents/<asset>/stamped/`` and unlinks cached
-	derivatives (pdf, png, jpg — and any ``.tmp`` a crashed serve left
-	behind) older than ``STAMPED_CACHE_DAYS`` site-config days (default 30),
-	then drops a ``stamped`` dir the sweep left empty. Originals and office
-	derivatives are rebuild sources, never cache, and are not touched; a
-	swept stamp rebuilds on that member's next view. A missing root is a
-	site with no documents — nothing to do.
+	derivatives (pdf, png, jpg, html — and any ``.tmp`` a crashed serve
+	left behind) older than ``STAMPED_CACHE_DAYS`` site-config days
+	(default 30), then drops a ``stamped`` dir the sweep left empty.
+	Originals and office derivatives are rebuild sources, never cache, and
+	are not touched; a swept stamp rebuilds on that member's next view. A
+	missing root is a site with no documents — nothing to do.
 	"""
 	from frappe.utils import cint
 
@@ -659,7 +715,7 @@ def documents_cache_sweep() -> None:
 	if not root.is_dir():
 		return
 	for cache in root.glob(f"*/{STAMPED_DIR_NAME}/*"):
-		if not cache.name.endswith((".pdf", ".png", ".jpg", ".tmp")):
+		if not cache.name.endswith((".pdf", ".png", ".jpg", ".html", ".tmp")):
 			continue
 		try:
 			stale = cache.stat().st_mtime < cutoff

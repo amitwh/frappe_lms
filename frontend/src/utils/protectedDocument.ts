@@ -6,7 +6,7 @@ import ProtectedFileViewer from '@/components/ProtectedFileViewer.vue'
 import { registerDirectives } from '@/directives'
 import { mountBlock } from '@/utils/blockMount'
 
-type DocumentKind = 'pdf' | 'image' | 'office'
+type DocumentKind = 'pdf' | 'image' | 'office' | 'html'
 
 type ProtectedDocumentData = {
 	asset?: string
@@ -17,6 +17,7 @@ const KIND_OPTIONS: { value: DocumentKind; label: string }[] = [
 	{ value: 'pdf', label: 'PDF' },
 	{ value: 'image', label: 'Image' },
 	{ value: 'office', label: 'Office document (DOCX, PPTX, XLSX)' },
+	{ value: 'html', label: 'HTML page (standalone .html)' },
 ]
 
 // The `protected_document` EditorJS block: an instructor inserts it and names

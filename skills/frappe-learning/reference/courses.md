@@ -146,11 +146,11 @@ The preview flag lives on the asset, not the lesson: setting a lesson's `include
 
 ## Protected documents
 
-A protected document is a PDF, image (PNG, JPEG, GIF, WebP) or office file (DOCX, PPTX, XLSX) whose original never reaches the learner: every view and every download serves a **stamped** copy carrying the viewer's name and email, so a leaked file names its leaker. Use it in place of the `upload` block for material you must not leak.
+A protected document is a PDF, image (PNG, JPEG, GIF, WebP), standalone HTML page (.html) or office file (DOCX, PPTX, XLSX) whose original never reaches the learner: every view and every download serves a **stamped** copy carrying the viewer's name and email, so a leaked file names its leaker. Use it in place of the `upload` block for material you must not leak.
 
 ### The `LMS Document Asset` document
 
-Every protected document is an `LMS Document Asset`, autonamed `DA-<year>-<number>` (e.g. `DA-2026-00042`). Its `status` is `Ready` at once for pdf and image kinds; an office kind starts `Converting` while a background job makes its PDF derivative, then becomes `Ready`. `allow_download` on the asset is the instructor's switch for whether learners may download at all — without it there is no download path, only the inline stamped view.
+Every protected document is an `LMS Document Asset`, autonamed `DA-<year>-<number>` (e.g. `DA-2026-00042`). Its `status` is `Ready` at once for pdf, image and html kinds; an office kind starts `Converting` while a background job makes its PDF derivative, then becomes `Ready`. `allow_download` on the asset is the instructor's switch for whether learners may download at all — without it there is no download path, only the inline stamped view.
 
 ### Upload
 
@@ -174,9 +174,11 @@ The Editor.js block, the stored form in a lesson's `content`:
 {"type": "protected_document", "data": {"asset": "DA-2026-00042", "kind": "pdf"}}
 ```
 
-The editor always saves `kind` (`pdf`, `image` or `office`; the viewer treats it as optional and falls back to `pdf`).
+The editor always saves `kind` (`pdf`, `image`, `office` or `html`; the viewer treats it as optional and falls back to `pdf`).
 
 A legacy markdown `body` lesson can render the same viewer with the macro `{{ ProtectedDocument("DA-2026-00042") }}` on its own line.
+
+An html asset embeds exactly like a PDF — same block, same macro — and renders inline in the lesson as a page: what each learner loads is their own copy with a fixed-position **banner injected into the HTML itself** (`name | email`, low-contrast, `aria-hidden`, plus a `<!-- ci-stamp: ... -->` comment), so a saved or screenshotted copy of the rendered page still names its viewer. The banner-injected copy is what a flagged download serves too; the uploaded original is never what goes out, for any kind.
 
 ### Who can view
 

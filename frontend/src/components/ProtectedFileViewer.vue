@@ -16,6 +16,17 @@
 				class="mx-auto block h-auto max-w-full"
 			/>
 		</div>
+		<!-- An html asset renders in a sandbox-less blob iframe: the bytes it
+		     loads are the member's banner-injected copy (same entitlement-gated
+		     fetch), and the injected banner carries the identity inside the
+		     document itself. No download/print controls exist here either. -->
+		<div v-else-if="status === 'ready' && htmlSrc" class="p-3">
+			<iframe
+				:src="htmlSrc"
+				:title="__('Protected document')"
+				class="doc-html-frame mx-auto block h-[80vh] w-full max-w-full border-0"
+			></iframe>
+		</div>
 		<div
 			v-else-if="status === 'ready'"
 			ref="scrollEl"
@@ -102,16 +113,18 @@ const props = defineProps<{
 	asset: string
 	/**
 	 * The asset's kind as authored on the block. The served bytes decide how it
-	 * renders (images inline, everything else on the pdf.js canvas); `office`
-	 * is the one kind whose not-yet-Ready failure is expected, so it gets the
-	 * conversion-pending explanation instead of an error.
+	 * renders (images inline, html in an iframe, everything else on the pdf.js
+	 * canvas); `office` is the one kind whose not-yet-Ready failure is
+	 * expected, so it gets the conversion-pending explanation instead of an
+	 * error.
 	 */
-	kind?: 'pdf' | 'image' | 'office'
+	kind?: 'pdf' | 'image' | 'office' | 'html'
 }>()
 
 const status = ref<ViewerStatus>('loading')
 const errorText = ref('')
 const imageSrc = ref('')
+const htmlSrc = ref('')
 const pageMeta = ref<{ width: number; height: number }[]>([])
 const scale = ref(1)
 const scrollEl = ref<HTMLElement | null>(null)
@@ -257,6 +270,15 @@ const showImage = (blob: Blob): void => {
 	status.value = 'ready'
 }
 
+const showHtml = (blob: Blob): void => {
+	// Same object-URL lifecycle as the image branch: one URL at a time,
+	// revoked on replace/reset/unmount so nothing outlives the viewer.
+	if (objectUrl) URL.revokeObjectURL(objectUrl)
+	objectUrl = URL.createObjectURL(blob)
+	htmlSrc.value = objectUrl
+	status.value = 'ready'
+}
+
 const showPdf = async (blob: Blob): Promise<void> => {
 	if (!pdfjsLib) {
 		// Dynamic import: pages without protected documents never pay for the
@@ -313,9 +335,12 @@ const load = async (): Promise<void> => {
 		// Unmounted while the fetch was in flight: nothing left to show.
 		if (disposed) return
 		// The endpoint serves an honest, sniffed content type: images render
-		// inline (the overlay is their only watermark), pdf and office kinds
-		// serve PDF bytes (office already stamped, the canvas renders them).
+		// inline (the overlay is their only watermark), an html asset serves
+		// its banner-injected text/html into an iframe, and pdf and office
+		// kinds serve PDF bytes (office already stamped, the canvas renders
+		// them).
 		if (blob.type.startsWith('image/')) showImage(blob)
+		else if (blob.type.startsWith('text/html')) showHtml(blob)
 		else await showPdf(blob)
 	} catch (error) {
 		if (disposed) return
@@ -363,6 +388,7 @@ const resetContent = (): void => {
 	if (objectUrl) URL.revokeObjectURL(objectUrl)
 	objectUrl = null
 	imageSrc.value = ''
+	htmlSrc.value = ''
 	pageMeta.value = []
 	pageEls = []
 	canvasEls = []
@@ -441,7 +467,7 @@ const clearPage = (i: number): void => {
 // exist; scrolling is the only navigation the viewer offers.
 const updateVisible = (): void => {
 	const el = scrollEl.value
-	if (!el || status.value !== 'ready' || imageSrc.value) return
+	if (!el || status.value !== 'ready' || imageSrc.value || htmlSrc.value) return
 	const cRect = el.getBoundingClientRect()
 	const margin = cRect.height || el.clientHeight
 	for (let i = 0; i < pageEls.length; i++) {
@@ -586,5 +612,10 @@ let sharedPdfWorker: { destroy(): void } | null = null
 }
 .doc-page canvas {
 	display: block;
+}
+.doc-html-frame {
+	/* The html page's substrate is paper, white in either theme, exactly as
+	   the pdf page substrate below; the injected banner is transparent. */
+	background: #fff; /* token-exempt: paper */
 }
 </style>

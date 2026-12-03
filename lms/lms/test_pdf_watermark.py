@@ -15,7 +15,14 @@ from pypdf import PdfReader
 from reportlab.lib.pagesizes import A4, landscape, letter
 from reportlab.pdfgen import canvas
 
-from lms.lms.pdf_watermark import build_stamp_image, build_stamp_pdf, stamp_image, stamp_pdf
+from lms.lms.pdf_watermark import (
+	HTML_STAMP_MARKER,
+	build_stamp_image,
+	build_stamp_pdf,
+	inject_stamp,
+	stamp_image,
+	stamp_pdf,
+)
 
 NAME_A = "Asha Verma"
 EMAIL_A = "asha@example.com"
@@ -262,6 +269,107 @@ class TestStampImage(unittest.TestCase):
 		# (the module contract -- nothing is swallowed).
 		with self.assertRaises(UnidentifiedImageError):
 			stamp_image(b"not an image at all", NAME_A, EMAIL_A)
+
+
+def html_doc(body: str, *, doctype: bool = True, close_html: bool = True) -> str:
+	"""A well-formed page whose ``<body>`` carries ``body`` verbatim."""
+	head = "<!DOCTYPE html>\n<html>\n<head><title>Manual</title></head>\n" if doctype else ""
+	tail = "\n</html>" if close_html else ""
+	return f"{head}<body>\n{body}\n</body>{tail}"
+
+
+class TestInjectStamp(unittest.TestCase):
+	def test_banner_lands_just_before_the_body_close(self):
+		source = html_doc("<h1>Mix Design Manual</h1>")
+		stamped = inject_stamp(NAME_A, EMAIL_A, source)
+
+		self.assertIn(HTML_STAMP_MARKER, stamped)
+		self.assertIn("ci-stamp:", stamped)
+		# Inside <body>, before </body>: the earliest the browser could tear
+		# the banner down is at the end of the page's own content.
+		self.assertLess(stamped.index(HTML_STAMP_MARKER), stamped.index("</body>"))
+		self.assertGreater(stamped.index(HTML_STAMP_MARKER), stamped.index("<body>"))
+		# The page's own content survives the insertion untouched.
+		self.assertIn("<h1>Mix Design Manual</h1>", stamped)
+
+	def test_closing_tags_match_case_insensitively(self):
+		source = "<HTML><BODY><p>UPPER</p></BODY></HTML>"
+		stamped = inject_stamp(NAME_A, EMAIL_A, source)
+		self.assertLess(stamped.index(HTML_STAMP_MARKER), stamped.index("</BODY>"))
+
+	def test_no_body_falls_back_to_before_html_close(self):
+		source = "<html><p>no body tag</p></html>"
+		stamped = inject_stamp(NAME_A, EMAIL_A, source)
+
+		self.assertNotIn("</body>", stamped)
+		self.assertLess(stamped.index(HTML_STAMP_MARKER), stamped.index("</html>"))
+
+	def test_no_closing_tag_at_all_appends_at_the_end(self):
+		# Malformed html still gets its banner: attribution must not depend
+		# on the document being well-formed.
+		source = "<p>a fragment that never closed anything"
+		stamped = inject_stamp(NAME_A, EMAIL_A, source)
+
+		self.assertIn(HTML_STAMP_MARKER, stamped)
+		self.assertTrue(stamped.startswith(source))
+		self.assertIn(NAME_A, stamped)
+
+	def test_reinjecting_does_not_duplicate_the_banner(self):
+		stamped_once = inject_stamp(NAME_A, EMAIL_A, html_doc("<p>x</p>"))
+		stamped_twice = inject_stamp(NAME_A, EMAIL_A, stamped_once)
+		stamped_other = inject_stamp(NAME_B, EMAIL_B, stamped_once)
+
+		self.assertEqual(stamped_once, stamped_twice)
+		self.assertEqual(stamped_once, stamped_other)  # even for another member
+		self.assertEqual(stamped_once.count(HTML_STAMP_MARKER), 1)
+		self.assertEqual(stamped_once.count("ci-stamp:"), 1)
+
+	def test_banner_carries_the_identity_and_nothing_else(self):
+		stamped = inject_stamp(NAME_A, EMAIL_A, html_doc("<p>x</p>"))
+
+		self.assertIn(f"{NAME_A} | {EMAIL_A}", stamped)
+		self.assertNotIn(NAME_B, stamped)
+		# Self-contained and unintrusive: no script, no stylesheet link, no
+		# interactive surface -- inline styles, aria-hidden, pointer-events.
+		self.assertNotIn("<script", stamped)
+		self.assertNotIn("<link", stamped)
+		self.assertIn('aria-hidden="true"', stamped)
+		self.assertIn("pointer-events:none", stamped)
+		self.assertIn("position:fixed", stamped)
+		# The machine-readable form carries the same identity.
+		self.assertIn(f"<!-- ci-stamp: {NAME_A} | {EMAIL_A} -->", stamped)
+
+	def test_identity_is_html_escaped(self):
+		# A hostile full_name must neither break out of the banner div nor
+		# terminate the comment early; html.escape neutralises both.
+		evil_name = 'Asha "--><script>alert(1)</script>'
+		stamped = inject_stamp(evil_name, EMAIL_A, html_doc("<p>x</p>"))
+
+		self.assertNotIn("<script>alert(1)</script>", stamped)
+		self.assertIn("&lt;script&gt;", stamped)
+		# Exactly one --> : the injected comment's own terminator. The hostile
+		# name opened with --> and must not have produced an early second one.
+		self.assertEqual(stamped.count("-->"), 1)
+
+	def test_blank_identity_is_refused(self):
+		with self.assertRaises(ValueError):
+			inject_stamp("", "", html_doc("<p>x</p>"))
+
+	def test_builds_with_only_one_identity_field(self):
+		name_only = inject_stamp(NAME_A, "", html_doc("<p>x</p>"))
+		email_only = inject_stamp("", EMAIL_A, html_doc("<p>x</p>"))
+		self.assertIn(NAME_A, name_only)
+		self.assertNotIn("|", name_only)
+		self.assertIn(EMAIL_A, email_only)
+
+	def test_two_users_get_different_banners(self):
+		source = html_doc("<p>x</p>")
+		stamped_a = inject_stamp(NAME_A, EMAIL_A, source)
+		stamped_b = inject_stamp(NAME_B, EMAIL_B, source)
+
+		self.assertNotEqual(stamped_a, stamped_b)
+		self.assertIn(EMAIL_A, stamped_a)
+		self.assertNotIn(EMAIL_B, stamped_a)
 
 
 if __name__ == "__main__":

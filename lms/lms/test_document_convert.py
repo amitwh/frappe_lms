@@ -71,6 +71,7 @@ build_soffice_cmd = document_convert.build_soffice_cmd
 profile_dir_of = document_convert.profile_dir_of
 sniff_document_magic = api_documents.sniff_document_magic
 office_type_of = api_documents.office_type_of
+looks_like_html = api_documents.looks_like_html
 
 # Real format headers, trimmed to what the sniffer reads.
 PDF_HEAD = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3" + b"\x00" * 32
@@ -81,6 +82,7 @@ WEBP_HEAD = b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 32
 WAV_HEAD = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 32
 ZIP_HEAD = b"PK\x03\x14\x00\x00\x00\x08\x00" + b"\x00" * 32
 DOCX_ZIP = b"PK\x03\x04\x14\x00\x00\x00\x08\x00" + b"\x00" * 32
+HTML_HEAD = b'<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"></head>\n<body>'
 
 
 class TestBuildSofficeCmd(unittest.TestCase):
@@ -164,6 +166,44 @@ class TestSniffDocumentMagic(unittest.TestCase):
 		self.assertIsNone(sniff_document_magic(b"\x89PN"))
 		self.assertIsNone(sniff_document_magic(b"PK"))
 		self.assertIsNone(sniff_document_magic(b"%PD"))
+
+
+class TestLooksLikeHtml(unittest.TestCase):
+	"""The html half of the classification: text, so there are no magic bytes
+	— the sniff is the doctype or root-element signature in the first KB."""
+
+	def test_doctype_document(self):
+		self.assertTrue(looks_like_html(HTML_HEAD))
+
+	def test_case_and_whitespace_do_not_matter(self):
+		self.assertTrue(looks_like_html(b"   <!doctype HTML\n><html>"))
+		self.assertTrue(looks_like_html(b"\n\n\t<html lang=en>"))
+
+	def test_a_preamble_before_the_root_element_is_still_html(self):
+		self.assertTrue(looks_like_html(b"<!-- build 2026 --><!-- vendor -->" * 20 + b"<html>"))
+
+	def test_marker_beyond_the_first_kb_is_not(self):
+		preamble = b"<!-- " + b"x" * 1100 + b" -->"
+		self.assertFalse(looks_like_html(preamble + b"<html>"))
+
+	def test_binary_kinds_never_reach_the_html_sniff(self):
+		# The magic checks keep priority: these heads sniff as pdf/png/zip, so
+		# the html probe only ever sees what they rejected. Asserted here so
+		# the priority contract is pinned next to the probe itself.
+		for head in (PDF_HEAD, PNG_HEAD, JPEG_HEAD, GIF_HEAD, WEBP_HEAD, DOCX_ZIP):
+			with self.subTest(head=head[:8]):
+				self.assertIsNotNone(sniff_document_magic(head))
+
+	def test_plain_text_is_not_html(self):
+		self.assertFalse(looks_like_html(b"# Mix Design Manual\n\nChapter 1\n" * 4))
+		self.assertFalse(looks_like_html(b"#!/bin/sh\necho hi\n" * 4))
+		self.assertFalse(looks_like_html(b""))
+
+	def test_a_mention_late_in_a_text_file_is_not_html(self):
+		# A markdown lesson that *embeds* an html snippet in its middle is
+		# not an html document; the probe looks at the opening, not anywhere.
+		text = b"# Title\n\n" + b"paragraph text\n" * 100 + b"\n<html>snippet</html>\n"
+		self.assertFalse(looks_like_html(text))
 
 
 class TestOfficeTypeOf(unittest.TestCase):

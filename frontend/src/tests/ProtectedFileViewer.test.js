@@ -271,6 +271,39 @@ describe('ProtectedFileViewer', () => {
 		expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-1')
 	})
 
+	it('test_html_renders_iframe_with_the_fetched_blob', async () => {
+		// An html asset serves text/html: the fetched blob flows into an
+		// object URL and the iframe renders it — the banner inside those
+		// bytes is the server's injected identity, this overlay stays on
+		// top, and pdf.js is never touched.
+		fetchMock.queue = [{ ok: true, type: 'text/html' }]
+		const wrapper = mountViewer({ kind: 'html' })
+		await flushPromises()
+		await flushPromises()
+
+		const iframe = wrapper.get('iframe')
+		expect(iframe.attributes('src')).toBe('blob:mock-1')
+		expect(iframe.attributes('title')).toBe('Protected document')
+		// The bytes went through the entitlement-gated endpoint, no download
+		// flag anywhere in the URL.
+		expect(fetchMock.calls).toHaveLength(1)
+		expect(fetchMock.calls[0]).toContain(
+			'lms.lms.api_documents.get_protected_document'
+		)
+		expect(fetchMock.calls[0]).not.toContain('download')
+		// The identity watermark rides over the iframe too.
+		expect(wrapper.get('[data-wm]').text()).toContain('asha@example.com')
+		// No pdf.js path, no image path.
+		expect(pdfState.getDocumentCalls).toHaveLength(0)
+		expect(wrapper.findAll('canvas, img').length).toBe(0)
+		// No download/print affordances on this branch either.
+		expect(wrapper.findAll('button, a').length).toBe(0)
+		expect(wrapper.find('[download]').exists()).toBe(false)
+
+		wrapper.unmount()
+		expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-1')
+	})
+
 	it('test_office_not_ready_shows_converting_explanation_and_recovers', async () => {
 		// An office asset still converting serves nothing (the entitlement gate
 		// fails closed until Ready), so the first fetch is refused.

@@ -15,7 +15,10 @@ member id or anything else -- so a leaked copy is attributable without the
 stamp itself leaking more than the email address already does. The image
 stamps (build_stamp_image / stamp_image) share that contract and the PDF
 stamp's geometry: the same ``name | email`` label, tiled diagonally every
-~400 px, grey at ~12% opacity.
+~400 px, grey at ~12% opacity. inject_stamp carries the same contract into
+HTML: a self-contained fixed-position banner div plus an HTML comment, both
+carrying the identity label and nothing else, inserted by string surgery
+only (no parser, no new dependency).
 
 Empty-input contract: build_stamp_pdf and build_stamp_image raise ValueError
 when both name and email are blank (a stamp with no identity provides zero
@@ -26,6 +29,8 @@ for invalid input; nothing is swallowed.
 """
 
 import io
+import re
+from html import escape as _escape_html
 
 from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader, PdfWriter, Transformation
@@ -227,3 +232,63 @@ def stamp_image(source_bytes: bytes, member_name: str, email: str) -> tuple[byte
 	else:
 		stamped.save(buf, format="PNG")
 	return buf.getvalue(), out_fmt
+
+
+# --- html stamps (the same identity contract, via string insertion only) ---
+
+HTML_STAMP_MARKER = "data-ci-stamp"
+"""The attribute whose presence marks an already-stamped document: the
+idempotency probe inject_stamp checks before touching anything."""
+
+HTML_CLOSING_TAGS = ("</body>", "</html>")
+"""Where the banner goes, in preference order: just before ``</body>`` (the
+end of the visible page), else just before ``</html>`` (a malformed page
+that closed the root anyway), else appended at the very end (no closing tag
+at all). Matched case-insensitively."""
+
+HTML_BANNER_STYLE = (
+	"position:fixed;top:0;left:0;right:0;z-index:2147483647;"
+	"pointer-events:none;user-select:none;margin:0;padding:6px 12px;"
+	"text-align:center;font:10px/1.4 sans-serif;"
+	"color:rgba(0,0,0,0.35);background:transparent"
+)
+"""Inline styles and nothing else: the banner must render from the inserted
+string alone, with no CSS dependency on the host page (which it must also
+never restyle -- inline beats any stylesheet that does not use !important)."""
+
+
+def inject_stamp(member_name: str, email: str, html: str) -> str:
+	"""Return ``html`` carrying the learner's identity banner; pure function.
+
+	:param member_name: the learner's full name.
+	:param email: the learner's email address.
+	:param html: the source HTML document as text.
+
+	Two insertions, both carrying ONLY the ``name | email`` label: a
+	fixed-position, low-contrast banner div (``aria-hidden``,
+	``pointer-events:none``, inline styles) and an ``<!-- ci-stamp: ... -->``
+	comment for grep-ability in a saved copy. No parser and no new
+	dependency: plain string insertion before ``</body>`` (case-insensitive
+	fallback before ``</html>``, else appended at the end), so even a
+	malformed fragment still gets its banner. The label is HTML-escaped, so
+	an adversarial name can neither break out of the div nor terminate the
+	comment early (``>`` becomes ``&gt;``).
+
+	Idempotent: a document that already carries ``data-ci-stamp`` is returned
+	unchanged, so re-injecting (or stamping an already-stamped derivative)
+	never duplicates the banner. Raises ValueError when both identity inputs
+	are blank -- the same refusal as the PDF and image builders.
+	"""
+	if HTML_STAMP_MARKER in html:
+		return html
+
+	label = _escape_html(_stamp_label(member_name, email))
+	banner = (
+		f"<!-- ci-stamp: {label} -->\n"
+		f'<div {HTML_STAMP_MARKER}="1" aria-hidden="true" style="{HTML_BANNER_STYLE}">{label}</div>\n'
+	)
+	for closing in HTML_CLOSING_TAGS:
+		found = re.search(re.escape(closing), html, flags=re.IGNORECASE)
+		if found:
+			return html[: found.start()] + banner + html[found.start() :]
+	return html + banner
