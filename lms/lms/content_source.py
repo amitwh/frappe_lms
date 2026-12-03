@@ -6,8 +6,9 @@ run standalone and be unit-tested without a site.
 
 Block shapes follow the Editor.js blocks stored in ``Course Lesson.content``:
 paragraph ``{"text"}``, header ``{"text", "level"}`` (2-4), list
-``{"style", "items": [{"content", "items": []}]}``, table ``{"content"}``,
-image ``{"url", "caption"}``, codeBox ``{"code", "language"}``.
+``{"style", "items": [{"content", "items": []}]}``, table
+``{"withHeadings", "content"}``, image ``{"url", "caption"}``,
+codeBox ``{"code", "language"}``.
 """
 
 import re
@@ -40,6 +41,8 @@ _MD_BOLD = re.compile(r"\*\*(.+?)\*\*")
 _MD_ITALIC = re.compile(r"\*([^*]+)\*")
 _MD_CODE = re.compile(r"`([^`]+)`")
 _MD_LINK = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)")
+# One cell of a pipe-table delimiter row: --- with optional alignment colons.
+_MD_DELIMITER_CELL = re.compile(r"^:?-+:?$")
 # Private-use characters mark a stashed code span. A NUL sentinel could collide
 # with a literal NUL in the source and crash the restore with an IndexError.
 _CODE_SLOT_START = "\ue000"
@@ -60,6 +63,7 @@ _PAPER_EXPLANATION = re.compile(r"^>\s*(?:Explanation:\s*)?(.*)$")
 
 QUESTION_TYPES = {"choices": "Choices", "input": "User Input", "open": "Open Ended"}
 MAX_PAPER_OPTIONS = 10
+MAX_TABLE_COLUMNS = 10
 
 
 def _escape_text(text):
@@ -128,6 +132,10 @@ def markdown_to_blocks(md_text):
 			items, i = _md_collect_list(lines, i, style)
 			blocks.append({"type": "list", "data": {"style": style, "items": items}})
 			continue
+		table, i = _md_collect_table(lines, i)
+		if table:
+			blocks.append(table)
+			continue
 		paragraph, i = _md_collect_paragraph(lines, i)
 		blocks.append({"type": "paragraph", "data": {"text": _inline_md(" ".join(paragraph))}})
 	return blocks
@@ -180,6 +188,69 @@ def _md_collect_paragraph(lines, i):
 		paragraph.append(stripped)
 		i += 1
 	return paragraph, i
+
+
+def _split_table_row(line):
+	"""Split a pipe-table row into stripped cells; outer pipes are optional."""
+	row = line.strip()
+	if row.startswith("|"):
+		row = row[1:]
+	if row.endswith("|"):
+		row = row[:-1]
+	return [cell.strip() for cell in row.split("|")]
+
+
+def _table_delimiter_cells(line):
+	"""Return a delimiter row's cells (``---`` with optional colons), else None."""
+	cells = _split_table_row(line)
+	if cells and all(_MD_DELIMITER_CELL.match(cell) for cell in cells):
+		return cells
+	return None
+
+
+def _md_collect_table(lines, i):
+	"""Collect a GFM pipe table starting at ``lines[i]``.
+
+	Returns ``(block, next_index)``, or ``(None, i)`` when the line does not
+	open one: the header row must contain a pipe and be followed by a delimiter
+	row of the same width. Alignment colons in the delimiter are accepted but
+	dropped — the editor table block carries no alignment data. A short body
+	row gains empty cells and a long one loses the excess, as in GFM.
+	"""
+	line = lines[i]
+	if "|" not in line:
+		return None, i
+	header = _split_table_row(line)
+	delimiter = _table_delimiter_cells(lines[i + 1]) if i + 1 < len(lines) else None
+	if delimiter is None or len(delimiter) != len(header):
+		return None, i
+	if len(header) > MAX_TABLE_COLUMNS:
+		raise ValueError(f"a table takes at most {MAX_TABLE_COLUMNS} columns; this one has {len(header)}")
+	rows = [header]
+	j = i + 2
+	while j < len(lines):
+		row_line = lines[j]
+		if (
+			not row_line.strip()
+			or "|" not in row_line
+			or _MD_HEADING.match(row_line)
+			or _MD_FENCE.match(row_line.strip())
+			or _MD_IMAGE_LINE.match(row_line.strip())
+			or _MD_BULLET.match(row_line)
+			or _MD_ORDERED.match(row_line)
+		):
+			break
+		cells = _split_table_row(row_line)
+		rows.append((cells + [""] * len(header))[: len(header)])
+		j += 1
+	block = {
+		"type": "table",
+		"data": {
+			"withHeadings": True,
+			"content": [[_inline_md(cell) for cell in row] for row in rows],
+		},
+	}
+	return block, j
 
 
 # --- HTML conversion ---------------------------------------------------------
@@ -379,10 +450,18 @@ class _TableFrame:
 		self.tag = "table"
 		self.out = out
 		self.rows = []
+		self.with_headings = False
+		# Cells spanned down from rows above: {column: (rows_left, content)}.
+		self.pending = {}
 
 	def close(self):
 		if self.rows:
-			self.out.append({"type": "table", "data": {"content": self.rows}})
+			width = max(len(row) for row in self.rows)
+			if width > MAX_TABLE_COLUMNS:
+				raise ValueError(f"a table takes at most {MAX_TABLE_COLUMNS} columns; this one has {width}")
+			self.out.append(
+				{"type": "table", "data": {"withHeadings": self.with_headings, "content": self.rows}}
+			)
 
 
 class _RowFrame:
@@ -391,19 +470,59 @@ class _RowFrame:
 		self.table = table
 		self.cells = []
 
+	def _place_pending(self, carried, col):
+		"""Render a cell spanned from an earlier row; carry what remains."""
+		remaining, content = self.table.pending.pop(col)
+		if remaining > 1:
+			carried[col] = (remaining - 1, content)
+		return content
+
 	def close(self):
-		if self.cells:
-			self.table.rows.append(self.cells)
+		if not self.cells and not self.table.pending:
+			return
+		row = []
+		carried = {}
+		col = 0
+		for content, colspan, rowspan in self.cells:
+			while col in self.table.pending:
+				row.append(self._place_pending(carried, col))
+				col += 1
+			row.extend([content] * colspan)
+			if rowspan > 1:
+				carried[col] = (rowspan - 1, content)
+			col += colspan
+		while col in self.table.pending:
+			row.append(self._place_pending(carried, col))
+			col += 1
+		self.table.pending.update(carried)
+		self.table.rows.append(row)
+
+
+def _span(value):
+	"""Span size from a colspan/rowspan attribute; invalid or 0 means one cell.
+
+	Capped at 1000, the HTML rendering limit, so a stray huge value cannot
+	allocate a giant row before the column guard runs at table close.
+	"""
+	try:
+		return min(max(int(value), 1), 1000)
+	except (TypeError, ValueError):
+		return 1
 
 
 class _CellFrame:
-	def __init__(self, tag, row):
+	def __init__(self, tag, row, attrs):
 		self.tag = tag
 		self.row = row
 		self.parts = []
+		if tag == "th":
+			row.table.with_headings = True
+		attr_map = dict(attrs)
+		self.colspan = _span(attr_map.get("colspan"))
+		self.rowspan = _span(attr_map.get("rowspan"))
 
 	def close(self):
-		self.row.cells.append(_escape_text(_collapse("".join(self.parts))))
+		self.row.cells.append([_escape_text(_collapse("".join(self.parts))), self.colspan, self.rowspan])
 
 
 class _BlockParser(HTMLParser):
@@ -443,10 +562,12 @@ class _BlockParser(HTMLParser):
 			if isinstance(frame, _TableFrame):
 				if tag == "tr":
 					self.stack.append(_RowFrame(frame))
+				elif tag == "thead":
+					frame.with_headings = True
 				return
 			if isinstance(frame, _RowFrame):
 				if tag in ("td", "th"):
-					self.stack.append(_CellFrame(tag, frame))
+					self.stack.append(_CellFrame(tag, frame, attrs))
 				return
 			if isinstance(frame, _ListFrame):
 				if tag == "li":

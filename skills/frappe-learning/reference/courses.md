@@ -53,7 +53,7 @@ Write the JSON to a file and send it with `doc update "Course Lesson" "<lesson>"
 | `paragraph` | `text` (inline HTML: `<b>`, `<i>`, `<a href>`, `<code>`) |
 | `header` | `text`, `level` (2 to 4) |
 | `list` | `style` (`ordered` or `unordered`), `items` `[{"content": "...", "items": []}]` |
-| `table` | `content` (a list of rows, each a list of cells) |
+| `table` | `withHeadings` (first row is a header), `content` (a list of rows, each a list of cells) |
 | `image` | `url`, `caption` |
 | `upload` | `file_url`, `file_type` (a file you uploaded with `frappectl file upload`) |
 | `embed` | `service`, `source`, `embed` (YouTube, Vimeo and others) |

@@ -117,6 +117,66 @@ class TestMarkdownToBlocks(unittest.TestCase):
 			["first para continues", "second para"],
 		)
 
+	def test_md_pipe_table_golden(self):
+		md = (
+			"| Topic | Detail |\n"
+			"|-------|--------|\n"
+			"| **Curing** | keeps `moist` & wet |\n"
+			"| 7 days | about 70% of <grade> |\n"
+		)
+		blocks = markdown_to_blocks(md)
+		self.assertEqual(len(blocks), 1)
+		self.assertEqual(
+			blocks[0],
+			{
+				"type": "table",
+				"data": {
+					"withHeadings": True,
+					"content": [
+						["Topic", "Detail"],
+						["<b>Curing</b>", "keeps <code>moist</code> &amp; wet"],
+						["7 days", "about 70% of &lt;grade&gt;"],
+					],
+				},
+			},
+		)
+
+	def test_md_table_alignment_colons_accepted_and_dropped(self):
+		# The editor table block has no alignment data, so :--- / :---: / ---:
+		# mark a valid delimiter but the alignment itself is silently dropped.
+		blocks = markdown_to_blocks("A | B\n:--- | :---:\n1 | ---\n2 | 3")
+		self.assertEqual(
+			blocks[0]["data"],
+			{"withHeadings": True, "content": [["A", "B"], ["1", "---"], ["2", "3"]]},
+		)
+
+	def test_md_table_ragged_rows_padded_and_truncated(self):
+		blocks = markdown_to_blocks("| A | B | C |\n|---|---|---|\n| only-a |\n| a | b | c | d |")
+		self.assertEqual(
+			blocks[0]["data"]["content"],
+			[["A", "B", "C"], ["only-a", "", ""], ["a", "b", "c"]],
+		)
+
+	def test_md_pipe_rows_without_delimiter_stay_paragraph(self):
+		# GFM: a table needs the delimiter row right under the header, and one
+		# cannot interrupt a paragraph, so bare pipe rows are paragraph text.
+		blocks = markdown_to_blocks("| a | b |\n| c | d |")
+		self.assertEqual([b["type"] for b in blocks], ["paragraph"])
+
+	def test_md_table_keeps_document_order(self):
+		md = "Intro paragraph\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```py\nx=1\n```\n\nOutro paragraph"
+		self.assertEqual(
+			[b["type"] for b in markdown_to_blocks(md)],
+			["paragraph", "table", "codeBox", "paragraph"],
+		)
+
+	def test_md_table_eleven_columns_raises(self):
+		header = " | ".join(f"c{i}" for i in range(11))
+		md = f"|{header}|\n|{'---|' * 11}"
+		with self.assertRaises(ValueError) as ctx:
+			markdown_to_blocks(md)
+		self.assertIn("columns", str(ctx.exception))
+
 
 class TestHtmlToBlocks(unittest.TestCase):
 	def test_html_to_blocks_full_document(self):
@@ -145,7 +205,10 @@ class TestHtmlToBlocks(unittest.TestCase):
 		self.assertEqual(blocks[4], {"type": "image", "data": {"url": "/x.png", "caption": "An image"}})
 		self.assertEqual(
 			blocks[5],
-			{"type": "table", "data": {"content": [["Col 1", "Col 2"], ["a &lt; b", "b"]]}},
+			{
+				"type": "table",
+				"data": {"withHeadings": True, "content": [["Col 1", "Col 2"], ["a &lt; b", "b"]]},
+			},
 		)
 
 	def test_html_blockquote_and_script_stripped(self):
@@ -165,6 +228,37 @@ class TestHtmlToBlocks(unittest.TestCase):
 	def test_html_blockquote_text_escaped(self):
 		blocks = html_to_blocks("<blockquote>a &amp; b &lt; c</blockquote>")
 		self.assertEqual(blocks[0]["data"]["text"], "a &amp; b &lt; c")
+
+	def test_html_table_spans_flattened_by_repetition(self):
+		# The editor table block has no spans, so a covered position repeats
+		# the cell's text; the grid stays aligned with the visual table.
+		html = (
+			"<table><thead><tr><th rowspan='2'>Spec</th><th colspan='2'>Range</th></tr></thead>"
+			"<tbody><tr><td>Min</td><td>Max</td></tr>"
+			"<tr><td>Slump</td><td>50</td><td>100</td></tr></tbody></table>"
+		)
+		blocks = html_to_blocks(html)
+		self.assertEqual(
+			blocks[0]["data"],
+			{
+				"withHeadings": True,
+				"content": [
+					["Spec", "Range", "Range"],
+					["Spec", "Min", "Max"],
+					["Slump", "50", "100"],
+				],
+			},
+		)
+
+	def test_html_table_without_th_has_no_headings(self):
+		blocks = html_to_blocks("<table><tr><td>a</td><td>b</td></tr></table>")
+		self.assertEqual(blocks[0]["data"], {"withHeadings": False, "content": [["a", "b"]]})
+
+	def test_html_table_eleven_columns_raises(self):
+		row = "".join(f"<td>c{i}</td>" for i in range(11))
+		with self.assertRaises(ValueError) as ctx:
+			html_to_blocks(f"<table><tr>{row}</tr></table>")
+		self.assertIn("columns", str(ctx.exception))
 
 	def test_only_known_block_types(self):
 		md = "# H\n\npara\n\n- a\n  - b\n\n```py\nx=1\n```\n\n![alt](/i.png)\n"
