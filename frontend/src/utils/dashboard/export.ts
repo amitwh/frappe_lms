@@ -216,6 +216,18 @@ export async function downloadAnalytics(
 	save(await response.blob(), filename)
 }
 
+// The enrollments, progress and quiz scores of one course, as a workbook.
+export async function downloadCourseReport(course: string): Promise<void> {
+	const params = new URLSearchParams({ course })
+	const response = await request(
+		`/api/method/lms.lms.api_analytics.export_course_report_xlsx?${params}`
+	)
+	save(
+		await response.blob(),
+		`${course.replace(/[^A-Za-z0-9_-]+/g, '-')}-report.xlsx`
+	)
+}
+
 type Cell = string | number | null | undefined
 
 // A spreadsheet runs a cell that starts with one of these as a formula. The
