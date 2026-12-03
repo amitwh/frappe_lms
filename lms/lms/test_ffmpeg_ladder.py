@@ -150,9 +150,11 @@ class _FakeRunner:
 		self.ladder_returncode = ladder_returncode
 		self.create_outputs = create_outputs
 		self.argvs = []
+		self.timeouts = []
 
-	def __call__(self, argv):
+	def __call__(self, argv, timeout=None):
 		self.argvs.append(list(argv))
+		self.timeouts.append(timeout)
 		program = Path(argv[0]).name
 		if program == "ffprobe":
 			return subprocess.CompletedProcess(argv, 0, stdout=self.probe_stdout, stderr="")
@@ -203,6 +205,28 @@ class TestTranscodeFakeRun(BaseWithTempDir):
 		transcode(self.original, self.hls, self.key_info, run=runner)
 		programs = [Path(argv[0]).name for argv in runner.argvs]
 		self.assertEqual(programs, ["ffprobe", "ffmpeg", "ffmpeg"])
+
+	def test_every_subprocess_runs_under_a_timeout_ladder_scaled_by_duration(self):
+		# A wedged ffmpeg must never hold a long-queue worker forever: probe
+		# and poster get a flat 120s cap, the ladder max(600s, 20x duration).
+		short = _FakeRunner(probe_stdout="1.234000\n")
+		transcode(self.original, self.hls, self.key_info, run=short)
+		long_clip = _FakeRunner(probe_stdout="90.000000\n")
+		transcode(self.original, self.hls / "long", self.key_info, run=long_clip)
+		self.assertEqual(short.timeouts, [120, 120, 600])
+		self.assertEqual(long_clip.timeouts, [120, 120, 1800])
+
+	def test_timeout_expired_propagates_for_the_job_to_fail_the_asset(self):
+		# subprocess.run kills the child on expiry; TimeoutExpired must escape
+		# transcode untouched (it subclasses Exception) so media_transcode's
+		# failure path marks the asset Failed and clears the tree.
+		def wedge(argv, timeout=None):
+			if Path(argv[0]).name == "ffprobe":
+				return subprocess.CompletedProcess(argv, 0, stdout="1.0\n", stderr="")
+			raise subprocess.TimeoutExpired(argv, timeout)
+
+		with self.assertRaises(subprocess.TimeoutExpired):
+			transcode(self.original, self.hls, self.key_info, run=wedge)
 
 	def test_poster_seeks_no_later_than_half_the_clip(self):
 		runner = _FakeRunner(probe_stdout="0.800000\n")  # shorter than the 1s mark

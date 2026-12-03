@@ -59,6 +59,12 @@ class MediaTranscodeTestUtils(BaseTestUtils):
 		def run(original, staging_dir, key_info_path):
 			self.observed_status = frappe.db.get_value("LMS Media Asset", self.asset.name, "status")
 			self.observed_key_info = key_info_path.read_text()
+			# Pins the staging-swap contract mid-run: the ladder builds only
+			# into the .tmp staging dir, never the served path — which the job
+			# has already cleared. A regression to direct-build-into-hls/ fails
+			# every test that uses this fake.
+			self.assertTrue(staging_dir.name.endswith(media_transcode.HLS_TMP_SUFFIX))
+			self.assertFalse(hls_dir(self.asset.name, base=self.base).exists())
 			staging_dir.mkdir(parents=True, exist_ok=True)
 			(staging_dir / MASTER_NAME).write_text("#EXTM3U\nfake-master\n")
 			for name, _height, _bitrate in LADDER:

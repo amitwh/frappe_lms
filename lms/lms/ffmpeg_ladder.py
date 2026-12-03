@@ -21,8 +21,9 @@ playlist tree the single rename lands last is still decryptable with the
 one key on disk; regenerating the key per run would break that pairing.
 
 ``transcode`` drives three subprocesses — ffprobe for the duration, ffmpeg
-for the poster frame, ffmpeg for the ladder itself — through one injectable
-``run(argv)`` so tests can fake the filesystem effects. The ladder is a
+for the poster frame, ffmpeg for the ladder itself — each under a wall-clock
+timeout, through one injectable ``run(argv, timeout)`` so tests can fake the
+filesystem effects. The ladder is a
 single invocation: a ``split`` filter chain scales the source to each rung
 of LADDER, libx264/aac encodes every rung and the HLS muxer writes AES-128
 segments, one variant playlist per rung and ``master.m3u8``. ffmpeg exits 0
@@ -53,6 +54,16 @@ PRESET = "veryfast"
 POSTER_AT_SECONDS = 1.0
 """Where in the clip the poster frame is taken from."""
 
+QUICK_TIMEOUT_SECONDS = 120
+"""Wall-clock cap for the ffprobe call and the single-frame poster run."""
+
+LADDER_TIMEOUT_FLOOR_SECONDS = 600
+"""Minimum wall-clock cap for the ladder, however short the clip."""
+
+LADDER_TIMEOUT_PER_SOURCE_SECOND = 20
+"""Ladder wall-clock allowance per source second — generous headroom over
+the few-times-realtime of a three-rung veryfast encode."""
+
 POSTER_NAME = "poster.jpg"
 MASTER_NAME = "master.m3u8"
 
@@ -67,8 +78,11 @@ _STDERR_TAIL = 500
 """How much of a failed command's stderr travels into the raised error."""
 
 
-def _default_run(argv: list[str]) -> subprocess.CompletedProcess:
-	return subprocess.run(argv, capture_output=True, text=True, check=False)
+def _default_run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
+	# subprocess.run kills the child when the cap is hit; the TimeoutExpired
+	# it then raises flows to the job's failure path like any ffmpeg error,
+	# so a wedged binary can never hold a queue worker indefinitely.
+	return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=timeout)
 
 
 def build_key_material(asset_name: str, base: Path | None = None) -> tuple[bytes, Path, str, str]:
@@ -192,9 +206,14 @@ def _raise_if_failed(argv: list[str], completed: subprocess.CompletedProcess) ->
 		)
 
 
+def _ladder_timeout(duration_seconds: float) -> float:
+	"""Wall-clock cap for the ladder, growing with clip length but finite."""
+	return max(LADDER_TIMEOUT_FLOOR_SECONDS, duration_seconds * LADDER_TIMEOUT_PER_SOURCE_SECOND)
+
+
 def _probe_duration(original: Path, runner: Callable) -> float:
 	probe_argv = build_probe_argv(original)
-	completed = runner(probe_argv)
+	completed = runner(probe_argv, timeout=QUICK_TIMEOUT_SECONDS)
 	_raise_if_failed(probe_argv, completed)
 	try:
 		duration = float(completed.stdout.strip().splitlines()[-1])
@@ -227,13 +246,16 @@ def transcode(
 	original: Path,
 	hls_dir: Path,
 	key_info_path: Path,
-	run: Callable[[list[str]], subprocess.CompletedProcess] | None = None,
+	run: Callable[..., subprocess.CompletedProcess] | None = None,
 ) -> dict:
 	"""Transcode ``original`` into the encrypted ladder under ``hls_dir``.
 
 	Runs ffprobe (duration), ffmpeg (poster) and ffmpeg (ladder) through
-	``run``, defaulting to the real binaries, and verifies every expected
-	output landed on disk. Returns ``{"duration_seconds": float}``.
+	``run``, defaulting to the real binaries — each under a wall-clock
+	timeout, flat for the quick calls and duration-scaled for the ladder, so
+	a wedged binary surfaces as ``TimeoutExpired`` instead of holding the
+	worker forever. Verifies every expected output landed on disk and returns
+	``{"duration_seconds": float}``.
 	"""
 	runner = _default_run if run is None else run
 	original, hls_dir = Path(original), Path(hls_dir)
@@ -244,10 +266,10 @@ def transcode(
 	# its middle instead so short uploads still get a poster.
 	poster_at = min(POSTER_AT_SECONDS, duration / 2)
 	poster_argv = build_poster_argv(original, hls_dir / POSTER_NAME, poster_at)
-	_raise_if_failed(poster_argv, runner(poster_argv))
+	_raise_if_failed(poster_argv, runner(poster_argv, timeout=QUICK_TIMEOUT_SECONDS))
 
 	ladder_argv = build_ladder_argv(original, hls_dir, key_info_path)
-	ladder_completed = runner(ladder_argv)
+	ladder_completed = runner(ladder_argv, timeout=_ladder_timeout(duration))
 	_raise_if_failed(ladder_argv, ladder_completed)
 	_verify_outputs(hls_dir, ladder_completed)
 
