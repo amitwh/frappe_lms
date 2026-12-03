@@ -297,6 +297,12 @@
 							"
 						/>
 					</div>
+					<LessonDiscussion
+						v-if="canUseLessonQA"
+						:key="lesson.data.name"
+						:lesson="lesson.data.name"
+						:studentView="isStudentView"
+					/>
 				</div>
 			</div>
 			<aside v-if="!isMobile" class="sticky top-10 h-[94vh]">
@@ -397,6 +403,7 @@ import LessonContent from '@/components/LessonContent.vue'
 import CourseInstructors from '@/components/CourseInstructors.vue'
 import ProgressBar from '@/components/ProgressBar.vue'
 import Discussions from '@/components/Discussions.vue'
+import LessonDiscussion from '@/components/LessonDiscussion.vue'
 import CertificationLinks from '@/components/CertificationLinks.vue'
 import CourseOutline from '@/components/CourseOutline.vue'
 import LockedLessonNotice from '@/components/LockedLessonNotice.vue'
@@ -510,6 +517,11 @@ const canUseDiscussions = computed(
 )
 const showDiscussions = computed(
 	() => allowDiscussions.value && canUseDiscussions.value
+)
+// Lesson Q&A admits the audience the server does: the course's learners and the
+// people who run it. It has its own doctypes, so Discussion perms do not apply.
+const canUseLessonQA = computed(() =>
+	Boolean(user.data && (lesson.data?.membership || isAdmin.value))
 )
 // Notes belong to an enrolment: a learner previewing a lesson has none to keep.
 const canReadNotes = computed(
