@@ -1,9 +1,13 @@
 # Copyright (c) 2026, Frappe and Contributors
 # See license.txt
 
+import shutil
+
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import now_datetime
+
+from lms.lms.media_paths import hls_dir, key_path, original_path
 
 # On IntegrationTestCase, the doctype test records and all
 # link-field test record dependencies are recursively loaded
@@ -50,3 +54,40 @@ class IntegrationTestLMSMediaAsset(IntegrationTestCase):
 			asset.status = status
 			asset.save()
 			self.assertEqual(frappe.db.get_value("LMS Media Asset", asset.name, "status"), status)
+
+	def _write_asset_files(self, asset):
+		"""The pipeline's on-disk footprint for one asset (no transcoding)."""
+		asset_dir = hls_dir(asset).parent
+		asset_dir.mkdir(parents=True, exist_ok=True)
+		original_path(asset, ".mp4").write_bytes(b"original-bytes")
+		hls_dir(asset).mkdir(exist_ok=True)
+		(hls_dir(asset) / "master.m3u8").write_text("#EXTM3U\n")
+		key_file = key_path(asset)
+		key_file.parent.mkdir(parents=True, exist_ok=True)
+		key_file.write_bytes(bytes(range(16)))
+		# The savepoint rolls rows back, not files: clear them even if the
+		# test below fails before the delete.
+		self.addCleanup(shutil.rmtree, asset_dir, ignore_errors=True)
+		self.addCleanup(key_file.unlink, missing_ok=True)
+		return asset_dir
+
+	def test_on_trash_removes_the_asset_tree_and_key(self):
+		asset = self._make_asset().name
+		asset_dir = self._write_asset_files(asset)
+
+		frappe.delete_doc("LMS Media Asset", asset)
+
+		self.assertFalse(asset_dir.exists())
+		self.assertFalse(key_path(asset).exists())
+
+	def test_on_trash_ignores_a_name_off_the_asset_format(self):
+		"""The delete guard: a corrupted name must not steer the rmtree."""
+		asset = self._make_asset().name
+		asset_dir = self._write_asset_files(asset)
+
+		doc = frappe.get_doc("LMS Media Asset", asset)
+		doc.name = "../../elsewhere"
+		doc.on_trash()
+
+		self.assertTrue(asset_dir.exists())
+		self.assertTrue(key_path(asset).exists())

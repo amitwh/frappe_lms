@@ -149,8 +149,14 @@ def build_ladder_argv(original: Path, hls_dir: Path, key_info_path: Path) -> lis
 	land flat in ``hls_dir`` with distinct, URL-safe names.
 	"""
 	split = f"[0:v]split={len(LADDER)}" + "".join(f"[v{index}]" for index in range(len(LADDER)))
-	scale = ";".join(
-		f"[v{index}]scale=-2:{height}[out{index}]" for index, (_n, height, _b) in enumerate(LADDER)
+	# format=yuv420p pins every rung to 8-bit 4:2:0 before libx264 encodes it:
+	# a 10-bit or 4:2:2/4:4:4 source (HDR iPhone footage is 10-bit by default
+	# since the iPhone 12) would otherwise transcode into High 10 / 4:4:4 H.264
+	# that desktop browsers cannot decode — an asset that reaches Ready but
+	# never plays.
+	rungs = ";".join(
+		f"[v{index}]scale=-2:{height},format=yuv420p[out{index}]"
+		for index, (_n, height, _b) in enumerate(LADDER)
 	)
 	stream_map = " ".join(f"v:{index},a:{index},name:{name}" for index, (name, _h, _b) in enumerate(LADDER))
 
@@ -163,7 +169,7 @@ def build_ladder_argv(original: Path, hls_dir: Path, key_info_path: Path) -> lis
 		"-i",
 		str(original),
 		"-filter_complex",
-		f"{split};{scale}",
+		f"{split};{rungs}",
 	]
 	for index, (_name, _height, bitrate) in enumerate(LADDER):
 		argv += ["-map", f"[out{index}]", "-map", "0:a:0", f"-b:v:{index}", bitrate]

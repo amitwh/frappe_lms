@@ -98,9 +98,20 @@ class TestArgvBuilders(BaseWithTempDir):
 		stream_map = argv[argv.index("-var_stream_map") + 1]
 		for index, (name, height, bitrate) in enumerate(LADDER):
 			with self.subTest(rung=name):
-				self.assertIn(f"scale=-2:{height}", filter_complex)
+				self.assertIn(f"scale=-2:{height},format=yuv420p", filter_complex)
 				self.assertIn(f"name:{name}", stream_map)
 				self.assertIn((f"-b:v:{index}", bitrate), self._pairs(argv))
+
+	def test_ladder_argv_pins_yuv420p_on_every_rung(self):
+		# A 10-bit / 4:2:2 / 4:4:4 source (HDR iPhone footage is 10-bit by
+		# default) would otherwise transcode into High 10 / 4:4:4 H.264 that
+		# desktop browsers cannot decode — Ready but undecodable. Every rung's
+		# chain must convert to 8-bit 4:2:0 before its labeled output.
+		argv = build_ladder_argv(self.original, self.hls, self.key_info)
+		filter_complex = argv[argv.index("-filter_complex") + 1]
+		self.assertEqual(filter_complex.count("format=yuv420p"), len(LADDER))
+		for index in range(len(LADDER)):
+			self.assertIn(f",format=yuv420p[out{index}]", filter_complex)
 
 	def test_ladder_argv_flags(self):
 		argv = build_ladder_argv(self.original, self.hls, self.key_info)
@@ -357,6 +368,96 @@ class TestRealFfmpegIntegration(BaseWithTempDir):
 		transcode(self.original, hls, key_info_path)
 		self.assertTrue((hls / MASTER_NAME).is_file())
 		self.assertEqual((hls / MASTER_NAME).read_text().splitlines(), first_master.splitlines())
+
+	def test_ten_bit_source_lands_as_browser_decodable_yuv420p(self):
+		"""The format=yuv420p pin, end to end: a 10-bit source (HDR iPhone
+		default) must come out as 8-bit 4:2:0 — without the pin libx264 keeps
+		High 10 profile, which desktop browsers cannot decode."""
+		ten_bit = self.base / "ten-bit.mkv"
+		generated = subprocess.run(
+			[
+				"ffmpeg",
+				"-y",
+				"-hide_banner",
+				"-loglevel",
+				"error",
+				"-f",
+				"lavfi",
+				"-i",
+				"testsrc2=size=1280x720:rate=25:duration=1",
+				"-f",
+				"lavfi",
+				"-i",
+				"sine=frequency=440:duration=1",
+				# ffv1 writes 10-bit natively, so the source is genuinely
+				# yuv420p10le without depending on a 10-bit libx264 build.
+				"-c:v",
+				"ffv1",
+				"-pix_fmt",
+				"yuv420p10le",
+				"-c:a",
+				"aac",
+				"-shortest",
+				str(ten_bit),
+			],
+			capture_output=True,
+			text=True,
+		)
+		self.assertEqual(generated.returncode, 0, generated.stderr)
+		source_pix_fmt = subprocess.run(
+			[
+				"ffprobe",
+				"-v",
+				"error",
+				"-select_streams",
+				"v:0",
+				"-show_entries",
+				"stream=pix_fmt",
+				"-of",
+				"default=noprint_wrappers=1:nokey=1",
+				str(ten_bit),
+			],
+			capture_output=True,
+			text=True,
+		)
+		self.assertEqual(source_pix_fmt.stdout.strip(), "yuv420p10le")
+
+		hls = self.base / "hls-10bit"
+		_key, key_file, _iv, contents = build_key_material(ASSET, base=self.base)
+		key_info_path = self.base / "key_info"
+		key_info_path.write_text(contents)
+		transcode(ten_bit, hls, key_info_path)
+
+		# Decrypt through the playlist (the AES loop of the sibling test) and
+		# read the encoded rung's pixel format back.
+		variant = (hls / "1080p.m3u8").read_text()
+		probe_playlist = hls / "decrypt-probe.m3u8"
+		probe_playlist.write_text(variant.replace(f'URI="{KEY_URI}"', f'URI="{key_file}"'))
+		probe = subprocess.run(
+			[
+				"ffprobe",
+				"-v",
+				"error",
+				"-allowed_extensions",
+				"ALL",
+				"-select_streams",
+				"v:0",
+				"-show_entries",
+				"stream=pix_fmt",
+				"-of",
+				"default=noprint_wrappers=1:nokey=1",
+				str(probe_playlist),
+			],
+			capture_output=True,
+			text=True,
+		)
+		self.assertEqual(probe.returncode, 0, probe.stderr)
+		pix_fmts = probe.stdout.split()
+		self.assertTrue(pix_fmts)
+		# Whatever ffprobe reports for the encrypted rungs, every video stream
+		# must be plain 8-bit 4:2:0 — never a 10-bit/4:4:4 sibling.
+		for pix_fmt in pix_fmts:
+			self.assertEqual(pix_fmt, "yuv420p")
 
 
 if __name__ == "__main__":

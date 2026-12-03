@@ -32,6 +32,7 @@ from lms.lms.api_media import (
 	get_media_playlist,
 	get_media_playlist_file,
 	get_media_segment,
+	retry_transcode,
 )
 from lms.lms.media_paths import hls_dir, key_path, master_path, original_path
 from lms.lms.playback_token import sign_token
@@ -214,6 +215,121 @@ class TestCanPlayMedia(PlaybackTestUtils):
 		asset = self._make_asset()
 		self._referencing_lesson(asset)
 		self.assertFalse(can_play_media(asset, self.learner.email))
+
+	def test_instructor_of_referencing_course_may_play(self):
+		# The bot-uploader workflow: the bot owns every asset, so without an
+		# instructor branch no human instructor could preview their own
+		# course's videos.
+		bot = self._create_user("bot-uploader-b6@example.com", "Botsy", "Upload", ["Course Creator"])
+		asset = self._make_asset(owner_user=bot.email)
+		self._referencing_lesson(asset)
+		self.assertTrue(can_play_media(asset, self.author.email))
+
+	def test_instructor_of_unpublished_referencing_course_may_play(self):
+		# The instructor grant mirrors can_access_lesson: it does not wait for
+		# publication — an author must be able to check their draft's videos.
+		bot = self._create_user("bot-uploader-b6@example.com", "Botsy", "Upload", ["Course Creator"])
+		asset = self._make_asset(owner_user=bot.email)
+		self._referencing_lesson(asset)
+		frappe.db.set_value("LMS Course", self.course.name, "published", 0)
+		self.assertTrue(can_play_media(asset, self.author.email))
+
+	def test_instructor_of_another_course_is_false(self):
+		other = self._create_user("instructor-b6@example.com", "Ian", "Other", ["Course Creator"])
+		self._create_course(title="Instructor Branch Other Course", instructor=other.email)
+		asset = self._make_asset()
+		self._referencing_lesson(asset)
+		self.assertFalse(can_play_media(asset, other.email))
+
+	def test_learner_enrolled_via_prefix_sibling_asset_is_false(self):
+		# The reference join matches the asset name as a quoted JSON token: a
+		# lesson that names MA-…-000010 must not grant the distinct asset
+		# MA-…-00001 to a learner enrolled in its course.
+		asset = self._make_asset()
+		self._create_lesson(
+			f"Sibling reference {asset}0",
+			self.chapter.name,
+			self.course.name,
+			json.dumps({"blocks": [{"type": "protected_video", "data": {"asset": f"{asset}0"}}]}),
+		)
+		self._enroll_learner()
+		self.assertFalse(can_play_media(asset, self.learner.email))
+
+
+class TestRetryTranscode(PlaybackTestUtils):
+	"""The Failed → re-enqueue affordance (M6): one claim, one enqueue."""
+
+	@patch("frappe.enqueue")
+	def test_owner_retries_a_failed_asset(self, enqueue):
+		asset = self._make_asset(status="Failed")
+		frappe.set_user(self.author.email)
+
+		retry_transcode(asset)
+
+		self.assertEqual(frappe.db.get_value("LMS Media Asset", asset, "status"), "Uploaded")
+		enqueue.assert_called_once()
+		kwargs = enqueue.call_args.kwargs
+		self.assertEqual(kwargs["queue"], "long")
+		# The explicit timeout is the I1 fix: RQ's 1500 s default would kill
+		# every transcode of a source past ~25 minutes.
+		self.assertEqual(kwargs["timeout"], 14400)
+		self.assertEqual(kwargs["asset_name"], asset)
+
+	@patch("frappe.enqueue")
+	def test_moderator_may_retry_a_failed_asset(self, enqueue):
+		moderator = self._create_user("moderator-b6@example.com", "Mona", "Moderator", ["Moderator"])
+		asset = self._make_asset(status="Failed")
+		frappe.set_user(moderator.email)
+
+		retry_transcode(asset)
+
+		enqueue.assert_called_once()
+
+	@patch("frappe.enqueue")
+	def test_fellow_instructor_without_ownership_is_refused(self, enqueue):
+		# Passes the global upload gate (instructor of some course) but owns
+		# nothing here: the asset-level gate must refuse.
+		other = self._create_user("instructor-b6@example.com", "Ian", "Other", ["Course Creator"])
+		self._create_course(title="Retry Other Course", instructor=other.email)
+		asset = self._make_asset(status="Failed")
+		frappe.set_user(other.email)
+
+		with self.assertRaises(frappe.PermissionError):
+			retry_transcode(asset)
+		enqueue.assert_not_called()
+
+	@patch("frappe.enqueue")
+	def test_learner_is_refused(self, enqueue):
+		asset = self._make_asset(status="Failed")
+		frappe.set_user(self.learner.email)
+
+		with self.assertRaises(frappe.PermissionError):
+			retry_transcode(asset)
+		enqueue.assert_not_called()
+
+	@patch("frappe.enqueue")
+	def test_only_failed_status_may_retry(self, enqueue):
+		frappe.set_user(self.author.email)
+		for status in ("Uploading", "Uploaded", "Processing", "Ready"):
+			with self.subTest(status=status):
+				asset = self._make_asset(status=status)
+				with self.assertRaises(frappe.ValidationError):
+					retry_transcode(asset)
+		enqueue.assert_not_called()
+
+	@patch("frappe.enqueue")
+	def test_racing_second_retry_never_double_enqueues(self, enqueue):
+		asset = self._make_asset(status="Failed")
+		frappe.set_user(self.author.email)
+
+		retry_transcode(asset)
+		# The claim already moved the asset off Failed: a retry that raced the
+		# first one (or simply repeated it) is refused — only the winner's
+		# compare-and-set UPDATE enqueues a job.
+		with self.assertRaises(frappe.ValidationError):
+			retry_transcode(asset)
+
+		enqueue.assert_called_once()
 
 
 class TestGetMediaPlaylist(PlaybackTestUtils):
@@ -446,7 +562,9 @@ class TestServingInvariants(PlaybackTestUtils):
 		api_media._hls_file,
 		api_media._media_response,
 		api_media.playback_hmac_key,
-		api_media._enrolled_in_published_course_referencing,
+		api_media._courses_referencing,
+		api_media._instructor_of_any,
+		api_media._enrolled_in_published_course,
 	)
 
 	def test_no_serving_function_references_original_path(self):

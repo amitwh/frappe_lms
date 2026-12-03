@@ -3,10 +3,11 @@
 
 """Whitelisted API for protected video media: chunked upload + token-gated playback.
 
-The upload half is three POST endpoints, all gated: ``init_media_upload`` by
+The upload half is four POST endpoints, all gated: ``init_media_upload`` by
 ``can_upload_media`` (a Moderator or the instructor of any course — the
-``can_modify_course`` bar without its per-course argument), ``put_media_chunk``
-and ``complete_media_upload`` additionally by asset ownership. The protocol:
+``can_modify_course`` bar without its per-course argument), ``put_media_chunk``,
+``complete_media_upload`` and ``retry_transcode`` additionally by asset
+ownership. The protocol:
 
 1. ``init_media_upload`` — validate the claimed MIME and total size, create the
    ``LMS Media Asset`` row (status ``Uploading``), return its name.
@@ -21,6 +22,10 @@ and ``complete_media_upload`` additionally by asset ownership. The protocol:
    against the claimed MIME, move the file to ``<asset>/original.<ext>``
    (never URL-routable) and enqueue the transcode. A call that finds the
    asset already claimed returns its name without redoing any of that.
+4. ``retry_transcode`` — re-run the enqueue half for an asset whose transcode
+   failed: the asset's owner or a Moderator flips ``Failed → Uploaded`` with
+   the same compare-and-set (exactly one racing retry enqueues) and the job
+   proceeds as it would for a fresh upload.
 
 The playback half is four GET endpoints that serve the transcoded HLS tree
 without ever exposing a directory: ``get_media_playlist`` makes the one
@@ -361,12 +366,64 @@ def complete_media_upload(asset: str) -> str:
 	# The parts duplicate the assembled original on disk; failing to remove
 	# them only leaks space, never correctness, so the cleanup is best-effort.
 	shutil.rmtree(parts_dir(asset), ignore_errors=True)
+	_enqueue_transcode(asset)
+	return asset
+
+
+def _enqueue_transcode(asset: str) -> None:
+	"""Enqueue the transcode job with a timeout the job can actually outlive.
+
+	RQ's default job timeout (1500 s) would kill every transcode of a source
+	past ~25 minutes — a 45-min lecture needs 25-50 min of real three-rung
+	veryfast encoding — and the duration-scaled subprocess cap the job itself
+	applies (``max(600 s, 20 x duration)``, lms.lms.ffmpeg_ladder) cannot be
+	mirrored here because the duration is probed inside the job. Four hours is
+	generous over real encode time while still bounding a wedged ffmpeg.
+	"""
 	frappe.enqueue(
 		"lms.lms.media_transcode.transcode_asset",
 		queue="long",
 		enqueue_after_commit=True,
+		timeout=14400,
 		asset_name=asset,
 	)
+
+
+@frappe.whitelist(methods=["POST"])
+def retry_transcode(asset: str) -> str:
+	"""Re-enqueue the transcode of a ``Failed`` asset; return its name.
+
+	A Failed asset is otherwise stuck: the upload endpoints refuse it (it has
+	left the upload stage), so only a bench-side enqueue could recover it. The
+	claim is the same compare-and-set ``complete_media_upload`` runs — of two
+	racing retries only the one whose conditional UPDATE flips ``Failed`` to
+	``Uploaded`` enqueues — and the job then proceeds from ``Uploaded``
+	exactly as a fresh upload's would.
+	"""
+	_require_upload_permission()
+	asset_row = _require_asset_access(asset)
+	if asset_row.status != "Failed":
+		frappe.throw(
+			_("Media asset {0} is not Failed (status: {1}); only a failed transcode can be retried.").format(
+				asset, asset_row.status
+			),
+			frappe.ValidationError,
+		)
+
+	from frappe.utils import now
+
+	media_asset = frappe.qb.DocType("LMS Media Asset")
+	(
+		frappe.qb.update(media_asset)
+		.set(media_asset.status, "Uploaded")
+		.set(media_asset.modified, now())
+		.where(media_asset.name == asset)
+		.where(media_asset.status == "Failed")
+	).run()
+	# The loser of a racing retry returns here: the winner already enqueued.
+	if frappe.db._cursor.rowcount != 1:
+		return asset
+	_enqueue_transcode(asset)
 	return asset
 
 
@@ -428,10 +485,12 @@ def can_play_media(asset_name: str, user: str) -> bool:
 
 	True only when the asset exists, is ``Ready``, and one of: the asset is a
 	preview (anyone, anonymous included), the user owns it, the user is a
-	Moderator, or the user is enrolled in a *published* course with a lesson
-	whose content references the asset. Everything else — missing asset,
-	non-Ready status, anonymous non-preview, unenrolled, revoked enrollment,
-	unpublished course — is False.
+	Moderator, the user instructs a course with a lesson whose content
+	references the asset, or the user is enrolled in a *published* course with
+	a lesson whose content references the asset. Everything else — missing
+	asset, non-Ready status, anonymous non-preview, unenrolled, revoked
+	enrollment, unpublished course, an instructor of no referencing course —
+	is False.
 	"""
 	from frappe.utils import cint
 
@@ -448,22 +507,56 @@ def can_play_media(asset_name: str, user: str) -> bool:
 		return False
 	if row.owner_user == user or has_moderator_role(user):
 		return True
-	return _enrolled_in_published_course_referencing(asset_name, user)
-
-
-def _enrolled_in_published_course_referencing(asset_name: str, user: str) -> bool:
-	"""The enrollment branch of ``can_play_media``.
-
-	A lesson's ``content`` holds the editor JSON, which embeds the asset name
-	in its ``protected_video`` block; Course Lesson has no published flag, so
-	the lessons are only the join from asset to their courses — the published
-	check belongs to the course, and the enrollment to the user.
-	"""
-	courses = set(
-		frappe.get_all("Course Lesson", filters={"content": ["like", f"%{asset_name}%"]}, pluck="course")
-	)
+	courses = _courses_referencing(asset_name)
 	if not courses:
 		return False
+	if _instructor_of_any(user, courses):
+		return True
+	return _enrolled_in_published_course(user, courses)
+
+
+def _courses_referencing(asset_name: str) -> set[str]:
+	"""Courses with a lesson whose ``protected_video`` block names the asset.
+
+	The block stores the asset name as a JSON string value, so the stored
+	content carries it inside double quotes (``{"asset": "MA-2026-00001"}``).
+	Matching the quotes makes the LIKE a whole-token match: a bare
+	``%MA-2026-00001%`` would also hit ``MA-2026-000010`` and every longer
+	sibling, granting the shorter asset to a learner enrolled through the
+	longer one.
+	"""
+	return set(
+		frappe.get_all("Course Lesson", filters={"content": ["like", f'%"{asset_name}"%']}, pluck="course")
+	)
+
+
+def _instructor_of_any(user: str, courses) -> bool:
+	"""The instructor-side grant of ``can_modify_course`` (lms/lms/utils.py).
+
+	``can_modify_course`` answers only for ``frappe.session.user``; this judges
+	the requesting user directly — the same Course Instructor existence check
+	per course, run once over the set the way ``courses_authored_by``
+	(lms/lms/permissions.py) does. An instructor of a referencing course plays
+	its videos whether the course is published yet or not, mirroring how
+	``can_access_lesson`` grants instructors before publication. Without this
+	branch, the bot-uploader workflow (the bot owns every asset) would lock
+	every human instructor out of their own course's videos.
+	"""
+	return bool(
+		frappe.db.exists(
+			"Course Instructor",
+			{"instructor": user, "parent": ["in", list(courses)], "parenttype": "LMS Course"},
+		)
+	)
+
+
+def _enrolled_in_published_course(user: str, courses) -> bool:
+	"""The enrollment branch of ``can_play_media``.
+
+	Course Lesson has no published flag, so the lessons are only the join from
+	asset to their courses — the published check belongs to the course, and
+	the enrollment to the user.
+	"""
 	enrolled = set(
 		frappe.get_all(
 			"LMS Enrollment", filters={"member": user, "course": ["in", list(courses)]}, pluck="course"
