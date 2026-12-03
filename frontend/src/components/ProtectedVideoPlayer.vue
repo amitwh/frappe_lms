@@ -1,0 +1,519 @@
+<template>
+	<div
+		v-if="asset"
+		data-protected-video
+		ref="containerRef"
+		class="relative overflow-hidden rounded-7 bg-black-overlay-950 text-white group"
+		@contextmenu.prevent
+	>
+		<video
+			ref="videoRef"
+			class="block w-full"
+			:poster="poster"
+			playsinline
+			disablepictureinpicture
+			@contextmenu.prevent
+			@click="togglePlay"
+			@play="playing = true"
+			@pause="playing = false"
+			@ended="playing = false"
+			@timeupdate="syncTime"
+			@loadedmetadata="syncDuration"
+			@durationchange="syncDuration"
+		></video>
+
+		<!-- Forensic watermark: the learner's own identity, faint, untouchable
+		     and drifting, so a screen recording always carries it. -->
+		<div
+			v-if="watermarkText"
+			data-wm
+			:data-wm-pos="watermarkPos"
+			aria-hidden="true"
+			class="pointer-events-none absolute z-10 select-none whitespace-nowrap text-sm font-medium text-white"
+			:style="[
+				WATERMARK_POSITIONS[watermarkPos],
+				{ opacity: WATERMARK_OPACITY },
+			]"
+		>
+			{{ watermarkText }}
+		</div>
+
+		<div
+			v-if="status === 'loading'"
+			class="absolute inset-0 z-20 grid place-items-center bg-surface-gray-2/80"
+		>
+			<span class="text-p-sm text-ink-gray-7">
+				{{ __('Loading video…') }}
+			</span>
+		</div>
+
+		<div
+			v-else-if="status === 'error'"
+			role="alert"
+			class="absolute inset-0 z-20 grid place-items-center bg-surface-gray-2/90"
+		>
+			<div class="flex max-w-sm flex-col items-center gap-3 p-4 text-center">
+				<span
+					class="lucide-circle-alert size-5 text-ink-gray-6"
+					aria-hidden="true"
+				/>
+				<span class="text-p-sm text-ink-gray-8">{{ errorText }}</span>
+				<Button :label="__('Try again')" @click="retry" />
+			</div>
+		</div>
+
+		<div
+			v-else-if="status === 'preview'"
+			class="absolute inset-0 z-20 grid place-items-center bg-surface-gray-2/80"
+		>
+			<span class="text-p-sm text-ink-gray-7">
+				{{ __('Protected video: {0}').format(asset) }}
+			</span>
+		</div>
+
+		<div
+			v-else
+			class="absolute bottom-0 start-0 end-0 z-20 mx-auto flex items-center gap-x-2 bg-gradient-to-b from-transparent to-black-overlay-700 px-1 py-2 rounded-5"
+			:class="{
+				'invisible group-hover:visible group-focus-within:visible [@media(hover:none)]:visible':
+					playing,
+			}"
+		>
+			<Button
+				variant="ghost"
+				class="hover:bg-transparent"
+				:label="playing ? __('Pause') : __('Play')"
+				:aria-label="playing ? __('Pause') : __('Play')"
+				@click="togglePlay"
+			>
+				<template #icon>
+					<span
+						:class="playing ? 'lucide-pause' : 'lucide-play'"
+						class="size-5 text-white"
+						aria-hidden="true"
+					></span>
+				</template>
+			</Button>
+
+			<div class="relative flex w-full min-w-0 flex-1 items-center">
+				<input
+					type="range"
+					min="0"
+					:max="duration || 0"
+					step="0.1"
+					:value="currentTime"
+					:aria-label="__('Seek')"
+					class="duration-slider h-1 w-full"
+					@input="seekTo(($event.target as HTMLInputElement).value)"
+				/>
+			</div>
+
+			<span class="shrink-0 whitespace-nowrap text-sm-medium text-white">
+				{{ formatSeconds(currentTime) }} / {{ formatSeconds(duration) }}
+			</span>
+
+			<Button
+				variant="ghost"
+				class="hover:bg-transparent"
+				:label="muted ? __('Unmute') : __('Mute')"
+				:aria-label="muted ? __('Unmute') : __('Mute')"
+				@click="toggleMute"
+			>
+				<template #icon>
+					<span
+						:class="
+							muted || volume === 0 ? 'lucide-volume-x' : 'lucide-volume-2'
+						"
+						class="size-5 text-white"
+						aria-hidden="true"
+					></span>
+				</template>
+			</Button>
+
+			<input
+				type="range"
+				min="0"
+				max="1"
+				step="0.05"
+				:value="volume"
+				:aria-label="__('Volume')"
+				class="duration-slider h-1 w-16"
+				@input="setVolumeFromInput(($event.target as HTMLInputElement).value)"
+			/>
+
+			<select
+				:aria-label="__('Playback speed')"
+				:value="playbackRate"
+				class="shrink-0 rounded-5 border-0 bg-transparent text-sm-medium text-white outline-none"
+				@change="setSpeed(($event.target as HTMLSelectElement).value)"
+			>
+				<option v-for="speed in SPEED_OPTIONS" :key="speed" :value="speed">
+					{{ speed }}x
+				</option>
+			</select>
+
+			<Button
+				variant="ghost"
+				class="hover:bg-transparent"
+				:label="__('Toggle fullscreen')"
+				:aria-label="__('Toggle fullscreen')"
+				@click="toggleFullscreen"
+			>
+				<template #icon>
+					<span
+						class="lucide-maximize size-5 text-white"
+						aria-hidden="true"
+					></span>
+				</template>
+			</Button>
+		</div>
+	</div>
+</template>
+
+<script setup lang="ts">
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Button } from 'frappe-ui'
+import { formatSeconds } from '@/utils/format'
+import {
+	errorMessage as errorTextFor,
+	fetchMediaPlaylist,
+	HLS_MIME,
+	isAuthFailure,
+	playlistObjectUrl,
+} from '@/utils/mediaClient'
+
+type PlayerStatus = 'loading' | 'ready' | 'error' | 'preview'
+
+const props = defineProps<{
+	/** Media Asset name (MA-YYYY-NNNNN) whose token-gated HLS to play. */
+	asset: string
+	/** Optional still shown before the first frame. */
+	poster?: string
+	/** Editor preview context: render a summary, never mint playback tokens. */
+	preview?: boolean
+}>()
+
+// The player never shows native controls: they allow download, frame-stepping
+// past the seek bar and picture-in-picture, none of which protected content
+// permits. Every transport below is ours.
+const containerRef = ref<HTMLElement | null>(null)
+const videoRef = ref<HTMLVideoElement | null>(null)
+
+const status = ref<PlayerStatus>(props.preview ? 'preview' : 'loading')
+const errorText = ref('')
+const playing = ref(false)
+const currentTime = ref(0)
+const duration = ref(0)
+const muted = ref(false)
+const volume = ref(1)
+const playbackRate = ref(1)
+
+/* --- Watermark ------------------------------------------------------- */
+
+const WATERMARK_OPACITY = 0.08
+const WATERMARK_INTERVAL_MS = 30_000
+// Five anchored spots: the four corners inset from the edges, plus the middle.
+const WATERMARK_POSITIONS = [
+	{ top: '6%', insetInlineStart: '4%' },
+	{ top: '6%', insetInlineEnd: '4%' },
+	{ top: '50%', left: '50%', transform: 'translate(-50%, -50%)' },
+	{ bottom: '14%', insetInlineStart: '4%' },
+	{ bottom: '14%', insetInlineEnd: '4%' },
+] as const
+
+// A seeded generator (mulberry32) drives the drift so the sequence is stable
+// within a session but seeded per page load — a viewer cannot predict where
+// the mark sits next, and never sees it linger on one anchor.
+const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0
+const nextRandom = (() => {
+	let state = seed
+	return () => {
+		state = (state + 0x6d2b79f5) | 0
+		let mixed = Math.imul(state ^ (state >>> 15), 1 | state)
+		mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
+		return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
+	}
+})()
+
+const watermarkPos = ref(0)
+const nextWatermarkPos = (): number => {
+	const next = Math.floor(nextRandom() * WATERMARK_POSITIONS.length)
+	// Never dwell: if the roll lands on the current anchor, step forward.
+	return next === watermarkPos.value
+		? (next + 1) % WATERMARK_POSITIONS.length
+		: next
+}
+let watermarkTimer: ReturnType<typeof setInterval> | null = null
+
+// main.js provides $user app-wide and mountBlock provides it inside EditorJS
+// blocks; both hold the resource with full_name/email. Anonymous preview
+// viewers get an honest "Guest" mark.
+const userResource = inject<{
+	data: { full_name?: string; email?: string } | null
+} | null>('$user', null)
+const watermarkText = computed(() => {
+	const data = userResource?.data
+	if (data?.full_name || data?.email) {
+		return [data.full_name, data.email].filter(Boolean).join(' · ')
+	}
+	return __('Guest')
+})
+
+/* --- Playback speed cap ---------------------------------------------- */
+
+const SPEED_MIN = 0.75
+const SPEED_MAX = 2
+const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 1.75, 2]
+
+const setSpeed = (rate: number | string): void => {
+	const requested = Number(rate)
+	const clamped = Math.min(
+		SPEED_MAX,
+		Math.max(SPEED_MIN, Number.isFinite(requested) ? requested : 1)
+	)
+	playbackRate.value = clamped
+	if (videoRef.value) videoRef.value.playbackRate = clamped
+}
+
+/* --- Token minting and hls.js attachment ----------------------------- */
+
+// Tokens live 300 s, so a stream outlives them: on an auth failure the player
+// re-mints the playlist once and resumes where it stopped; a second failure
+// surfaces an error instead of looping.
+const MAX_REMINT_ATTEMPTS = 1
+let HlsCtor: any = null
+let hlsInstance: any = null
+let playlistUrl: string | null = null
+let remintAttempts = 0
+let mediaRecoveryTried = false
+let minting = false
+
+const showErrorState = (message: string): void => {
+	errorText.value = message
+	status.value = 'error'
+}
+
+const attachSource = async (url: string, resume: boolean): Promise<void> => {
+	const video = videoRef.value
+	if (!video) return
+	if (!HlsCtor) {
+		// Loaded only when the player actually mounts, so pages without
+		// protected video never pay for the library.
+		;({ default: HlsCtor } = await import('hls.js'))
+	}
+
+	if (HlsCtor.isSupported()) {
+		if (!hlsInstance) {
+			hlsInstance = new HlsCtor()
+			hlsInstance.attachMedia(video)
+			hlsInstance.on(HlsCtor.Events.ERROR, onHlsError)
+		} else {
+			hlsInstance.stopLoad()
+		}
+		const resumeAt = resume ? video.currentTime : 0
+		const wasPlaying = resume && !video.paused && !video.ended
+		await new Promise<void>((resolve) => {
+			hlsInstance.once(HlsCtor.Events.MANIFEST_PARSED, () => {
+				if (resumeAt > 0) video.currentTime = resumeAt
+				if (wasPlaying) video.play()?.catch(() => {})
+				resolve()
+			})
+			hlsInstance.loadSource(url)
+		})
+	} else if (video.canPlayType(HLS_MIME)) {
+		// Safari's native HLS plays the blobbed master directly; its URIs are
+		// absolute by the time they get here.
+		const resumeAt = resume ? video.currentTime : 0
+		const wasPlaying = resume && !video.paused && !video.ended
+		await new Promise<void>((resolve) => {
+			const onMetadata = () => {
+				video.removeEventListener('loadedmetadata', onMetadata)
+				if (resumeAt > 0) video.currentTime = resumeAt
+				if (wasPlaying) video.play()?.catch(() => {})
+				resolve()
+			}
+			video.addEventListener('loadedmetadata', onMetadata)
+			video.src = url
+			video.load()
+		})
+	} else {
+		throw new Error('no HLS support')
+	}
+
+	if (playlistUrl) URL.revokeObjectURL(playlistUrl)
+	playlistUrl = url
+}
+
+const onHlsError = (_event: unknown, data: any): void => {
+	if (!data?.fatal || !hlsInstance) return
+	const code = data.response?.code
+	if (
+		data.type === HlsCtor.ErrorTypes.NETWORK_ERROR &&
+		(code === 401 || code === 403)
+	) {
+		if (remintAttempts < MAX_REMINT_ATTEMPTS) {
+			remintAttempts += 1
+			void mintAndAttach({ resume: true })
+		} else {
+			showErrorState(errorTextFor({ status: code }))
+		}
+	} else if (
+		data.type === HlsCtor.ErrorTypes.MEDIA_ERROR &&
+		!mediaRecoveryTried
+	) {
+		// The one standard hls.js media-error recovery attempt.
+		mediaRecoveryTried = true
+		hlsInstance.recoverMediaError()
+	} else {
+		showErrorState(errorTextFor(data))
+	}
+}
+
+const mintAndAttach = async ({ resume = false } = {}): Promise<void> => {
+	if (minting || !props.asset) return
+	minting = true
+	try {
+		const text = await fetchMediaPlaylist(props.asset, {
+			// Re-mints must bypass any cached copy of the identical URL.
+			bust: resume ? `${Date.now()}` : '',
+		})
+		await attachSource(playlistObjectUrl(text), resume)
+		remintAttempts = 0
+		mediaRecoveryTried = false
+		status.value = 'ready'
+	} catch (error) {
+		if (isAuthFailure(error) && remintAttempts < MAX_REMINT_ATTEMPTS) {
+			remintAttempts += 1
+			minting = false
+			return mintAndAttach({ resume: true })
+		}
+		showErrorState(errorTextFor(error))
+	} finally {
+		minting = false
+	}
+}
+
+const retry = (): void => {
+	remintAttempts = 0
+	mediaRecoveryTried = false
+	errorText.value = ''
+	status.value = 'loading'
+	void mintAndAttach()
+}
+
+watch(
+	() => props.asset,
+	(asset) => {
+		if (!asset || props.preview) return
+		remintAttempts = 0
+		mediaRecoveryTried = false
+		errorText.value = ''
+		status.value = 'loading'
+		void mintAndAttach()
+	}
+)
+
+/* --- Transport -------------------------------------------------------- */
+
+const togglePlay = (): void => {
+	const video = videoRef.value
+	if (!video) return
+	if (video.paused) video.play()?.catch(() => {})
+	else video.pause()
+}
+
+const syncTime = (): void => {
+	currentTime.value = videoRef.value?.currentTime ?? 0
+}
+
+const syncDuration = (): void => {
+	if (videoRef.value?.duration && Number.isFinite(videoRef.value.duration)) {
+		duration.value = videoRef.value.duration
+	}
+}
+
+const seekTo = (value: string): void => {
+	const video = videoRef.value
+	if (!video) return
+	video.currentTime = Number(value)
+	currentTime.value = video.currentTime
+}
+
+const toggleMute = (): void => {
+	const video = videoRef.value
+	if (!video) return
+	video.muted = !video.muted
+	muted.value = video.muted
+}
+
+const setVolumeFromInput = (value: string): void => {
+	const video = videoRef.value
+	if (!video) return
+	const next = Math.min(1, Math.max(0, Number(value)))
+	volume.value = next
+	video.volume = next
+	if (next > 0 && video.muted) {
+		video.muted = false
+		muted.value = false
+	}
+}
+
+const toggleFullscreen = (): void => {
+	if (document.fullscreenElement) document.exitFullscreen()
+	else containerRef.value?.requestFullscreen()
+}
+
+/* --- Lifecycle -------------------------------------------------------- */
+
+onMounted(() => {
+	watermarkTimer = setInterval(() => {
+		watermarkPos.value = nextWatermarkPos()
+	}, WATERMARK_INTERVAL_MS)
+	setSpeed(1)
+	if (!props.preview && props.asset) void mintAndAttach()
+})
+
+onBeforeUnmount(() => {
+	if (watermarkTimer) clearInterval(watermarkTimer)
+	hlsInstance?.destroy()
+	hlsInstance = null
+	if (playlistUrl) URL.revokeObjectURL(playlistUrl)
+	playlistUrl = null
+})
+
+defineExpose({ setSpeed, playbackRate, status })
+</script>
+
+<style scoped>
+/* token-exempt-start: the transport sits on the video still, which is its own
+   dark surface in either theme — the same reasoning as VideoBlock's slider. */
+.duration-slider {
+	-webkit-appearance: none;
+	appearance: none;
+	border-radius: 10px;
+	background-color: theme('colors.gray.600');
+	cursor: pointer;
+}
+
+.duration-slider::-webkit-slider-thumb {
+	width: 2px;
+	border-radius: 50%;
+	-webkit-appearance: none;
+	background-color: theme('colors.white');
+}
+
+@media screen and (-webkit-min-device-pixel-ratio: 0) {
+	input[type='range'] {
+		overflow: hidden;
+		width: 100%;
+		-webkit-appearance: none;
+	}
+
+	input[type='range']::-webkit-slider-thumb {
+		-webkit-appearance: none;
+		cursor: pointer;
+		box-shadow: -500px 0 0 500px theme('colors.white');
+	}
+}
+/* token-exempt-end */
+</style>

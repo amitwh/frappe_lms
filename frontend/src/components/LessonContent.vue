@@ -49,6 +49,14 @@
 				<source :src="safeUrl(getId(block))" type="video/mp4" />
 			</video>
 		</div>
+		<div
+			v-else-if="block.includes('{{ ProtectedVideo')"
+			class="not-prose my-5 overflow-hidden rounded-7"
+		>
+			<!-- Token-gated HLS: the asset name (MA-YYYY-NNNNN) is the only
+			     argument; the player mints its own short-lived playback token. -->
+			<ProtectedVideoPlayer :asset="getId(block)" />
+		</div>
 		<div v-else-if="block.includes('{{ PDF')">
 			<PdfBlock v-if="inlinePdf" :file="getId(block)" />
 			<div v-else class="not-prose my-5 overflow-hidden rounded-7">
@@ -100,6 +108,7 @@
 import type { ComponentPublicInstance } from 'vue'
 import Quiz from '@/components/QuizBlock.vue'
 import PdfBlock from '@/components/PdfBlock.vue'
+import ProtectedVideoPlayer from '@/components/ProtectedVideoPlayer.vue'
 // @ts-expect-error markdown-it ships no type declarations
 import MarkdownIt from 'markdown-it'
 import { extractYoutubeID, getMacroArg } from '@/utils/lessonMacros'

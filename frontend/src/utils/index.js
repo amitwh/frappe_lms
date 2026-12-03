@@ -2,6 +2,7 @@ import { call, toast } from 'frappe-ui'
 import { AUDIO_EXTENSIONS } from '@/utils/audio'
 import { ASSESSMENT_BLOCK_SELECTOR } from '@/utils/blockMount'
 import { Quiz } from '@/utils/quiz'
+import { ProtectedVideo } from '@/utils/protectedVideo'
 import { Program } from '@/utils/program'
 import { Assignment } from '@/utils/assignment'
 import { Upload } from '@/utils/upload'
@@ -169,6 +170,12 @@ export function getEditorTools(
 			inlineToolbar: INLINE_TOOLBAR_ORDER,
 		},
 		quiz: Quiz,
+		// Token-gated HLS block: renders the watermarked player read-only and
+		// an asset-name form in the instructor editor (utils/protectedVideo).
+		// Registered unconditionally like `quiz` so the learner's read-only
+		// editor resolves it; its toolbox entry only shows where an editor
+		// opens at all.
+		protected_video: ProtectedVideo,
 		// The submission renders in an iframe (a separate app instance), so
 		// provide/inject can't reach it. Pass Student View through the tool
 		// config and on into the iframe URL.
