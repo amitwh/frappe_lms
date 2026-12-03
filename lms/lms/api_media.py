@@ -1,12 +1,12 @@
 # Copyright (c) 2026, Frappe and contributors
 # For license information, please see license.txt
 
-"""Whitelisted chunked-upload API for protected video media (playback lands in task B5).
+"""Whitelisted API for protected video media: chunked upload + token-gated playback.
 
-Three POST endpoints, all gated: ``init_media_upload`` by ``can_upload_media``
-(a Moderator or the instructor of any course — the ``can_modify_course`` bar
-without its per-course argument), ``put_media_chunk`` and
-``complete_media_upload`` additionally by asset ownership. The protocol:
+The upload half is three POST endpoints, all gated: ``init_media_upload`` by
+``can_upload_media`` (a Moderator or the instructor of any course — the
+``can_modify_course`` bar without its per-course argument), ``put_media_chunk``
+and ``complete_media_upload`` additionally by asset ownership. The protocol:
 
 1. ``init_media_upload`` — validate the claimed MIME and total size, create the
    ``LMS Media Asset`` row (status ``Uploading``), return its name.
@@ -22,19 +22,38 @@ without its per-course argument), ``put_media_chunk`` and
    (never URL-routable) and enqueue the transcode. A call that finds the
    asset already claimed returns its name without redoing any of that.
 
-The module imports only ``frappe`` and the frappe-free ``lms.lms.media_paths``
-at top level, so ``sniff_video_magic`` is importable and testable without a
-frappe site (see ``lms/lms/test_media_magic.py``). The heavier app imports
-(``lms.lms.utils``, ``lms.lms.permissions``) are resolved inside the functions.
+The playback half is four GET endpoints that serve the transcoded HLS tree
+without ever exposing a directory: ``get_media_playlist`` makes the one
+entitlement decision (``can_play_media``, fail closed, never cached), mints an
+HMAC playback token (``lms.lms.playback_token``) and returns the master
+playlist with every URI rewritten (``lms.lms.media_playlist``) to a
+token-gated endpoint; ``get_media_playlist_file`` (variant ``.m3u8``),
+``get_media_segment`` (``.ts``) and ``get_media_key`` (the AES key) then gate
+purely on the token, whose 300 s TTL bounds how long a minted decision lives.
+The endpoints return a werkzeug ``Response``, which frappe's handler passes
+straight to the wire (frappe/handler.py ``handle``), so they control their
+content types and the key's ``Cache-Control: no-store`` directly.
+
+The module imports only ``frappe`` (plus werkzeug, a frappe dependency) and
+the frappe-free ``lms.lms.media_paths`` / ``media_playlist`` /
+``playback_token`` at top level, so ``sniff_video_magic`` is importable and
+testable without a frappe site (see ``lms/lms/test_media_magic.py``). The
+heavier app imports (``lms.lms.utils``, ``lms.lms.permissions``) are resolved
+inside the functions.
 """
 
 import re
 import shutil
+import uuid
 
 import frappe
 from frappe import _
+from frappe.rate_limiter import rate_limit
+from werkzeug.wrappers import Response
 
-from lms.lms.media_paths import original_path, parts_dir
+from lms.lms.media_paths import hls_dir, key_path, master_path, original_path, parts_dir
+from lms.lms.media_playlist import FILE_NAME_PATTERN, rewrite_playlist
+from lms.lms.playback_token import PLAYBACK_TOKEN_TTL, TokenError, sign_token, verify_token
 
 # Boundaries of one upload: the 4 GiB ceiling on the declared total and the
 # largest part a single request may carry.
@@ -349,3 +368,206 @@ def complete_media_upload(asset: str) -> str:
 		asset_name=asset,
 	)
 	return asset
+
+
+# --- playback serving (token-gated HLS) ---
+
+HLS_MIME = "application/vnd.apple.mpegurl"
+SEGMENT_MIME = "video/mp2t"
+KEY_MIME = "application/octet-stream"
+
+# Rate limits sized for playback, not for a human UI: a master playlist is one
+# fetch per player boot (60/h ≈ one video every minute), variant playlists and
+# the key are fetched a handful of times per stream, and segments arrive at
+# roughly one per 6 s of video per active rendition (~1000/h for a two-hour
+# video; 10 000/h leaves headroom for adaptive-bitrate prefetch and retries).
+PLAYLIST_RATE = {"limit": 60, "seconds": 60 * 60}
+PLAYLIST_FILE_RATE = {"limit": 600, "seconds": 60 * 60}
+SEGMENT_RATE = {"limit": 10_000, "seconds": 60 * 60}
+KEY_RATE = {"limit": 600, "seconds": 60 * 60}
+
+
+def playback_hmac_key() -> bytes:
+	"""The site's ``encryption_key`` (site config) as the token-signing key.
+
+	Fails closed when the site has none: no key means no tokens, never a
+	fallback key a second site could share. ``bench --site <site> execute
+	frappe.utils.password.get_encryption_key`` creates and persists one.
+	"""
+	key = frappe.conf.get("encryption_key")
+	if not key:
+		frappe.throw(
+			_(
+				"This site has no encryption_key in its site config, so playback"
+				" tokens cannot be signed. Create one (bench --site <site> execute"
+				" frappe.utils.password.get_encryption_key) and retry."
+			),
+			frappe.ValidationError,
+		)
+	return key.encode("utf-8")
+
+
+def can_play_media(asset_name: str, user: str) -> bool:
+	"""May `user` open `asset_name`'s playlist? Fail closed; never cached.
+
+	True only when the asset exists, is ``Ready``, and one of: the asset is a
+	preview (anyone, anonymous included), the user owns it, the user is a
+	Moderator, or the user is enrolled in a *published* course with a lesson
+	whose content references the asset. Everything else — missing asset,
+	non-Ready status, anonymous non-preview, unenrolled, revoked enrollment,
+	unpublished course — is False.
+	"""
+	from frappe.utils import cint
+
+	from lms.lms.utils import has_moderator_role
+
+	row = frappe.db.get_value(
+		"LMS Media Asset", asset_name, ["status", "owner_user", "is_preview_asset"], as_dict=True
+	)
+	if row is None or row.status != "Ready":
+		return False
+	if cint(row.is_preview_asset):
+		return True
+	if not user or user == "Guest":
+		return False
+	if row.owner_user == user or has_moderator_role(user):
+		return True
+	return _enrolled_in_published_course_referencing(asset_name, user)
+
+
+def _enrolled_in_published_course_referencing(asset_name: str, user: str) -> bool:
+	"""The enrollment branch of ``can_play_media``.
+
+	A lesson's ``content`` holds the editor JSON, which embeds the asset name
+	in its ``protected_video`` block; Course Lesson has no published flag, so
+	the lessons are only the join from asset to their courses — the published
+	check belongs to the course, and the enrollment to the user.
+	"""
+	courses = set(
+		frappe.get_all("Course Lesson", filters={"content": ["like", f"%{asset_name}%"]}, pluck="course")
+	)
+	if not courses:
+		return False
+	enrolled = set(
+		frappe.get_all(
+			"LMS Enrollment", filters={"member": user, "course": ["in", list(courses)]}, pluck="course"
+		)
+	)
+	if not enrolled:
+		return False
+	return bool(
+		frappe.get_all("LMS Course", filters={"name": ["in", list(enrolled)], "published": 1}, limit=1)
+	)
+
+
+def _mint_playback_token(asset: str) -> str:
+	"""One short-lived token binding the current viewer to this asset."""
+	user = frappe.session.user
+	claims_user = user if user and user != "Guest" else "preview"
+	return sign_token(
+		playback_hmac_key(),
+		{"user": claims_user, "asset": asset, "sid": uuid.uuid4().hex},
+		PLAYBACK_TOKEN_TTL,
+	)
+
+
+def _verify_playback_token(asset: str, pt: str) -> dict:
+	"""Gate a fetch on the token; any TokenError is a PermissionError (fail closed)."""
+	try:
+		return verify_token(playback_hmac_key(), pt, asset=asset)
+	except TokenError:
+		frappe.throw(
+			_("This playback link is invalid, expired or meant for another video."),
+			frappe.PermissionError,
+		)
+
+
+def _hls_file(asset: str, name: str, required_suffix: str):
+	"""A file inside the asset's ``hls`` dir, after the name survives the gate.
+
+	Only a single safe path component may name the file: the whitelist regex,
+	no ``..`` anywhere, and the suffix the endpoint exists to serve. Together
+	these leave no traversal, encoded or otherwise (the framework has already
+	percent-decoded the query parameter by the time it arrives here).
+	"""
+	if not isinstance(name, str) or ".." in name or not name.endswith(required_suffix):
+		frappe.throw(_("Not a servable media file."), frappe.PermissionError)
+	if not FILE_NAME_PATTERN.fullmatch(name):
+		frappe.throw(_("Not a servable media file."), frappe.PermissionError)
+	try:
+		path = hls_dir(asset) / name
+	except ValueError:
+		# media_paths rejects any asset name off the MA-YYYY-NNNNN format; a
+		# token can never be minted for such a name, so this is unreachable in
+		# practice — held closed anyway.
+		frappe.throw(_("Not a servable media file."), frappe.PermissionError)
+	if not path.is_file():
+		frappe.throw(_("Media file {0} was not found.").format(name), frappe.DoesNotExistError)
+	return path
+
+
+def _media_response(body, content_type: str, filename: str, cache_control: str | None = None) -> Response:
+	"""A werkzeug Response returned straight to the wire by frappe's handler."""
+	response = Response(body, content_type=content_type)
+	response.headers["Content-Disposition"] = f'inline; filename="{filename}"'
+	if cache_control:
+		response.headers["Cache-Control"] = cache_control
+	return response
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(**PLAYLIST_RATE)
+def get_media_playlist(asset: str = "") -> Response:
+	"""The asset's master playlist with every URI rewritten to a tokened URL.
+
+	The entitlement decision happens here and only here — a fetch endpoint
+	never re-checks enrollments, it checks the token — so revoking access is
+	revoking the next mint (existing tokens die with their 300 s TTL).
+	"""
+	user = frappe.session.user
+	if not can_play_media(asset, user):
+		frappe.throw(
+			_("You do not have permission to play media asset {0}.").format(asset),
+			frappe.PermissionError,
+		)
+	master = master_path(asset)
+	if not master.is_file():
+		frappe.throw(
+			_("Media asset {0} has no transcoded playlist yet.").format(asset),
+			frappe.DoesNotExistError,
+		)
+	token = _mint_playback_token(asset)
+	return _media_response(rewrite_playlist(master.read_text(), asset, token), HLS_MIME, "master.m3u8")
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(**PLAYLIST_FILE_RATE)
+def get_media_playlist_file(asset: str = "", name: str = "", pt: str = "") -> Response:
+	"""One variant ``.m3u8`` of the asset, rewritten under the same token."""
+	_verify_playback_token(asset, pt)
+	path = _hls_file(asset, name, ".m3u8")
+	return _media_response(rewrite_playlist(path.read_text(), asset, pt), HLS_MIME, name)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(**SEGMENT_RATE)
+def get_media_segment(asset: str = "", name: str = "", pt: str = "") -> Response:
+	"""One ``.ts`` segment of the asset, served from the never-routable hls dir."""
+	_verify_playback_token(asset, pt)
+	path = _hls_file(asset, name, ".ts")
+	return _media_response(path.read_bytes(), SEGMENT_MIME, name)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(**KEY_RATE)
+def get_media_key(asset: str = "", pt: str = "") -> Response:
+	"""The asset's 16-byte AES key — the one endpoint that may read it."""
+	_verify_playback_token(asset, pt)
+	try:
+		key_file = key_path(asset)
+	except ValueError:
+		frappe.throw(_("Not a servable media asset."), frappe.PermissionError)
+	if not key_file.is_file():
+		frappe.throw(_("Media asset {0} has no playback key.").format(asset), frappe.DoesNotExistError)
+	# no-store: a cached key outlives the token that authorised it otherwise.
+	return _media_response(key_file.read_bytes(), KEY_MIME, f"{asset}.bin", cache_control="no-store")
