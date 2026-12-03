@@ -175,6 +175,8 @@ class LMSCourse(Document):
 			"LMS Assignment Submission", {"course": self.name}, {"course": None, "lesson": None}
 		)
 		frappe.db.set_value("LMS Assignment", {"course": self.name}, "course", None)
+		# A question on a lesson since moved elsewhere still names this course.
+		frappe.db.set_value("LMS Lesson Question", {"course": self.name}, "course", None)
 
 	def _delete_outline(self):
 		for chapter in frappe.get_all("Course Chapter", {"course": self.name}, pluck="name"):

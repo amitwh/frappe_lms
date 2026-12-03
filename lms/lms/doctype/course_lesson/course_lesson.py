@@ -190,11 +190,16 @@ def may_restamp_quiz(quiz: str, lesson: str) -> bool:
 def cleanup_lesson_backreferences(lesson: str):
 	"""Clear other docs' references to `lesson` so its deletion isn't blocked by
 	LinkExistsError (delete_doc paths: delete_lesson, delete_course, desk) or silently
-	orphaned (delete_chapter's raw db.delete). Notes are meaningless without the lesson
-	and are deleted; data-bearing docs (quiz + its submissions, enrollment progress,
-	graded work) are only unlinked."""
+	orphaned (delete_chapter's raw db.delete). Notes and Q&A are meaningless without the
+	lesson and are deleted; data-bearing docs (quiz + its submissions, enrollment
+	progress, graded work) are only unlinked."""
 	for note in frappe.get_all("LMS Lesson Note", {"lesson": lesson}, pluck="name"):
 		frappe.delete_doc("LMS Lesson Note", note, ignore_permissions=True)
+
+	# Each question takes its answers with it (LMSLessonQuestion.on_trash).
+	for question in frappe.get_all("LMS Lesson Question", {"lesson": lesson}, pluck="name"):
+		# nosemgrep: lms-unjustified-ignore-permissions - the lesson delete was authorised; its Q&A goes with it
+		frappe.delete_doc("LMS Lesson Question", question, ignore_permissions=True)
 
 	frappe.db.set_value("LMS Quiz", {"lesson": lesson}, "lesson", None)
 	frappe.db.set_value("LMS Enrollment", {"current_lesson": lesson}, "current_lesson", None)

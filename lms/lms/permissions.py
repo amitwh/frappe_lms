@@ -367,6 +367,134 @@ def lesson_note_query_conditions(user=None, doctype=None) -> str:
 	return _render(note.member == LiteralValue(frappe.db.escape(user)))
 
 
+# --- Lesson Q&A --------------------------------------------------------------
+#
+# A question and its answers belong to one lesson. The course that decides who may
+# reach them is resolved through the lesson's chapter (resolve_lesson_course), never
+# read from the question's `course` column, which is a copy-on-save mirror.
+
+
+def can_moderate_lesson_qa(lesson: str | None, *, user: str | None = None) -> bool:
+	"""Who may accept answers and manage a lesson's Q&A: an instructor of its course,
+	a Moderator or a site administrator."""
+	if not isinstance(lesson, str) or not lesson:
+		return False
+	user = user or frappe.session.user
+	if is_site_administrator(user) or has_moderator_role(user):
+		return True
+	return can_author_course(resolve_lesson_course(lesson), user=user)
+
+
+def can_access_lesson_qa(lesson: str | None, *, user: str | None = None) -> bool:
+	"""Who may read a lesson's Q&A and post to it: its moderators, and learners enrolled
+	in its published course who can open the lesson. Narrower than can_access_lesson on
+	purpose: previewing a lesson is not joining its community."""
+	# Local import: the enrollment gate the media and document pipelines share.
+	from lms.lms.api_media import _enrolled_in_published_course
+
+	if not isinstance(lesson, str) or not lesson:
+		return False
+	user = user or frappe.session.user
+	if user == "Guest":
+		return False
+	if can_moderate_lesson_qa(lesson, user=user):
+		return True
+
+	course = resolve_lesson_course(lesson)
+	if not course or not _enrolled_in_published_course(user, {course}):
+		return False
+
+	original_user = frappe.session.user
+	try:
+		# The sequential lesson gate reads session.user.
+		frappe.session.user = user
+		return lesson not in get_locked_lessons(course)
+	finally:
+		frappe.session.user = original_user
+
+
+def lesson_qa_has_permission(doc, ptype="read", user=None) -> bool:
+	"""has_permission for LMS Lesson Question and LMS Lesson Answer. A moderator of the
+	lesson passes every ptype; a learner who can open its Q&A may read and create.
+	DocPerm still decides which roles hold a ptype at all."""
+	user = user or frappe.session.user
+	if is_site_administrator(user) or has_moderator_role(user):
+		return True
+
+	lesson = _lesson_of_qa_row(doc)
+	if can_moderate_lesson_qa(lesson, user=user):
+		return True
+	# None is get_doc_permissions asking for no ptype in particular; refusing it would
+	# empty the permission map of a learner who does hold read.
+	if ptype in (None, "create", *COURSE_READ_PTYPES):
+		return can_access_lesson_qa(lesson, user=user)
+	return False
+
+
+def _lesson_of_qa_row(doc) -> str | None:
+	"""The lesson a question or answer is filed under. A saved row is judged by its
+	STORED link, so a save cannot move it into the caller's reach."""
+	field = "lesson" if doc.doctype == "LMS Lesson Question" else "question"
+	stored = None if doc.is_new() else frappe.db.get_value(doc.doctype, doc.name, field)
+	value = stored or doc.get(field)
+	if field == "lesson" or not isinstance(value, str) or not value:
+		return value
+	return frappe.db.get_value("LMS Lesson Question", value, "lesson")
+
+
+def lesson_question_query_conditions(user=None) -> str:
+	"""List-read counterpart of :func:`lesson_qa_has_permission`, as SQL. The sequential
+	lesson lock is not a WHERE fragment, so it is applied on single-document reads and
+	by the Q&A API only."""
+	lessons = _qa_readable_lessons(user)
+	if lessons is None:
+		return ""
+	question = frappe.qb.DocType("LMS Lesson Question")
+	return _render(question.lesson.isin(lessons))
+
+
+def lesson_answer_query_conditions(user=None) -> str:
+	"""An answer is listed when its question is."""
+	lessons = _qa_readable_lessons(user)
+	if lessons is None:
+		return ""
+	question = frappe.qb.DocType("LMS Lesson Question")
+	answer = frappe.qb.DocType("LMS Lesson Answer")
+	readable = frappe.qb.from_(question).select(question.name).where(question.lesson.isin(lessons))
+	return _render(answer.question.isin(readable))
+
+
+def _qa_readable_lessons(user=None):
+	"""Subquery of the lessons whose Q&A `user` may list; None means unrestricted."""
+	user = user or frappe.session.user
+	if is_site_administrator(user) or has_moderator_role(user):
+		return None
+
+	lesson = frappe.qb.DocType("Course Lesson")
+	chapter = frappe.qb.DocType("Course Chapter")
+	course = frappe.qb.DocType("LMS Course")
+	enrollment = frappe.qb.DocType("LMS Enrollment")
+	now = LiteralValue(frappe.db.escape(str(now_datetime())))
+	enrolled = (
+		frappe.qb.from_(enrollment)
+		.join(course)
+		.on(course.name == enrollment.course)
+		.select(enrollment.course)
+		.where(
+			(enrollment.member == LiteralValue(frappe.db.escape(user)))
+			& (course.published == 1)
+			& Bracket(enrollment.access_until.isnull() | (enrollment.access_until > now))
+		)
+	)
+	return (
+		frappe.qb.from_(lesson)
+		.join(chapter)
+		.on(chapter.name == lesson.chapter)
+		.select(lesson.name)
+		.where(chapter.course.isin(_taught("LMS Course", user)) | chapter.course.isin(enrolled))
+	)
+
+
 def _unrestricted_coupon_access(user: str) -> bool:
 	return is_site_administrator(user) or "Moderator" in frappe.get_roles(user)
 
