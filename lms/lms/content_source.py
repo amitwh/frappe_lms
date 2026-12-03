@@ -74,8 +74,14 @@ def _inline_md(text):
 	out = _MD_CODE.sub(_stash, out)
 	out = _MD_BOLD.sub(r"<b>\1</b>", out)
 	out = _MD_ITALIC.sub(r"<i>\1</i>", out)
-	out = _MD_LINK.sub(r'<a href="\2">\1</a>', out)
+	out = _MD_LINK.sub(_render_link, out)
 	return _MD_CODE_SLOT.sub(lambda m: f"<code>{code_spans[int(m.group(1))]}</code>", out)
+
+
+def _render_link(match):
+	"""Build an anchor; the URL may not break out of the quoted attribute."""
+	url = match.group(2).replace('"', "&quot;")
+	return f'<a href="{url}">{match.group(1)}</a>'
 
 
 def markdown_to_blocks(md_text):
@@ -340,7 +346,7 @@ class _BlockquoteFrame:
 	def close(self):
 		text = _collapse("".join(self.parts))
 		if text:
-			self.out.append({"type": "paragraph", "data": {"text": text}})
+			self.out.append({"type": "paragraph", "data": {"text": _escape_text(text)}})
 
 
 class _TableFrame:

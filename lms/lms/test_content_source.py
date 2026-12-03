@@ -59,6 +59,17 @@ class TestMarkdownToBlocks(unittest.TestCase):
 		html_blocks = html_to_blocks(html)
 		self.assertEqual(html_blocks[0]["data"]["text"], '<img src="/x.png" alt="x">')
 
+	def test_md_link_url_quote_escaped(self):
+		blocks = markdown_to_blocks('[t](/u" onmouseover="alert(1))')
+		self.assertEqual(
+			blocks[0]["data"]["text"],
+			'<a href="/u&quot; onmouseover=&quot;alert(1">t</a>)',
+		)
+		self.assertEqual(
+			markdown_to_blocks("[t](/u)")[0]["data"]["text"],
+			'<a href="/u">t</a>',
+		)
+
 	def test_md_codeblock_and_image(self):
 		md = "```python\nprint(1)\n```\n\n![A caption](/img/x.png)"
 		blocks = markdown_to_blocks(md)
@@ -124,6 +135,10 @@ class TestHtmlToBlocks(unittest.TestCase):
 			[(b["data"]["text"], b["data"]["level"]) for b in blocks],
 			[("mid", 3), ("deep", 4), ("deepest", 4)],
 		)
+
+	def test_html_blockquote_text_escaped(self):
+		blocks = html_to_blocks("<blockquote>a &amp; b &lt; c</blockquote>")
+		self.assertEqual(blocks[0]["data"]["text"], "a &amp; b &lt; c")
 
 	def test_only_known_block_types(self):
 		md = "# H\n\npara\n\n- a\n  - b\n\n```py\nx=1\n```\n\n![alt](/i.png)\n"
