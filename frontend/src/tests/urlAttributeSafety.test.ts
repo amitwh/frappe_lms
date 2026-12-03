@@ -113,6 +113,10 @@ const EXEMPT = new Map<string, string>([
 		'../pages/ProfileCertificates.vue',
 		'template literal rooted at /api/method/',
 	],
+	[
+		'../components/ProtectedFileViewer.vue',
+		'src is URL.createObjectURL of the entitlement-gated response blob; browser-minted, never user-authored',
+	],
 ])
 
 describe('bound url attributes route through safeUrl', () => {

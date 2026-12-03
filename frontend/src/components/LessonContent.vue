@@ -57,6 +57,15 @@
 			     argument; the player mints its own short-lived playback token. -->
 			<ProtectedVideoPlayer :asset="getId(block)" />
 		</div>
+		<div
+			v-else-if="block.includes('{{ ProtectedDocument')"
+			class="not-prose my-5 overflow-hidden rounded-7"
+		>
+			<!-- Entitlement-gated document: the asset name (DA-YYYY-NNNNN) is
+			     the only argument; the viewer fetches the member-stamped bytes
+			     and renders them canvas-only, download-free. -->
+			<ProtectedFileViewer :asset="getId(block)" />
+		</div>
 		<div v-else-if="block.includes('{{ PDF')">
 			<PdfBlock v-if="inlinePdf" :file="getId(block)" />
 			<div v-else class="not-prose my-5 overflow-hidden rounded-7">
@@ -109,6 +118,7 @@ import type { ComponentPublicInstance } from 'vue'
 import Quiz from '@/components/QuizBlock.vue'
 import PdfBlock from '@/components/PdfBlock.vue'
 import ProtectedVideoPlayer from '@/components/ProtectedVideoPlayer.vue'
+import ProtectedFileViewer from '@/components/ProtectedFileViewer.vue'
 // @ts-expect-error markdown-it ships no type declarations
 import MarkdownIt from 'markdown-it'
 import { extractYoutubeID, getMacroArg } from '@/utils/lessonMacros'

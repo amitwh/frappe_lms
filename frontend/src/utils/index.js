@@ -3,6 +3,7 @@ import { AUDIO_EXTENSIONS } from '@/utils/audio'
 import { ASSESSMENT_BLOCK_SELECTOR } from '@/utils/blockMount'
 import { Quiz } from '@/utils/quiz'
 import { ProtectedVideo } from '@/utils/protectedVideo'
+import { ProtectedDocument } from '@/utils/protectedDocument'
 import { Program } from '@/utils/program'
 import { Assignment } from '@/utils/assignment'
 import { Upload } from '@/utils/upload'
@@ -176,6 +177,12 @@ export function getEditorTools(
 		// editor resolves it; its toolbox entry only shows where an editor
 		// opens at all.
 		protected_video: ProtectedVideo,
+		// Entitlement-gated document block: renders the watermarked, canvas-only
+		// viewer read-only and an asset-name form in the instructor editor
+		// (utils/protectedDocument). Same registration shape as
+		// `protected_video`: unconditional so read-only editors resolve it, with
+		// the toolbox entry appearing only in an editable (instructor) editor.
+		protected_document: ProtectedDocument,
 		// The submission renders in an iframe (a separate app instance), so
 		// provide/inject can't reach it. Pass Student View through the tool
 		// config and on into the iframe URL.
