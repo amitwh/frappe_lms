@@ -78,7 +78,9 @@ def get_instructor_overview(course: str | None = None) -> dict:
 		pluck="parent",
 	)
 	# An author with nothing yet gets an empty list; someone who authors nothing is refused.
-	if not courses and not (has_moderator_role() or has_course_instructor_role()):
+	# A bare System Manager (no Moderator role, no authored courses) is admitted
+	# with an empty list rather than an error — the SPA offers them this tab.
+	if not courses and not (is_site_administrator() or has_moderator_role() or has_course_instructor_role()):
 		frappe.throw(
 			_("Only instructors and Moderators can see course analytics."),
 			frappe.PermissionError,
