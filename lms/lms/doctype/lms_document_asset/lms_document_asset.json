@@ -1,0 +1,143 @@
+{
+ "actions": [],
+ "autoname": "format:DA-{YYYY}-{#####}",
+ "creation": "2026-12-03 19:10:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "original_name",
+  "source_file",
+  "column_break_file",
+  "kind",
+  "office_type",
+  "section_break_pipeline",
+  "status",
+  "allow_download",
+  "column_break_pipeline",
+  "pdf_derivative_path",
+  "section_break_error",
+  "error"
+ ],
+ "fields": [
+  {
+   "fieldname": "original_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Original Name"
+  },
+  {
+   "fieldname": "source_file",
+   "fieldtype": "Attach",
+   "label": "Source File",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_file",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Kind",
+   "options": "pdf\nimage\noffice",
+   "read_only": 1
+  },
+  {
+   "fieldname": "office_type",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Office Type",
+   "options": "docx\npptx\nxlsx",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_pipeline",
+   "fieldtype": "Section Break"
+  },
+  {
+   "default": "Converting",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Converting\nReady\nFailed"
+  },
+  {
+   "default": "0",
+   "fieldname": "allow_download",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Allow Download"
+  },
+  {
+   "fieldname": "column_break_pipeline",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "pdf_derivative_path",
+   "fieldtype": "Small Text",
+   "label": "PDF Derivative Path",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_error",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "error",
+   "fieldtype": "Small Text",
+   "label": "Error",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-03 19:10:00.000000",
+ "modified_by": "Administrator",
+ "module": "LMS",
+ "name": "LMS Document Asset",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Moderator",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "LMS Student"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "original_name"
+}
