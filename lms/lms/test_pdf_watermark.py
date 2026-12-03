@@ -149,7 +149,10 @@ class TestBuildStampImage(unittest.TestCase):
 		stamp = opened(build_stamp_image(NAME_A, EMAIL_A, "png"))
 		self.assertIn("A", stamp.getbands())
 		self.assertEqual(stamp.getextrema()[3][0], 0)  # transparent base present
-		self.assertGreater(stamp.getextrema()[3][1], 0)  # text present
+		# VISIBLE ink, not just present: an alpha floor guards the invisible
+		# stamp class (a naive paste of an RGBA tile through itself as mask
+		# renders the contract's 31/255 ink at ~4/255 -- technically nonzero).
+		self.assertGreaterEqual(stamp.getextrema()[3][1], 20)
 
 	def test_jpeg_stamp_is_flattened_on_a_white_free_base(self):
 		# A jpeg cannot carry alpha; the artifact flattens onto BLACK, so no
@@ -208,6 +211,11 @@ class TestStampImage(unittest.TestCase):
 
 		for band in image.getextrema():
 			self.assertGreaterEqual(band[0], 230)  # nothing darker than ~12% grey
+		# The stamp must actually DARKEN somewhere: a visible ink reaches
+		# ~238 on white, while the invisible-stamp regression (alpha ~4/255,
+		# e.g. a naive paste of an RGBA tile through itself as mask) never
+		# dips below ~253 and would pass every one-sided assertion above.
+		self.assertLessEqual(min(band[0] for band in image.getextrema()), 245)
 		pixels = image.size[0] * image.size[1]
 		# Every pixel is either background (R=255) or grey stamp ink, so the
 		# R histogram counts the untouched background exactly.
@@ -223,7 +231,9 @@ class TestStampImage(unittest.TestCase):
 		self.assertEqual(image.mode, "RGBA")
 		alpha = image.getchannel("A")
 		self.assertGreater(alpha.histogram()[0], alpha.size[0] * alpha.size[1] // 2)  # base still transparent
-		self.assertGreater(alpha.getextrema()[1], 0)  # the text added opacity
+		# Same visibility floor as the artifact test: opacity the eye can
+		# actually see, not merely > 0 (guards the ~4/255 invisible paste).
+		self.assertGreaterEqual(alpha.getextrema()[1], 20)
 
 	def test_two_users_get_different_stamped_outputs(self):
 		source = make_png()
