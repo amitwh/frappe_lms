@@ -41,7 +41,12 @@ def get_leaderboard(course: str | None = None, batch: str | None = None, period:
 	:param batch: restrict to one batch's courses and members (caller must
 		be enrolled in the batch)
 	:param period: "all" or "month" -- month keeps the current calendar
-		month's awards (awarded_on, site timezone)
+		month's awards. awarded_on and the boundary are both stored
+		system-timezone naive (System Settings time_zone, per frappe
+		v16's now_datetime), so month edges are exact for every row this
+		app awards; a row written naive in another zone (e.g. UTC from an
+		integration) could sit up to one offset astride the edge
+		(accepted for v1)
 	"""
 	_require_logged_in()
 	# An empty querystring parameter is not a scope; coerce before deciding.

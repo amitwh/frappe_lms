@@ -11,6 +11,8 @@ Semantics pinned by the brief:
 
 - award() is idempotent on (member, event, ref_name) -- one row, same name
   back -- and creates nothing while the LMS Point Rule single is unsaved;
+  once saved, a stored 0 is a price: that event records zero-point rows
+  while the others keep theirs;
 - ledger rows are append-only: saving an existing row raises, whatever the
   path (save, db_update);
 - the doc_events wiring awards on lesson completion (status Complete),
@@ -76,17 +78,15 @@ class PointsFixtures(BaseTestUtils):
 		cls._save_rule_single()
 
 	@classmethod
-	def _save_rule_single(cls):
-		frappe.get_doc(
-			{
-				"doctype": RULE_DOCTYPE,
-				"points_lesson_complete": 10,
-				"points_quiz_first_pass": 25,
-				"points_assignment_on_time": 40,
-				"points_course_complete": 100,
-				"points_question_accepted": 15,
-			}
-		).insert(ignore_permissions=True)
+	def _save_rule_single(cls, **overrides):
+		values = {
+			"points_lesson_complete": 10,
+			"points_quiz_first_pass": 25,
+			"points_assignment_on_time": 40,
+			"points_course_complete": 100,
+			"points_question_accepted": 15,
+		} | overrides
+		frappe.get_doc({"doctype": RULE_DOCTYPE, **values}).insert(ignore_permissions=True)
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -256,9 +256,10 @@ class TestPointsAwarding(PointsFixtures):
 		self.assertEqual(rows[0].ref_name, self.course.name)
 
 	def test_nothing_is_awarded_until_the_single_is_saved(self):
-		# Within this test's savepoint the single goes away; awarding must
-		# create nothing at all (get_rule_points reads tabSingles with
-		# cache=False, so no stale read survives the delete).
+		# Within this test's savepoint the tabSingles rows go away: no row
+		# means the operator never saved the single, and awarding must
+		# create nothing at all (get_rule_points reads tabSingles directly,
+		# so nothing cached can outlive the delete).
 		frappe.db.delete("Singles", {"doctype": RULE_DOCTYPE})
 		self.assertIsNone(get_rule_points())
 
@@ -266,6 +267,26 @@ class TestPointsAwarding(PointsFixtures):
 		self._insert_progress(self.student.email, self.lesson_a.name)
 		self._insert_quiz_submission(self.student.email, marks=100)
 		self.assertEqual(self._ledger_rows(self.student.email), [])
+
+	def test_a_saved_zero_is_a_price_not_dormancy(self):
+		# The single HAS been saved (setUpClass), so the feature is on; a
+		# re-save pricing lesson completions at 0 must record zero-point
+		# rows for them while every other event keeps its price. On frappe
+		# v16 get_single_value would read both states as 0 -- dormancy is
+		# decided by the saved rows, not by the values.
+		self._save_rule_single(points_lesson_complete=0)
+
+		self._insert_progress(self.student.email, self.lesson_a.name)
+		rows = self._ledger_rows(self.student.email)
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0].event, "lesson_complete")
+		self.assertEqual(rows[0].points, 0)
+
+		self._insert_quiz_submission(self.student.email, marks=90)
+		rows = self._ledger_rows(self.student.email)
+		self.assertEqual(len(rows), 2)
+		quiz_row = next(row for row in rows if row.event == "quiz_first_pass")
+		self.assertEqual(quiz_row.points, 25)
 
 
 class TestPointsLeaderboards(PointsFixtures):

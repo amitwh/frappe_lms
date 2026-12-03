@@ -8,7 +8,10 @@ How much each event is worth lives in the LMS Point Rule single. It ships
 with the spec defaults (10/25/40/100/15) but stays dormant: tabSingles has
 no row for it until an operator opens it and saves, and until then award()
 creates nothing at all -- the feature is off by default, not on with
-default numbers (get_rule_points decides that, fail closed).
+default numbers. The first save switches it on; from then on the stored
+numbers are the prices, and a stored 0 is a price too (that event records
+zero-point rows), not a way back to dormancy (get_rule_points decides
+this, fail closed).
 
 Each ledger row names what it was awarded for. The ref conventions are
 chosen so that the ledger's one-award-per-(member, event, ref_name) rule
@@ -76,20 +79,22 @@ def should_award(existing_rows, member, event, ref_name) -> bool:
 def get_rule_points() -> dict[str, int] | None:
 	"""The configured points per event, or None while the feature is off.
 
-	None in three cases: the doctype itself is not migrated yet, the single
-	has never been saved (no tabSingles row), or every field of it is empty.
-	cache=False so a save of the single is visible to the next award in the
-	same request, and so tests can flip the single on and off freely.
+	Dormancy is "has the single ever been saved": frappe.db.get_singles_dict
+	reads tabSingles directly, and only an operator's first save of LMS Point
+	Rule writes rows there -- until then award() must create nothing at all.
+	The values come off those same rows, cast to Int. A saved 0 is a price
+	(zero-point rows are recorded), not dormancy, and an all-None sentinel
+	cannot express this: on frappe v16 get_single_value casts a missing row
+	through the fieldtype, cint(None) == 0, so "never saved" and "saved with
+	zeros" read identically through it. No caching is involved either way:
+	a save of the single is visible to the very next award.
 	"""
 	if not frappe.db.exists("DocType", RULE_DOCTYPE):
 		return None
-	values = {
-		event: frappe.db.get_single_value(RULE_DOCTYPE, field, cache=False)
-		for event, field in RULE_FIELDS.items()
-	}
-	if all(value is None for value in values.values()):
+	saved = frappe.db.get_singles_dict(RULE_DOCTYPE, cast=True)
+	if not saved:
 		return None
-	return values
+	return {event: saved.get(field) for event, field in RULE_FIELDS.items()}
 
 
 def award(member: str, event: str, ref_doctype: str, ref_name: str) -> str | None:
