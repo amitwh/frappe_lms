@@ -117,6 +117,10 @@ const EXEMPT = new Map<string, string>([
 		'../components/ProtectedFileViewer.vue',
 		'src is URL.createObjectURL of the entitlement-gated response blob; browser-minted, never user-authored',
 	],
+	[
+		'../components/Sidebar/UserDropdown.vue',
+		'sidebar lockup is a bundled brand import, a build-time constant',
+	],
 ])
 
 describe('bound url attributes route through safeUrl', () => {

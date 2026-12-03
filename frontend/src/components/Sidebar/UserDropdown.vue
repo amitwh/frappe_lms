@@ -19,13 +19,27 @@
 							: 'hover:bg-surface-gray-3 px-2 w-52'
 					"
 				>
+					<!-- Expanded: the rectangular ConcreteInfo lockup (200x56,
+					     bundled). Its wordmark carries the brand name, so the
+					     app-name text line is gone — the alt text says it for
+					     screen readers. Collapsed rail is 56px wide, under the
+					     brand-kit's 120px minimum for the lockup, so the round
+					     emblem mark stands in there. -->
+					<template v-if="isCollapsed">
+						<img
+							v-if="branding.data?.banner_image"
+							:src="safeUrl(branding.data?.banner_image.file_url)"
+							alt=""
+							class="w-8 h-8 rounded-4 flex-shrink-0"
+						/>
+						<LMSLogo v-else class="w-8 h-8 rounded-4 flex-shrink-0" />
+					</template>
 					<img
-						v-if="branding.data?.banner_image"
-						:src="safeUrl(branding.data?.banner_image.file_url)"
-						alt=""
-						class="w-8 h-8 rounded-4 flex-shrink-0"
+						v-else
+						:src="concreteinfoLogo"
+						:alt="branding.data?.app_name || 'ConcreteInfo'"
+						class="h-8 w-auto flex-shrink-0 object-contain"
 					/>
-					<LMSLogo v-else class="w-8 h-8 rounded-4 flex-shrink-0" />
 					<div
 						class="flex flex-1 flex-col text-start duration-300 ease-in-out"
 						:class="
@@ -34,20 +48,7 @@
 								: 'opacity-100 ms-2 w-auto'
 						"
 					>
-						<div class="text-p-base-medium text-ink-gray-9">
-							<span
-								v-if="
-									branding.data?.app_name && branding.data?.app_name != 'Frappe'
-								"
-							>
-								{{ branding.data?.app_name }}
-							</span>
-							<span v-else>{{ __('Learning') }}</span>
-						</div>
-						<div
-							v-if="userResource.data"
-							class="-mt-0.5 text-p-sm text-ink-gray-7"
-						>
+						<div v-if="userResource.data" class="text-p-sm text-ink-gray-7">
 							{{ convertToTitleCase(userResource.data?.full_name) }}
 						</div>
 					</div>
@@ -80,6 +81,7 @@ import { h, computed } from 'vue'
 import { createDialog } from '@/utils/dialogs'
 import FrappeCloudIcon from '@/components/Icons/FrappeCloudIcon.vue'
 import LMSLogo from '@/components/Icons/LMSLogo.vue'
+import concreteinfoLogo from '@/assets/brand/logo.png'
 import SettingsModal from '@/components/Settings/Settings.vue'
 import { canOpenSettings } from '@/components/Settings/settings'
 import { pushSettingsHash } from '@/composables/useSettingsHash'
