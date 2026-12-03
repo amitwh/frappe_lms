@@ -35,9 +35,13 @@ vi.mock('frappe-ui', () => ({
 			filters: options.filters ?? null,
 			pageLength: options.pageLength ?? null,
 		})
+		// Simulate frappe-ui's real lifecycle: without `auto: true` (or an
+		// explicit reload()) the resource never fetches, so data stays null —
+		// this is what guards against the fetch-never-fires regression.
+		const willFetch = Boolean(options.auto)
 		return {
 			get data() {
-				return state.list.data
+				return willFetch ? state.list.data : null
 			},
 			list: { loading: false },
 			hasNextPage: false,

@@ -322,6 +322,7 @@ const courses = createListResource({
 	url: 'lms.lms.utils.get_courses',
 	filters: { published: 1, upcoming: 0, live: 1 },
 	pageLength: 6,
+	auto: true,
 })
 
 const featuredCourses = computed(() => courses.data || [])
