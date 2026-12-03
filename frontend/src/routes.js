@@ -11,6 +11,15 @@ export const routes = [
 		component: () => import('@/pages/Home/Home.vue'),
 	},
 	{
+		// The public landing page. Guests reach it at /lms/landing; the router's
+		// guard keeps it behind the site's `allow_guest_access` switch, the same
+		// switch the catalogue itself answers to. It is deliberately NOT the
+		// site's home route: `/` still redirects a guest to the course list.
+		path: '/landing',
+		name: 'Landing',
+		component: () => import('@/pages/LandingPage.vue'),
+	},
+	{
 		path: '/courses',
 		name: 'Courses',
 		component: () => import('@/pages/Courses/Courses.vue'),

@@ -60,8 +60,14 @@ const { settings } = useSettings()
 // route component resolves), which re-mounts <router-view> while the old page is
 // still showing, flashing it back into view. A route-driven computed changes in
 // the same tick as the route, so the swap and the page change happen together.
+//
+// The landing page joins the pages without a sidebar: it is the public face of
+// the site, so it brings its own header instead of the app's chrome.
 const noSidebar = computed(
-	() => Boolean(route.query.fromLesson) || route.path === '/setup'
+	() =>
+		Boolean(route.query.fromLesson) ||
+		route.path === '/setup' ||
+		route.path === '/landing'
 )
 
 const Layout = computed(() => {

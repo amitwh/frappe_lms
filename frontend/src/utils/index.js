@@ -531,6 +531,18 @@ const getSidebarItems = (forMobile = false) => {
 			hideLabel: true,
 			items: [
 				{
+					// The public landing page, offered to a guest only. A signed-in
+					// visitor already has the dashboard behind 'Home', so the entry
+					// is hidden from them rather than offering a second way in.
+					label: 'Landing',
+					icon: 'Home',
+					to: 'Landing',
+					activeFor: ['Landing'],
+					condition: () => {
+						return !userResource?.data
+					},
+				},
+				{
 					label: 'Home',
 					icon: 'Home',
 					to: 'Home',
