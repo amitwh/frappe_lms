@@ -78,6 +78,11 @@
 		"send_payment_reminders_for_course",
 		"no_payments_app",
 		"payments_app_is_not_installed",
+		"gst_section",
+		"seller_legal_name",
+		"seller_gstin",
+		"seller_state",
+		"seller_address",
 		"email_templates_tab",
 		"certification_template",
 		"batch_confirmation_template",
@@ -591,6 +596,33 @@
 			"fieldtype": "Check",
 			"hidden": 1,
 			"label": "Enforce Programming Exercise Passing"
+		},
+		{
+			"fieldname": "gst_section",
+			"fieldtype": "Section Break",
+			"label": "GST / Seller"
+		},
+		{
+			"description": "Legal name printed as the seller on the GST invoice",
+			"fieldname": "seller_legal_name",
+			"fieldtype": "Data",
+			"label": "Seller Legal Name"
+		},
+		{
+			"fieldname": "seller_gstin",
+			"fieldtype": "Data",
+			"label": "Seller GSTIN"
+		},
+		{
+			"fieldname": "seller_state",
+			"fieldtype": "Data",
+			"label": "Seller State"
+		},
+		{
+			"description": "Seller address printed on the GST invoice",
+			"fieldname": "seller_address",
+			"fieldtype": "Small Text",
+			"label": "Seller Address"
 		}
 	],
 	"grid_page_length": 50,
