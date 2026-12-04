@@ -6,18 +6,28 @@
 // actually registers.
 export const routes = [
 	{
+		// The public landing page, and the site's home route: it is the first
+		// thing every visitor sees, a guest and a signed-in user alike, so the
+		// course app is never the first thing loaded. The router's guard keeps
+		// it behind the site's `allow_guest_access` switch, the same switch the
+		// catalogue itself answers to.
 		path: '/',
-		name: 'Home',
-		component: () => import('@/pages/Home/Home.vue'),
-	},
-	{
-		// The public landing page. Guests reach it at /lms/landing; the router's
-		// guard keeps it behind the site's `allow_guest_access` switch, the same
-		// switch the catalogue itself answers to. It is deliberately NOT the
-		// site's home route: `/` still redirects a guest to the course list.
-		path: '/landing',
 		name: 'Landing',
 		component: () => import('@/pages/LandingPage.vue'),
+	},
+	{
+		// The landing page's old address. Kept so a bookmark made before the
+		// move still lands on the page instead of a 404.
+		path: '/landing',
+		redirect: { name: 'Landing' },
+	},
+	{
+		// The learner and admin dashboard. Its route NAME is still 'Home':
+		// every link to it goes by name, and vue-router keeps the name and the
+		// path apart, so moving the page to /home moved no link.
+		path: '/home',
+		name: 'Home',
+		component: () => import('@/pages/Home/Home.vue'),
 	},
 	{
 		path: '/courses',

@@ -62,12 +62,14 @@ const { settings } = useSettings()
 // the same tick as the route, so the swap and the page change happen together.
 //
 // The landing page joins the pages without a sidebar: it is the public face of
-// the site, so it brings its own header instead of the app's chrome.
+// the site, so it brings its own header instead of the app's chrome. It is
+// matched by NAME, not by path: the landing page is the site's home route
+// now, and its old address redirects to it.
 const noSidebar = computed(
 	() =>
 		Boolean(route.query.fromLesson) ||
 		route.path === '/setup' ||
-		route.path === '/landing'
+		route.name === 'Landing'
 )
 
 const Layout = computed(() => {

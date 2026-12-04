@@ -41,13 +41,15 @@ router.beforeEach(async (to, from, next) => {
 	}
 
 	if (!isLoggedIn) {
-		if (to.name == 'Home') router.push({ name: 'Courses' })
-
 		await settings.promise
 		if (!settings.data.allow_guest_access) {
 			window.location.href = '/login'
 			return
 		}
+		// A guest has no dashboard, and the course list is not the front door
+		// either: the landing page is. Sending them there keeps the promise
+		// that the landing page always loads first.
+		if (to.name === 'Home') return next({ name: 'Landing' })
 	}
 
 	if (to.name === 'Setup' && !userResource.data?.is_system_manager) {

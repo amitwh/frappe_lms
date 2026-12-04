@@ -113,7 +113,7 @@ const mountPage = async () => {
 			{ path: '/batches', name: 'Batches', component: Stub },
 			{ path: '/programs', name: 'Programs', component: Stub },
 			{ path: '/job-openings', name: 'Jobs', component: Stub },
-			{ path: '/', name: 'Home', component: Stub },
+			{ path: '/home', name: 'Home', component: Stub },
 			{
 				path: '/courses/:courseName',
 				name: 'CourseDetail',
@@ -164,6 +164,8 @@ describe('LandingPage', () => {
 			'[data-testid="landing-header-signin"]'
 		)
 		expect(headerSignIn.attributes('href')).toContain('/login')
+		// The navbar is the public face of the site, so it says "Login" there.
+		expect(headerSignIn.text()).toBe('Login')
 	})
 
 	it('renders a card for every course the catalogue returned', async () => {
@@ -252,7 +254,9 @@ describe('LandingPage', () => {
 		const dashboard = wrapper.get(
 			'[data-testid="landing-header-dashboard"]'
 		)
-		expect(dashboard.attributes('href')).toContain('/lms')
+		// The dashboard moved to /home; the link goes by route name, so it
+		// followed it there.
+		expect(dashboard.attributes('href')).toContain('/lms/home')
 
 		const headerSignIn = wrapper.find(
 			'[data-testid="landing-header-signin"]'
