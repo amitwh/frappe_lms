@@ -44,7 +44,7 @@
 						data-testid="landing-header-signin"
 						class="rounded-5 bg-surface-gray-10 px-3 py-2 text-sm-semibold text-ink-base hover:opacity-90 focus:outline-none focus:focus-ring"
 					>
-						{{ __('Sign in') }}
+						{{ __('Login') }}
 					</a>
 				</nav>
 			</div>
