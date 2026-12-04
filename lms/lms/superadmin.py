@@ -1,8 +1,9 @@
 """Superadmin seeding and allowlist elevation for the ConcreteInfo LMS (ci-superadmin-seed).
 
-The owner account is provisioned the same way in every ConcreteInfo app: the address
-exists from the first install, the roles are re-checked on every deploy, and a login
-from an allowlisted address is elevated on the spot.
+The owner account is provisioned the same way in every ConcreteInfo app: the first deploy
+claims the address - creating the account if it is missing, or taking over one somebody
+else registered before it - and every later deploy leaves that account alone, re-checking
+only its roles. A login from an allowlisted address is elevated on the spot.
 
 Frappe v16 has no is_admin / is_superadmin / is_active / email_verified column on
 tabUser, so the policy reads differently here:
@@ -84,6 +85,13 @@ def ensure_superadmin_roles(user) -> bool:
 
 	The guard is the account's own email field, so only an allowlisted address is ever
 	elevated - never the session name, never anything the request carried.
+
+	This path is safe on the strength of when it runs, not on the email field alone: it
+	is reached only after a successful login, and the password of an allowlisted address
+	only ever reaches that address's own mailbox (the sign-up mail). Somebody who
+	registered an allowlisted address without owning it cannot sign in with it, so they
+	cannot reach this. The deploy-time path has no such guarantee, which is why
+	seed_superadmin_account claims the address instead of trusting it.
 	"""
 	if not user or not is_superadmin_email(user.get("email")):
 		return False
@@ -91,18 +99,26 @@ def ensure_superadmin_roles(user) -> bool:
 
 
 def seed_superadmin_account() -> dict:
-	"""Create the superadmin account when it is missing and keep its roles in place.
+	"""Claim the superadmin account at the seeded address and keep its roles in place.
 
-	Idempotent, and safe to run on every deploy: the account is created only when it
-	does not exist, the password is set only on creation (or when
-	SUPERADMIN_RESET_PASSWORD asks for a reset), and the roles are re-checked every
-	time. Nothing about the password is returned, printed or logged.
+	The first deploy claims the address: it creates the account when it is missing, and
+	takes over one that somebody else registered before it - the seed password replaces
+	whatever password that account had, so the squatter is locked out. The password is
+	set before the roles go on, so there is never a moment when a foreign account holds
+	System Manager while still holding its own password.
+
+	Every later deploy leaves the account alone: an account a previous deploy seeded is
+	a System User holding the superadmin roles, and its password survives - including a
+	password the owner changed after handover. Only SUPERADMIN_RESET_PASSWORD forces a
+	reset. Nothing about the password is returned, printed or logged.
 
 	Returns the facts a caller may report: the address, whether the account was
-	created, whether the password was reset, and the roles it holds.
+	created, whether a pre-existing account was claimed, whether the password was
+	reset, and the roles it holds.
 	"""
 	email = superadmin_email()
 	created = False
+	claimed = False
 	password_reset = False
 
 	if using_default_seed_password():
@@ -115,8 +131,13 @@ def seed_superadmin_account() -> dict:
 
 	if frappe.db.exists("User", email):
 		user = frappe.get_doc("User", email)
-		# The roles come first: frappe derives the user type from the desk access of
-		# the roles, so they are what moves the account onto the desk.
+		if not _is_seeded_account(user):
+			# Somebody registered this address before the first deploy. Take it over:
+			# the seed password replaces theirs, so they cannot sign in with it.
+			_reset_superadmin_password(user)
+			claimed = True
+		# The roles come after the password, and they are what moves the account onto
+		# the desk: frappe derives the user type from the desk access of the roles.
 		_add_missing_roles(user, SUPERADMIN_ROLES)
 		_enable_superadmin_account(user)
 		if reset_password_requested():
@@ -129,6 +150,7 @@ def seed_superadmin_account() -> dict:
 	return {
 		"email": email,
 		"created": created,
+		"claimed": claimed,
 		"password_reset": password_reset,
 		"roles": [role for role in SUPERADMIN_ROLES if role in frappe.get_roles(user.name)],
 	}
@@ -156,6 +178,20 @@ def _create_superadmin_account(email: str):
 	user.flags.ignore_password_policy = True
 	user.insert(ignore_permissions=True)
 	return user
+
+
+def _is_seeded_account(user) -> bool:
+	"""Whether the account is already the one a previous deploy seeded.
+
+	That shape - a System User holding the superadmin roles - is what
+	_create_superadmin_account produces, so an account in it is the owner's, and its
+	password is left alone. Anything else at the seeded address is an account somebody
+	else registered, and the deploy claims it.
+	"""
+	if user.user_type != "System User":
+		return False
+	held = set(frappe.get_roles(user.name))
+	return all(role in held for role in SUPERADMIN_ROLES)
 
 
 def _enable_superadmin_account(user) -> bool:

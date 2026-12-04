@@ -30,6 +30,7 @@ ALLOWLISTED_EMAIL = "allowlisted-superadmin@example.com"
 STRANGER_EMAIL = "stranger-superadmin@example.com"
 SEED_PASSWORD = "Seeded!Password!321"
 CHANGED_PASSWORD = "Changed!Password!456"
+SQUATTER_PASSWORD = "Squatters!Password!999"
 
 # SUPERADMIN_RESET_PASSWORD is cleared here on purpose: the tests below assume the flag is
 # off, so they must not inherit it from the machine they run on.
@@ -96,9 +97,42 @@ class TestSuperadminSeed(BaseTestUtils):
 			result = seed_superadmin_account()
 
 		self.assertFalse(result["password_reset"])
+		# The account is the one a previous deploy seeded, so it is not claimed again.
+		self.assertFalse(result["claimed"])
 		self.assertEqual(check_password(SEED_EMAIL, CHANGED_PASSWORD), SEED_EMAIL)
 		with self.assertRaises(frappe.AuthenticationError):
 			check_password(SEED_EMAIL, SEED_PASSWORD)
+
+	def test_seed_claims_an_account_registered_before_it(self):
+		"""Somebody registered the address before the first deploy: the deploy takes it
+		over, so the squatter is locked out and never gets the superadmin roles."""
+		squatter = self._create_user(SEED_EMAIL, "Some", "Body", [])
+		# The sign-up flow leaves the account with a random password of its own.
+		update_password(SEED_EMAIL, SQUATTER_PASSWORD)
+		self.assertEqual(squatter.user_type, "Website User")
+		self.assertEqual(set(self._held_roles(SEED_EMAIL)) & set(SUPERADMIN_ROLES), set())
+
+		with patch.dict(os.environ, SEED_ENV, clear=False):
+			result = seed_superadmin_account()
+
+		self.assertTrue(result["claimed"])
+		self.assertFalse(result["created"])
+		for role in SUPERADMIN_ROLES:
+			self.assertIn(role, self._held_roles(SEED_EMAIL))
+		self.assertEqual(check_password(SEED_EMAIL, SEED_PASSWORD), SEED_EMAIL)
+		# The squatter's own password is gone.
+		with self.assertRaises(frappe.AuthenticationError):
+			check_password(SEED_EMAIL, SQUATTER_PASSWORD)
+
+	def test_a_created_account_is_not_claimed_on_the_next_seed(self):
+		with patch.dict(os.environ, SEED_ENV, clear=False):
+			first = seed_superadmin_account()
+			second = seed_superadmin_account()
+
+		self.assertTrue(first["created"])
+		self.assertFalse(first["claimed"])
+		self.assertFalse(second["claimed"])
+		self.assertFalse(second["created"])
 
 	def test_reset_password_flag_resets_the_password(self):
 		with patch.dict(os.environ, SEED_ENV, clear=False):
@@ -120,7 +154,7 @@ class TestSuperadminSeed(BaseTestUtils):
 
 		self.assertNotIn(SEED_PASSWORD, output.getvalue())
 		self.assertNotIn(SEED_PASSWORD, str(result))
-		self.assertEqual(set(result), {"email", "created", "password_reset", "roles"})
+		self.assertEqual(set(result), {"email", "created", "claimed", "password_reset", "roles"})
 
 	def test_ensure_superadmin_roles_elevates_an_allowlisted_account(self):
 		user = self._create_user(ALLOWLISTED_EMAIL, "Allow", "Listed", [])
