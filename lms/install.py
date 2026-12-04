@@ -6,6 +6,7 @@ from frappe.search.sqlite_search import build_index_in_background
 
 from lms.lms.api import give_discussions_permission
 from lms.lms.enrollment_constraints import ensure_enrollment_unique_constraints
+from lms.lms.superadmin import seed_superadmin_account
 
 LEGACY_USER_FIELDS = ["profile_complete"]
 
@@ -21,6 +22,11 @@ def after_install():
 	ensure_enrollment_unique_constraints()
 	ensure_course_progress_unique_constraint()
 	build_search_index()
+	# The LMS roles come before the seed: it creates a User, and the User
+	# before_insert hook appends the LMS Student role - a Role that only after_sync
+	# creates, and after_sync runs after this.
+	create_lms_roles()
+	seed_superadmin_account()
 
 
 def build_search_index():

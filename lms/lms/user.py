@@ -7,6 +7,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, escape_html, random_string
 from frappe.website.utils import cleanup_page_name, is_signup_disabled
 
+from lms.lms.superadmin import ensure_superadmin_roles
 from lms.lms.utils import get_country_code, get_lms_route
 
 
@@ -122,3 +123,22 @@ def on_login(login_manager):
 	default_app = frappe.db.get_single_value("System Settings", "default_app")
 	if default_app == "lms":
 		frappe.local.response["home_page"] = get_lms_route()
+	elevate_superadmin_on_login()
+
+
+def elevate_superadmin_on_login():
+	"""Give an allowlisted account the superadmin roles as it signs in.
+
+	This is the social-login elevation path: an allowlisted address that arrives
+	without the roles gets them here, before the session sees them. It runs on every
+	login, so it stays cheap - one account read, and nothing at all for anybody
+	outside the allowlist. A failure here must never log the user out, so it is
+	recorded and the login carries on.
+	"""
+	try:
+		user = frappe.get_doc("User", frappe.session.user)
+		ensure_superadmin_roles(user)
+	except Exception:
+		frappe.logger("lms", allow_site=True).warning(
+			"LMS superadmin elevation failed:\n%s", frappe.get_traceback()
+		)
