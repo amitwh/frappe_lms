@@ -516,10 +516,13 @@ def can_play_media(asset_name: str, user: str) -> bool:
 	if not _enrolled_in_published_course(user, courses):
 		return False
 	# The enrollment opens the asset, so a lesson that has not been released yet must
-	# not hand over its bytes.
+	# not hand over its bytes. The release is judged on the courses the enrollment
+	# actually opened, so a sibling course that shares the file cannot open this
+	# one early.
 	from lms.lms.permissions import asset_is_released
 
-	return asset_is_released(asset_name, user=user)
+	authorized = _authorized_courses(user, courses)
+	return asset_is_released(asset_name, user=user, courses=authorized)
 
 
 def _courses_referencing(asset_name: str) -> set[str]:
@@ -577,6 +580,22 @@ def _enrolled_in_published_course(user: str, courses) -> bool:
 	fetched rows themselves — ``access_until`` rides the same query — the
 	shape ``permissions._enrolled_in`` uses, so no row is re-fetched by name.
 	"""
+	return bool(_authorized_courses(user, courses))
+
+
+def _authorized_courses(user: str, courses) -> set:
+	"""The courses of `courses` that grant this user access, and by what.
+
+	An enrolment in a published course is the grant, so the set is what the
+	enrolment branch is decided on, not every course that happens to carry the
+	asset. That distinction matters once a lesson carries a release time: the
+	release check must look only at the courses the request was actually
+	authorised through, or a learner would be let into a course whose lesson
+	has not opened by a sibling course that shares the same file.
+
+	An expired ``access_until`` window reads as not enrolled, exactly as it
+	does at the lesson gate.
+	"""
 	from lms.lms.permissions import enrollment_is_current
 
 	rows = frappe.get_all(
@@ -586,10 +605,11 @@ def _enrolled_in_published_course(user: str, courses) -> bool:
 	)
 	enrolled = {row.course for row in rows if enrollment_is_current(row)}
 	if not enrolled:
-		return False
-	return bool(
-		frappe.get_all("LMS Course", filters={"name": ["in", list(enrolled)], "published": 1}, limit=1)
+		return set()
+	published = frappe.get_all(
+		"LMS Course", filters={"name": ["in", list(enrolled)], "published": 1}, pluck="name"
 	)
+	return set(published)
 
 
 def _mint_playback_token(asset: str) -> str:

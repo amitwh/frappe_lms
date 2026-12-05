@@ -1000,19 +1000,32 @@ def _preview_names(rows: list) -> set:
 	return {row.name for row in rows if row.get("include_in_preview")}
 
 
-def asset_is_released(asset_name: str, *, user: str) -> bool:
+def asset_is_released(asset_name: str, *, user: str, courses) -> bool:
 	"""Whether the lessons carrying an asset have opened for this user.
 
 	The media and document pipelines hand out the bytes of an asset to an enrolled
 	learner on the strength of the enrollment alone. A lesson that has not been
 	released yet must not hand over its bytes, so the enrollment only opens an
-	asset whose lesson has opened. One released lesson is enough: the asset is the
-	same file in every course that carries it.
+	asset whose lesson has opened.
+
+	The check is scoped to the courses the request was authorised through, and
+	that scope is load-bearing rather than an optimisation. One asset is often
+	carried by lessons in several courses; a learner enrolled in the course
+	whose lesson has not opened must not be let in by a sibling course whose
+	lesson already has. `courses` is the set the caller actually granted the
+	request on, so only the lessons of those courses decide.
+
+	One released lesson is enough within that scope: the asset is the same file
+	in every lesson that carries it.
 	"""
 	if not isinstance(asset_name, str) or not asset_name:
 		return False
+	courses = set(courses or ())
+	if not courses:
+		return False
 	lessons = frappe.get_all(
 		"Course Lesson",
+		filters={"course": ["in", list(courses)]},
 		or_filters=[
 			["content", "like", f'%"{asset_name}"%'],
 			["body", "like", f'%"{asset_name}"%'],

@@ -260,16 +260,52 @@ class TestReleaseScheduleAndAssets(TestLessonRelease):
 		self._set_release(self.lessons[1], NOW + timedelta(hours=1))
 
 		with patch("lms.lms.permissions.now_datetime", return_value=NOW):
-			self.assertFalse(asset_is_released("MA-2026-00001", user=self.student.email))
+			self.assertFalse(
+				asset_is_released("MA-2026-00001", user=self.student.email, courses={self.course.name})
+			)
 			# The author prepares the lesson, so the asset is released for them.
-			self.assertTrue(asset_is_released("MA-2026-00001", user=self.author.email))
+			self.assertTrue(
+				asset_is_released("MA-2026-00001", user=self.author.email, courses={self.course.name})
+			)
 
 	def test_an_asset_of_a_lesson_that_has_opened_is_released(self):
 		self._name_an_asset(self.lessons[1], "MA-2026-00002")
 		self._set_release(self.lessons[1], NOW - timedelta(hours=1))
 
 		with patch("lms.lms.permissions.now_datetime", return_value=NOW):
-			self.assertTrue(asset_is_released("MA-2026-00002", user=self.student.email))
+			self.assertTrue(
+				asset_is_released("MA-2026-00002", user=self.student.email, courses={self.course.name})
+			)
+
+	def test_an_asset_shared_with_an_open_course_is_not_released_early(self):
+		# The same file sits in two courses. The learner's own course has not
+		# opened, so a sibling course whose lesson has opened must not open it for
+		# them: the release is judged on the course the request was authorised
+		# through, not on every course that carries the file.
+		self._name_an_asset(self.lessons[1], "MA-2026-00003")
+		self._set_release(self.lessons[1], NOW + timedelta(hours=1))
+
+		other = self._create_course(title="Open Course", instructor=self.author.email)
+		other_chapter = self._create_chapter("Open Chapter", other.name)
+		self._create_chapter_reference(other.name, other_chapter.name, idx=1)
+		open_lesson = self._create_lesson("Open Lesson", other_chapter.name, other.name)
+		chapter_doc = frappe.get_doc("Course Chapter", other_chapter.name)
+		chapter_doc.append("lessons", {"lesson": open_lesson.name})
+		chapter_doc.save()
+		self._name_an_asset(open_lesson, "MA-2026-00003")
+
+		with patch("lms.lms.permissions.now_datetime", return_value=NOW):
+			# Authorised through the course that has opened: the asset is released.
+			self.assertTrue(asset_is_released("MA-2026-00003", user=self.student.email, courses={other.name}))
+			# Authorised through the course that has not opened: it stays shut.
+			self.assertFalse(
+				asset_is_released("MA-2026-00003", user=self.student.email, courses={self.course.name})
+			)
+
+	def test_an_asset_with_no_course_to_authorise_it_is_not_released(self):
+		self._name_an_asset(self.lessons[1], "MA-2026-00004")
+
+		self.assertFalse(asset_is_released("MA-2026-00004", user=self.student.email, courses=set()))
 
 	def test_a_lesson_with_no_schedule_is_released(self):
 		self.assertTrue(is_lesson_released(self.lessons[1].name, user=self.student.email))
