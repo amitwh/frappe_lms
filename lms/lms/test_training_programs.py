@@ -10,6 +10,7 @@ longer says it has, and the counts on the course card stop meaning anything.
 """
 
 from unittest.mock import patch
+from uuid import uuid4
 
 import frappe
 from frappe.tests import UnitTestCase
@@ -26,6 +27,16 @@ from lms.lms.training_programs import (
 
 class TestTrainingProgrammes(UnitTestCase):
 	"""The pruning the seeder does when a programme is rewritten."""
+
+	def setUp(self):
+		# The tests write courses, quizzes and questions, and the sweep
+		# reaches every question on the site. A savepoint keeps all of it
+		# inside the test: the site is as it was when the test ends.
+		self.savepoint = f"lms_pruning_{uuid4().hex}"
+		frappe.db.savepoint(self.savepoint)
+
+	def tearDown(self):
+		frappe.db.rollback(save_point=self.savepoint)
 
 	def _programme(self, title, chapters):
 		return {
@@ -152,16 +163,12 @@ class TestTrainingProgrammes(UnitTestCase):
 			result = seed_programmes(programme_files=["sweep-test.md"], publish=False)
 
 		course = result["programmes"]["TRN-TEST"]["course"]
-		try:
-			self.assertGreaterEqual(result["orphan_questions_removed"], 1)
-			self.assertFalse(
-				frappe.db.exists("LMS Question", question.name),
-				"the seeding left the orphaned question on the site",
-			)
-			self.assertTrue(frappe.db.exists("Course Chapter", {"course": course, "title": "The Chapter"}))
-		finally:
-			if frappe.db.exists("LMS Course", course):
-				frappe.delete_doc("LMS Course", course, ignore_permissions=True, force=True)
+		self.assertGreaterEqual(result["orphan_questions_removed"], 1)
+		self.assertFalse(
+			frappe.db.exists("LMS Question", question.name),
+			"the seeding left the orphaned question on the site",
+		)
+		self.assertTrue(frappe.db.exists("Course Chapter", {"course": course, "title": "The Chapter"}))
 
 	def test_a_question_a_learner_answered_is_kept(self):
 		"""A result points at its question, so the question stays."""
