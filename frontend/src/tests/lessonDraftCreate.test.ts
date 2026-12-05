@@ -48,6 +48,7 @@ vi.mock('frappe-ui', async () => {
 		toast: { success: vi.fn(), error: vi.fn() },
 		Badge: stub('Badge'),
 		Button: stub('Button'),
+		FormControl: stub('FormControl'),
 		Switch: stub('Switch'),
 		Tooltip: stub('Tooltip'),
 	}

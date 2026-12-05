@@ -153,3 +153,4 @@ lms.patches.v16_0.lms_enrollment_access_until
 lms.patches.v16_0.lms_settings_gst_fields
 lms.patches.v16_0.lms_document_asset_html_kind
 lms.patches.v16_0.lms_certificate_verification_code
+lms.patches.v16_0.course_lesson_release_at

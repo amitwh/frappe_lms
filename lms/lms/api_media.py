@@ -487,10 +487,11 @@ def can_play_media(asset_name: str, user: str) -> bool:
 	preview (anyone, anonymous included), the user owns it, the user is a
 	Moderator, the user instructs a course with a lesson whose content
 	references the asset, or the user is enrolled in a *published* course with
-	a lesson whose content references the asset. Everything else — missing
-	asset, non-Ready status, anonymous non-preview, unenrolled, revoked
-	enrollment, unpublished course, an instructor of no referencing course —
-	is False.
+	a lesson whose content references the asset and whose release time has
+	arrived. Everything else — missing asset, non-Ready status, anonymous
+	non-preview, unenrolled, revoked enrollment, unpublished course, an
+	instructor of no referencing course, a lesson that has not been released
+	yet — is False.
 	"""
 	from frappe.utils import cint
 
@@ -512,7 +513,13 @@ def can_play_media(asset_name: str, user: str) -> bool:
 		return False
 	if _instructor_of_any(user, courses):
 		return True
-	return _enrolled_in_published_course(user, courses)
+	if not _enrolled_in_published_course(user, courses):
+		return False
+	# The enrollment opens the asset, so a lesson that has not been released yet must
+	# not hand over its bytes.
+	from lms.lms.permissions import asset_is_released
+
+	return asset_is_released(asset_name, user=user)
 
 
 def _courses_referencing(asset_name: str) -> set[str]:

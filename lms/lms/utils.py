@@ -1868,11 +1868,14 @@ def get_course_outline(course: str, progress: bool = False) -> list:
 	files_by_name = get_scorm_files(chapters)
 	completed = get_completed_lessons(course, lesson_rows) if progress else set()
 
-	from lms.lms.permissions import enforces_lesson_completion
+	from lms.lms.permissions import enforces_lesson_completion, release_locked_lessons
 
 	enforce = enforces_lesson_completion(course) if progress else False
+	# The release schedule holds a lesson back on its own: a course that never
+	# sequences can still drip.
+	release_locked = release_locked_lessons(course, rows=lesson_rows) if progress else set()
 
-	return build_outline(chapters, lesson_rows, files_by_name, completed, progress, enforce)
+	return build_outline(chapters, lesson_rows, files_by_name, completed, progress, enforce, release_locked)
 
 
 def can_view_course(course: str) -> bool:
@@ -1925,6 +1928,7 @@ def get_outline_lessons(chapter_names: list) -> list:
 			CourseLesson.name.as_("name"),
 			CourseLesson.title.as_("title"),
 			CourseLesson.include_in_preview.as_("include_in_preview"),
+			CourseLesson.release_at.as_("release_at"),
 			CourseLesson.body.as_("body"),
 			CourseLesson.content.as_("content"),
 			CourseLesson.file_type.as_("file_type"),
@@ -1965,18 +1969,26 @@ def get_completed_lessons(course: str, lesson_rows: list) -> set:
 	)
 
 
-def compute_locked_lessons(ordered_lesson_names: list, completed: set) -> set:
+def compute_locked_lessons(
+	ordered_lesson_names: list, completed: set, preview_names: set | None = None
+) -> set:
 	"""Lesson names a student may not open yet, given the course order and what they finished.
 
 	A lesson is open when it is at or before the first incomplete lesson, or when the
 	student already completed it (so enabling the setting mid-cohort never revokes
 	access to work already done).
 
+	A preview lesson (`include_in_preview`) takes no part in the chain: it is open to
+	everyone, so it is never locked by the chain and it never holds back the lessons
+	that follow it. `preview_names` names those lessons; without it every lesson is
+	treated as part of the chain.
+
 	Names are deduped on first occurrence: a lesson reachable from two chapters would
 	otherwise be locked by its later occurrence and, since the return value is a set of
 	names, lock its earlier one too — with lesson one locked, even the redirect target
 	is locked and the course is a dead end.
 	"""
+	preview_names = preview_names or set()
 	locked = set()
 	seen = set()
 	past_first_incomplete = False
@@ -1985,6 +1997,9 @@ def compute_locked_lessons(ordered_lesson_names: list, completed: set) -> set:
 			continue
 		seen.add(name)
 		if name in completed:
+			continue
+		if name in preview_names:
+			# Open to everyone: it neither locks nor holds back what follows it.
 			continue
 		if past_first_incomplete:
 			locked.add(name)
@@ -1996,9 +2011,10 @@ def compute_locked_lessons(ordered_lesson_names: list, completed: set) -> set:
 def get_ordered_lesson_rows(course: str) -> list:
 	"""Lesson identity rows for a course, in (chapter idx, lesson idx) order.
 
-	Deliberately narrow. The lock rule needs nothing but names and order, so this must
-	not reuse get_outline_lessons: that selects body and content, the two largest text
-	columns, and every gated lesson view would then transfer the whole course.
+	Deliberately narrow. The lock rule needs nothing but names, order, the release
+	schedule and the preview flag, so this must not reuse get_outline_lessons: that
+	selects body and content, the two largest text columns, and every gated lesson
+	view would then transfer the whole course.
 
 	The joins mirror get_outline_chapter / get_outline_lessons exactly (both reference
 	tables inner-joined to their target doctype) so this list and the one build_outline
@@ -2021,11 +2037,34 @@ def get_ordered_lesson_rows(course: str) -> list:
 			ChapterReference.chapter.as_("chapter_name"),
 			ChapterReference.idx.as_("chapter_idx"),
 			LessonReference.idx.as_("lesson_idx"),
+			CourseLesson.release_at.as_("release_at"),
+			CourseLesson.include_in_preview.as_("include_in_preview"),
 		)
 		.where(ChapterReference.parent == course)
 		.orderby(ChapterReference.idx)
 		.orderby(LessonReference.idx)
 	).run(as_dict=True)
+
+
+def _blocking_lesson_titles(ordered_lessons: list, completed: set, preview_names: set) -> dict:
+	"""The title of the lesson that holds each lesson back.
+
+	The blocker of a lesson is the first incomplete lesson before it in course
+	order: the lesson the learner has to finish first. A preview lesson takes no
+	part in the chain -- it is open to everyone -- so it never blocks the lessons
+	that follow it.
+	"""
+	blocked_by = {}
+	first_incomplete = None
+	for lesson in ordered_lessons:
+		blocked_by[lesson.name] = first_incomplete.title if first_incomplete else None
+		if lesson.name in completed:
+			continue
+		if lesson.name in preview_names:
+			continue
+		if first_incomplete is None:
+			first_incomplete = lesson
+	return blocked_by
 
 
 def build_outline(
@@ -2035,6 +2074,7 @@ def build_outline(
 	completed: set,
 	progress: bool,
 	enforce_completion: bool = False,
+	release_locked: set | None = None,
 ) -> list:
 	# The outline is the course sidebar: titles, order and icons. Lesson content
 	# (video, quiz, question) belongs to get_lesson, which checks who may open it.
@@ -2050,17 +2090,33 @@ def build_outline(
 			course=lr.course,
 			chapter=lr.chapter,
 			number=f"{chapter_idx_by_name[lr.chapter_name]}-{lr.lesson_idx}",
+			# The moment the lesson opens for learners, when it has a schedule.
+			release_at=lr.release_at,
 		)
 		if progress:
 			lesson.is_complete = lr.name in completed
 		lessons_by_chapter.setdefault(lr.chapter_name, []).append(lesson)
 
-	if progress and enforce_completion:
-		ordered_names = [lesson.name for c in chapters for lesson in lessons_by_chapter.get(c.name, [])]
-		locked = compute_locked_lessons(ordered_names, completed)
-		for lessons in lessons_by_chapter.values():
-			for lesson in lessons:
-				lesson.locked = 1 if lesson.name in locked else 0
+	if progress:
+		ordered_lessons = [lesson for c in chapters for lesson in lessons_by_chapter.get(c.name, [])]
+		preview_names = {lesson.name for lesson in ordered_lessons if lesson.include_in_preview}
+		chain_locked = (
+			compute_locked_lessons([lesson.name for lesson in ordered_lessons], completed, preview_names)
+			if enforce_completion
+			else set()
+		)
+		blocked_by = _blocking_lesson_titles(ordered_lessons, completed, preview_names)
+		for lesson in ordered_lessons:
+			if enforce_completion:
+				lesson.locked = 1 if lesson.name in chain_locked else 0
+			if lesson.name in (release_locked or set()):
+				# The release schedule holds the lesson back whatever the chain says:
+				# finishing the earlier lessons would not open it before its moment.
+				lesson.locked = 1
+				lesson.lock_reason = "releases_at"
+			elif lesson.get("locked"):
+				lesson.lock_reason = "complete_first"
+				lesson.blocked_by = blocked_by.get(lesson.name)
 
 	outline = []
 	for c in chapters:
@@ -3212,6 +3268,7 @@ def get_lesson_creation_details(course: str, chapter: int, lesson: int) -> dict:
 				"name",
 				"title",
 				"include_in_preview",
+				"release_at",
 				"body",
 				"content",
 				"instructor_notes",

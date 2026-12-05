@@ -642,7 +642,8 @@ def resolve_lesson_access(lesson: str, *, user: str | None = None) -> tuple[bool
 
 	- ``is_instructor``: can author the lesson's course → all media, incl. instructor files.
 	- ``can_access``: ``is_instructor`` OR enrolled member OR (published course AND
-	  include_in_preview AND guest access allowed).
+	  include_in_preview AND guest access allowed), as long as the lesson's release
+	  time has arrived.
 
 	Callers needing only one flag should use :func:`can_access_lesson`; this exists so a
 	caller needing both (e.g. get_lesson, which decides instructor-field visibility on top
@@ -651,7 +652,9 @@ def resolve_lesson_access(lesson: str, *, user: str | None = None) -> tuple[bool
 	if not isinstance(lesson, str) or not lesson:
 		return False, False
 
-	lesson_row = frappe.db.get_value("Course Lesson", lesson, ["course", "include_in_preview"], as_dict=True)
+	lesson_row = frappe.db.get_value(
+		"Course Lesson", lesson, ["course", "include_in_preview", "release_at"], as_dict=True
+	)
 	if not lesson_row:
 		return False, False
 
@@ -665,6 +668,10 @@ def resolve_lesson_access(lesson: str, *, user: str | None = None) -> tuple[bool
 		membership = get_membership(lesson_row.course, user)
 		# By name, not by the projected dict: get_membership carries no access_until.
 		if membership and enrollment_is_current(membership.name):
+			# The enrollment opens the lesson, so the release schedule holds it back
+			# until it opens.
+			if _release_holds(lesson_row.release_at, user=user):
+				return False, False
 			return False, True
 		# Preview is for prospective students of a LIVE course. Require the course to be
 		# published so draft lessons don't leak via this gate (matches get_course_details,
@@ -675,6 +682,8 @@ def resolve_lesson_access(lesson: str, *, user: str | None = None) -> tuple[bool
 			and frappe.db.get_value("LMS Course", lesson_row.course, "published")
 			and guest_access_allowed()
 		):
+			if _release_holds(lesson_row.release_at, user=user):
+				return False, False
 			return False, True
 		return False, False
 	finally:
@@ -687,7 +696,7 @@ def can_access_lesson(lesson: str, *, instructor_only: bool = False, user: str |
 	- instructors / moderators (can_modify_course) → all media (incl. instructor files)
 	- instructor_only=True → only the above; enrolled students denied
 	- else (student media): enrolled member OR (published course AND include_in_preview
-	  AND guest access allowed)
+	  AND guest access allowed), as long as the lesson's release time has arrived
 	"""
 	is_instructor, can_access = resolve_lesson_access(lesson, user=user)
 	return is_instructor if instructor_only else can_access
@@ -797,10 +806,15 @@ def enforces_lesson_completion(course: str) -> bool:
 def _lock_state(course: str) -> tuple[set, list, set]:
 	"""``(locked names, every name in course order, completed names)``.
 
+	Two gates land in the one set: the sequential gate (every lesson after the
+	first incomplete one) and the release schedule (a lesson whose `release_at`
+	has not arrived). They are independent -- a course that never sequences can
+	still drip -- and a lesson can be held by either.
+
 	Reads no enrollment pointer: SCORMRenderer runs the lock check on every asset
 	request of a package, and only needs the lock set.
 	"""
-	if not enforces_lesson_completion(course):
+	if not isinstance(course, str) or not course:
 		return set(), [], set()
 
 	# Local import: utils imports from permissions at call time, so importing utils at
@@ -808,20 +822,30 @@ def _lock_state(course: str) -> tuple[set, list, set]:
 	from lms.lms.utils import compute_locked_lessons, get_completed_lessons, get_ordered_lesson_rows
 
 	rows = get_ordered_lesson_rows(course)
-	completed = get_completed_lessons(course, rows)
+	release_locked = _release_locked_from_rows(course, rows)
+	enforces = enforces_lesson_completion(course)
+	if not enforces and not release_locked:
+		# Neither gate applies, so there is no order to walk and nothing to report.
+		return set(), [], set()
+
+	completed = get_completed_lessons(course, rows) if enforces else set()
 	names = [row.name for row in rows]
-	return compute_locked_lessons(names, completed), names, completed
+	locked = set()
+	if enforces:
+		locked = compute_locked_lessons(names, completed, _preview_names(rows))
+	return locked | release_locked, names, completed
 
 
 def get_lesson_gate(course: str) -> tuple[set, str | None]:
 	"""``(locked lesson names, the lesson to resume at)`` for the current user.
 
 	The resume lesson is derived from the same ordered list that produced the lock set:
-	the first incomplete lesson, which the rule leaves open by construction. The
-	LMS Enrollment pointer is only a hint and is used only when it is itself unlocked —
-	save_progress wrote it under whatever rules applied at the time (the setting may
-	have been off, the chapters may have been reordered since), so trusting it blindly
-	can redirect a student to a lesson that is locked, which is a dead end.
+	the first incomplete lesson that is not locked, which the rules leave open by
+	construction. The LMS Enrollment pointer is only a hint and is used only when it is
+	itself unlocked — save_progress wrote it under whatever rules applied at the time
+	(the setting may have been off, the chapters may have been reordered since), so
+	trusting it blindly can redirect a student to a lesson that is locked, which is a
+	dead end.
 
 	Both values are empty/None when the gate does not apply to this user.
 	"""
@@ -831,13 +855,14 @@ def get_lesson_gate(course: str) -> tuple[set, str | None]:
 
 	resume = None
 	for name in names:
-		if name not in completed:
+		if name not in completed and name not in locked:
 			resume = name
 			break
 	# Every lesson is complete, so nothing is locked and the first lesson is as good a
-	# landing spot as any.
+	# landing spot as any. A lesson still waiting for its release time is no landing
+	# spot at all, so a released one is preferred.
 	if resume is None:
-		resume = names[0]
+		resume = next((name for name in names if name not in locked), names[0])
 
 	pointer = frappe.db.get_value(
 		"LMS Enrollment", {"course": course, "member": frappe.session.user}, "current_lesson"
@@ -849,8 +874,155 @@ def get_lesson_gate(course: str) -> tuple[set, str | None]:
 
 
 def get_locked_lessons(course: str) -> set:
-	"""Lesson names the current user may not open yet. Empty when the gate does not apply."""
+	"""Lesson names the current user may not open yet. Empty when no gate applies."""
 	return _lock_state(course)[0]
+
+
+# --- Lesson release schedule ------------------------------------------------
+#
+# A lesson with a `release_at` opens for learners at that moment. The rule is
+# independent of the sequential gate: a course that never sequences can still
+# drip. The course author, a moderator and the site administrator are the people
+# who prepare the lesson, so the schedule never holds it back for them.
+
+
+def _release_is_future(release_at, *, now=None) -> bool:
+	"""Whether a release timestamp is still in the future.
+
+	`release_at` is a Datetime column, so it holds a naive datetime in the site's
+	timezone (Asia/Kolkata on this estate) -- the same shape `now_datetime()`
+	returns, which is why the two are compared directly. A schedule that cannot be
+	read as a datetime holds the lesson shut rather than opening it early.
+	"""
+	if not release_at:
+		return False
+	try:
+		parsed = get_datetime(release_at)
+	except (ValueError, TypeError):
+		parsed = None
+	if parsed is None:
+		return True
+	return parsed > (now or now_datetime())
+
+
+def _release_holds(release_at, *, user: str | None = None) -> bool:
+	"""Whether the release time still holds a lesson shut for this user.
+
+	The author and a moderator are let in by the access check before this runs;
+	what is left to exempt here is the site administrator, who prepares the
+	course rather than takes it.
+	"""
+	if not release_at:
+		return False
+	if not _release_is_future(release_at):
+		return False
+	return not is_site_administrator(user)
+
+
+def is_lesson_released(lesson: str, *, user: str | None = None) -> bool:
+	"""Whether the lesson has opened for `user`.
+
+	True when the lesson has no `release_at`, when the moment has arrived, or when
+	the user prepares the course it belongs to: its author, a moderator or the
+	site administrator.
+	"""
+	if not isinstance(lesson, str) or not lesson:
+		return False
+	original_user = frappe.session.user
+	user = user or original_user
+	try:
+		frappe.session.user = user
+		row = frappe.db.get_value("Course Lesson", lesson, ["chapter", "release_at"], as_dict=True)
+		if not row:
+			return False
+		if not row.release_at:
+			return True
+		# The chapter is the field that decides the course (resolve_lesson_course
+		# reads it the same way); the lesson's own `course` column is a copy-on-save
+		# mirror of it.
+		course = frappe.db.get_value("Course Chapter", row.chapter, "course") if row.chapter else None
+		if course and can_modify_course(course):
+			return True
+		if is_site_administrator(user):
+			return True
+		return not _release_is_future(row.release_at)
+	finally:
+		frappe.session.user = original_user
+
+
+def release_locked_lessons(course: str, *, rows=None, user: str | None = None) -> set:
+	"""The lessons of `course` whose release time has not arrived for this user.
+
+	Independent of the sequential gate: a course that never sequences can still
+	drip. A lesson with no `release_at` opens as soon as it is reached, and the
+	people who prepare the course (its author, a moderator, the site
+	administrator) are never held back.
+
+	`rows` are the course's lesson rows (name and release_at); they are read here
+	when the caller does not have them already.
+	"""
+	if not isinstance(course, str) or not course:
+		return set()
+	if rows is None:
+		# Local import: utils imports from permissions at call time, so importing utils
+		# at module load would create a cycle.
+		from lms.lms.utils import get_ordered_lesson_rows
+
+		rows = get_ordered_lesson_rows(course)
+	return _release_locked_from_rows(course, rows, user=user)
+
+
+def _release_locked_from_rows(course: str, rows: list, *, user: str | None = None) -> set:
+	"""The rows whose release time has not arrived for this user."""
+	if not rows:
+		return set()
+	original_user = frappe.session.user
+	user = user or original_user
+	try:
+		frappe.session.user = user
+		if is_site_administrator(user) or can_modify_course(course):
+			# The people who prepare the lesson open it before it is released.
+			return set()
+		now = now_datetime()
+		return {
+			row.name for row in rows if row.get("release_at") and _release_is_future(row.release_at, now=now)
+		}
+	finally:
+		frappe.session.user = original_user
+
+
+def _preview_names(rows: list) -> set:
+	"""The lessons of `rows` that are open to everyone.
+
+	A preview lesson takes no part in the sequential chain: it is never locked by
+	it and it never holds back the lessons that follow it.
+	"""
+	return {row.name for row in rows if row.get("include_in_preview")}
+
+
+def asset_is_released(asset_name: str, *, user: str) -> bool:
+	"""Whether the lessons carrying an asset have opened for this user.
+
+	The media and document pipelines hand out the bytes of an asset to an enrolled
+	learner on the strength of the enrollment alone. A lesson that has not been
+	released yet must not hand over its bytes, so the enrollment only opens an
+	asset whose lesson has opened. One released lesson is enough: the asset is the
+	same file in every course that carries it.
+	"""
+	if not isinstance(asset_name, str) or not asset_name:
+		return False
+	lessons = frappe.get_all(
+		"Course Lesson",
+		or_filters=[
+			["content", "like", f'%"{asset_name}"%'],
+			["body", "like", f'%"{asset_name}"%'],
+		],
+		pluck="name",
+	)
+	for lesson in lessons:
+		if is_lesson_released(lesson, user=user):
+			return True
+	return False
 
 
 def file_has_permission(doc, ptype="read", user=None):

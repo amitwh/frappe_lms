@@ -98,14 +98,16 @@
 									/>
 									<span class="truncate flex-1">{{ lesson.title }}</span>
 									<template v-if="lesson.locked">
-										<Tooltip :text="lockReason">
+										<Tooltip :text="lockLabel(lesson)">
 											<LockKeyhole
 												class="size-4 stroke-1.5 shrink-0 text-ink-gray-4"
 												aria-hidden="true"
 											/>
 										</Tooltip>
+										<span class="lock-reason truncate text-xs text-ink-gray-6">
+											{{ lockLabel(lesson) }}
+										</span>
 										<span class="sr-only">{{ __('Locked') }}</span>
-										<span class="sr-only">{{ lockReason }}</span>
 									</template>
 									<template v-else-if="withProgress && lesson.is_complete">
 										<CircleCheck
@@ -145,6 +147,7 @@ import {
 	NotebookPen,
 	SquareCode,
 } from 'lucide-vue-next'
+import { serverTime } from '@/utils/dayjs'
 
 const props = defineProps({
 	courseName: { type: String, required: true },
@@ -204,9 +207,25 @@ watchEffect(() => {
 	}
 })
 
-// Lessons unlock in course order: one stays locked while any earlier lesson is
-// incomplete (compute_locked_lessons).
-const lockReason = __('Complete the previous lessons to unlock this one')
+// A locked lesson says why it is locked: the lesson that has to be finished
+// first, or the moment it opens. The server sends the reason with the outline
+// (lock_reason, blocked_by, release_at).
+function lockLabel(lesson) {
+	if (lesson.lock_reason === 'releases_at') {
+		return __('Opens on {0}').format(releaseDate(lesson.release_at))
+	}
+	if (lesson.lock_reason === 'complete_first' && lesson.blocked_by) {
+		return __('Finish {0} first').format(lesson.blocked_by)
+	}
+	return __('Complete the previous lessons to unlock this one')
+}
+
+// The release time is a naive server datetime in the site's timezone (IST on
+// this estate), so it is read the way the app reads every other server time.
+function releaseDate(value) {
+	if (!value) return ''
+	return serverTime(value).format('DD/MM/YYYY')
+}
 
 const displayedProgress = computed(() => Math.ceil(props.progress || 0))
 

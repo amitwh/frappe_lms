@@ -359,7 +359,7 @@ def can_view_document(asset_name: str, user: str) -> bool:
 	*published* course with such a lesson. Everything else — missing asset,
 	non-Ready status, guests (there is no preview flag to grant them),
 	unenrolled, revoked enrollment, unpublished course, an instructor of no
-	referencing course — is False.
+	referencing course, a lesson that has not been released yet — is False.
 
 	The instructor and enrollment branches are api_media's own helpers,
 	imported rather than copied so the two gates cannot drift apart (the
@@ -367,6 +367,7 @@ def can_view_document(asset_name: str, user: str) -> bool:
 	"""
 	# Lazy for the module's import contract (see the docstring up top).
 	from lms.lms.api_media import _enrolled_in_published_course, _instructor_of_any
+	from lms.lms.permissions import asset_is_released
 	from lms.lms.utils import has_moderator_role
 
 	row = frappe.db.get_value("LMS Document Asset", asset_name, ["status", "owner"], as_dict=True)
@@ -381,7 +382,11 @@ def can_view_document(asset_name: str, user: str) -> bool:
 		return False
 	if _instructor_of_any(user, courses):
 		return True
-	return _enrolled_in_published_course(user, courses)
+	if not _enrolled_in_published_course(user, courses):
+		return False
+	# The enrollment opens the asset, so a lesson that has not been released yet must
+	# not hand over its bytes.
+	return asset_is_released(asset_name, user=user)
 
 
 def _courses_referencing(asset_name: str) -> set[str]:

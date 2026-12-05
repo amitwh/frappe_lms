@@ -48,8 +48,35 @@
 						"
 						@update:modelValue="markDirty"
 					/>
+					<FormControl
+						type="datetime-local"
+						:model-value="releaseAtInput"
+						@update:model-value="onReleaseAtChange"
+						:label="__('Opens at')"
+						:description="
+							__(
+								'The lesson opens for learners at this moment. Leave empty to open it as soon as it is reached.'
+							)
+						"
+						variant="outline"
+						class="mt-4"
+					/>
 				</div>
 			</BottomSheet>
+
+			<FormControl
+				v-if="!isMobile"
+				type="datetime-local"
+				:model-value="releaseAtInput"
+				@update:model-value="onReleaseAtChange"
+				:label="__('Opens at')"
+				:description="
+					__(
+						'The lesson opens for learners at this moment. Leave empty to open it as soon as it is reached.'
+					)
+				"
+				variant="outline"
+			/>
 
 			<textarea
 				ref="titleRef"
@@ -111,7 +138,15 @@
 // The title textarea is `block` because a textarea is inline-block by default,
 // so it would sit on the parent's line box and carry its descender — 5px of
 // space under the title belonging to no rule and no gap.
-import { Badge, Button, call, createResource, toast, Tooltip } from 'frappe-ui'
+import {
+	Badge,
+	Button,
+	call,
+	createResource,
+	FormControl,
+	toast,
+	Tooltip,
+} from 'frappe-ui'
 import {
 	reactive,
 	computed,
@@ -131,6 +166,7 @@ import {
 	toSingleLineTitle,
 } from '@/utils/lessonForm'
 import { convertBodyToBlocks as convertToJSON } from '@/utils/lessonMacros'
+import { fromDatetimeLocal, toDatetimeLocal } from '@/utils/schedule'
 import { resourceErrorMessage, submitResource } from '@/utils/resource'
 import { hasVideoContent } from '@/utils/video'
 import BlockEditor from '@/components/BlockEditor.vue'
@@ -414,6 +450,16 @@ const lesson = reactive({
 	content: '',
 })
 
+// The release time is edited as a local datetime ("YYYY-MM-DDTHH:MM"); the
+// lesson carries the server's own string.
+const releaseAtInput = ref('')
+
+function onReleaseAtChange(value) {
+	releaseAtInput.value = value || ''
+	lesson.release_at = fromDatetimeLocal(value)
+	markDirty()
+}
+
 const lessonHasVideo = computed(() => hasVideoContent(lesson))
 
 const lessonDetails = createResource({
@@ -437,6 +483,7 @@ const lessonDetails = createResource({
 			lesson.include_in_preview = data?.lesson?.include_in_preview
 				? true
 				: false
+			releaseAtInput.value = toDatetimeLocal(data?.lesson?.release_at)
 			contentUploadContext.docname = data.lesson.name
 			instructorUploadContext.docname = data.lesson.name
 			nextTick(autoGrowTitle)
@@ -728,6 +775,7 @@ const editCurrentLesson = (isRetry = false) => {
 						name: lessonDetails.data.lesson.name,
 						title: lesson.title,
 						include_in_preview: lesson.include_in_preview,
+						release_at: lesson.release_at,
 						isNew: false,
 					})
 				},
