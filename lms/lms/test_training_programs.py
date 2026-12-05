@@ -9,6 +9,8 @@ has to follow it, or the catalogue keeps serving content the source no
 longer says it has, and the counts on the course card stop meaning anything.
 """
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import UnitTestCase
 
@@ -18,6 +20,7 @@ from lms.lms.training_programs import (
 	_prune_orphan_questions,
 	_questions_in_use,
 	_seed_programme,
+	seed_programmes,
 )
 
 
@@ -119,7 +122,7 @@ class TestTrainingProgrammes(UnitTestCase):
 	def test_a_question_no_quiz_holds_is_removed(self):
 		"""The sweep takes out the questions a re-seed left behind."""
 		question = frappe.new_doc("LMS Question")
-		question.update({"question": "<p>An orphaned question.</p>", "type": "Choices"})
+		question.update({"question": "<p>An orphaned question.</p>", "type": "Open Ended"})
 		question.save()
 
 		removed = _prune_orphan_questions()
@@ -130,16 +133,47 @@ class TestTrainingProgrammes(UnitTestCase):
 			"the orphaned question is still on the site",
 		)
 
+	def test_the_sweep_runs_as_part_of_the_seeding(self):
+		"""The sweep is part of the seed, not a helper someone has to remember.
+
+		The programme is a stand-in - the parser is not what is under test
+		here, the sequence is: write the programme, then sweep what the
+		earlier seeds left behind.
+		"""
+		question = frappe.new_doc("LMS Question")
+		question.update({"question": "<p>Left over from an earlier seed.</p>", "type": "Open Ended"})
+		question.save()
+
+		programme = self._programme("Sweep Test Programme", [self._chapter("The Chapter", ["The Lesson"])])
+		with (
+			patch("lms.lms.training_programs.read_programme_file", return_value=programme),
+			patch("lms.lms.training_programs.quiz_file_for", return_value=None),
+		):
+			result = seed_programmes(programme_files=["sweep-test.md"], publish=False)
+
+		course = result["programmes"]["TRN-TEST"]["course"]
+		try:
+			self.assertGreaterEqual(result["orphan_questions_removed"], 1)
+			self.assertFalse(
+				frappe.db.exists("LMS Question", question.name),
+				"the seeding left the orphaned question on the site",
+			)
+			self.assertTrue(frappe.db.exists("Course Chapter", {"course": course, "title": "The Chapter"}))
+		finally:
+			if frappe.db.exists("LMS Course", course):
+				frappe.delete_doc("LMS Course", course, ignore_permissions=True, force=True)
+
 	def test_a_question_a_learner_answered_is_kept(self):
 		"""A result points at its question, so the question stays."""
 		question = frappe.new_doc("LMS Question")
-		question.update({"question": "<p>A question somebody answered.</p>", "type": "Choices"})
+		question.update({"question": "<p>A question somebody answered.</p>", "type": "Open Ended"})
 		question.save()
 
 		course = frappe.new_doc("LMS Course")
 		course.update(
 			{
 				"title": "Pruning Test Course",
+				"description": "A course used by the seeder's tests.",
 				"short_introduction": "A course used by the seeder's tests.",
 				"category": _ensure_category(),
 			}
@@ -176,7 +210,7 @@ class TestTrainingProgrammes(UnitTestCase):
 			{
 				"question": question.question,
 				"question_name": question.name,
-				"question_type": "Choices",
+				"question_type": "Open Ended",
 				"is_correct": 1,
 				"marks": 1,
 				"marks_out_of": 1,
