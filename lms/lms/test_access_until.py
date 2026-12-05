@@ -133,6 +133,11 @@ class TestAccessUntilLessonGate(BaseTestUtils):
 		enrollment = self._enroll(add_days(now_datetime(), -1))
 		progress = self._create_progress(self.member.name, self.course.name, self.lesson)
 		frappe.db.set_value("LMS Enrollment", enrollment.name, "progress", 50)
+		# The pointer is the learner's place in the course, and the two routes
+		# that write progress are the two that move it. A progress row written
+		# straight to the table is not one of them, so the pointer is set here
+		# as the app would have left it.
+		frappe.db.set_value("LMS Enrollment", enrollment.name, "current_lesson", progress.lesson)
 
 		# Expiry denies lesson content but touches nothing the learner earned.
 		self.assertFalse(can_access_lesson(self.lesson, user=self.member.name))
