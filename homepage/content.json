@@ -2,62 +2,56 @@
   "meta": {
     "slug": "concreteinfo-lms",
     "name": "ConcreteInfo LMS",
-    "title": "ConcreteInfo LMS: training for the people who build with concrete",
-    "description": "Courses, live batches, quizzes and certificates for the construction industry. Build the course, run the batch, mark the work and issue the certificate.",
+    "category": "Technical Training",
+    "title": "ConcreteInfo technical training: concrete technology, QA/QC, site practice",
+    "description": "ConcreteInfo's technical training in concrete technology, QA/QC and site practice: twelve programmes, live online or on site, marked assessment, certificate.",
     "url": "https://lms.concreteinfo.online/",
     "tagline": "From information to insight"
   },
   "hero": {
-    "eyebrow": "Learning for the construction industry",
+    "eyebrow": "ConcreteInfo · Technical Training",
     "headline": [
-      "Train the people who",
-      "build with *concrete.*"
+      "ConcreteInfo's training in",
+      "*concrete technology*,",
+      "tested module by module."
     ],
-    "lede": "A course, a batch of live classes, the marked work and the certificate, all on one platform. Written for site engineers, RMC technicians and QA staff, and for the people who train them.",
+    "lede": "Twelve programmes across concrete technology, QA/QC, mix design, RMC plant operations and site practice. Each one runs against IS, ACI and BS clauses, ends in a written task an assessor marks, and issues a course-completion certificate with the credit hours on it.",
     "actions": [
       {
-        "label": "Sign in",
+        "label": "Sign in to continue",
         "href": "/login",
         "style": "primary"
       },
       {
-        "label": "Browse courses",
-        "href": "/lms/courses",
+        "label": "See the programmes",
+        "href": "#programmes",
         "style": "outline"
       }
     ],
     "evidence": [
-      "skills/frappe-learning/SKILL.md::A Learning site is a set of documents"
+      "owner: ConcreteInfo's technical training catalogue, twelve programmes totalling 130 hours, as published on concreteinfo.in and in the Capability Brief 2026 (06/12/2026)",
+      "lms/lms/doctype/lms_course/lms_course.json::LMS Course"
     ],
     "stats": [
       {
-        "value": "79",
-        "label": "record types the platform keeps",
+        "value": "12",
+        "label": "programmes in the catalogue",
         "evidence": [
-          "lms/lms/doctype",
-          "lms/job/doctype"
+          "owner: Twelve technical training programmes, TRN·001 to TRN·012, in the ConcreteInfo catalogue (06/12/2026)"
         ]
       },
       {
-        "value": "100",
-        "label": "whitelisted API methods",
+        "value": "130",
+        "label": "hours of curriculum",
         "evidence": [
-          "lms/lms/api.py::@frappe.whitelist"
+          "owner: Total curriculum of 130 hours across the twelve programmes (06/12/2026)"
         ]
       },
       {
-        "value": "4",
-        "label": "roles in a learning team",
+        "value": "6 to 16",
+        "label": "hours per programme",
         "evidence": [
-          "lms/install.py::Course Creator",
-          "lms/install.py::Batch Evaluator"
-        ]
-      },
-      {
-        "value": "3",
-        "label": "kinds of assessment in a lesson",
-        "evidence": [
-          "skills/frappe-learning/SKILL.md::three kinds of assessment"
+          "owner: Programme durations run from 6 to 16 hours (06/12/2026)"
         ]
       }
     ],
@@ -65,169 +59,405 @@
       {
         "type": "diagram",
         "kind": "flow",
-        "alt": "Six steps from writing a lesson to issuing a certificate",
+        "alt": "Six steps from enrolment to the course-completion certificate",
         "nodes": [
           {
-            "label": "Write the lesson",
-            "note": "Markdown or HTML"
+            "label": "Enrol",
+            "note": "the cohort is registered"
           },
           {
-            "label": "Add the quiz",
-            "note": "or the assignment"
+            "label": "Attend",
+            "note": "live, and recorded"
           },
           {
-            "label": "Publish the course"
+            "label": "Work the modules",
+            "note": "reading and video"
           },
           {
-            "label": "Run the batch",
-            "note": "live classes"
+            "label": "Take the quiz",
+            "note": "at the end of each"
           },
           {
-            "label": "Mark the work"
+            "label": "Submit the task",
+            "note": "marked by an assessor"
           },
           {
-            "label": "Issue the certificate"
+            "label": "Collect the certificate",
+            "note": "with the credit hours"
           }
         ]
       },
       {
         "type": "diagram",
         "kind": "hub",
-        "centre": "One course",
-        "alt": "Four roles around a single course",
+        "centre": "One programme",
+        "alt": "The four roles that sit in a ConcreteInfo training cohort",
         "nodes": [
-          "Course Creator",
-          "Batch Evaluator",
-          "Learner",
-          "Moderator"
+          "Site engineer",
+          "Plant operator",
+          "Lab technician",
+          "Site supervisor"
         ]
       }
     ]
   },
   "strip": [
-    "Courses and programs",
-    "Live batches",
-    "Quizzes and assignments",
-    "Programming exercises",
-    "Certificates",
-    "Protected video and documents"
+    "IS · ACI · BS code-cited",
+    "Live online and on site",
+    "Per-module quiz",
+    "Written task, marked",
+    "Certificate on pass"
   ],
   "strip_evidence": [
-    "skills/frappe-learning/SKILL.md::LMS Program",
-    "skills/frappe-learning/SKILL.md::LMS Programming Exercise Submission"
+    "owner: ConcreteInfo training format, codes IS/ACI/BS, live online or on site, per-module quiz, final written task marked by an assessor, certificate issued on pass (06/12/2026)"
   ],
   "sections": [
     {
-      "id": "problem",
-      "type": "compare",
-      "nav": "Why",
-      "title": "The training leaves the building",
-      "lede": "Most training stops at the slide deck. What was taught, what was marked and who was certified tends to end up in somebody's inbox.",
-      "headings": [
-        "The usual way",
-        "On the platform"
+      "id": "programmes",
+      "type": "table",
+      "nav": "Programmes",
+      "title": "Twelve programmes, 130 hours",
+      "lede": "Each programme is built around one technical outcome rather than exposure to a topic. Every module ends with a knowledge check, and the programme ends with a written task the participant can use on the job.",
+      "columns": [
+        "Programme",
+        "Area",
+        "Hours"
       ],
       "evidence": [
-        "skills/frappe-learning/SKILL.md::LMS Certificate Evaluation"
+        "owner: The twelve-programme ConcreteInfo training catalogue with hours, as published on concreteinfo.in/services/technical-training.html (06/12/2026)"
       ],
       "items": [
         {
-          "topic": "The course",
-          "before": "A folder of slides and a shared drive link",
-          "after": "Chapters and lessons with video, text, code and downloads"
+          "cells": [
+            "QA/QC for Construction Sites",
+            "QA/QC",
+            "8"
+          ],
+          "evidence": [
+            "owner: TRN·001 QA/QC for Construction Sites, 8 hours (06/12/2026)"
+          ]
         },
         {
-          "topic": "The batch",
-          "before": "A list of names in a spreadsheet and a meeting link",
-          "after": "A batch with dates, a timetable, a seat count and a student list"
+          "cells": [
+            "Concrete Technology, Foundation",
+            "Concrete technology",
+            "12"
+          ],
+          "evidence": [
+            "owner: TRN·002 Concrete Technology (Foundation), 12 hours (06/12/2026)"
+          ]
         },
         {
-          "topic": "The assessment",
-          "before": "Answer sheets marked once and filed",
-          "after": "Every attempt kept, with the score and the result"
+          "cells": [
+            "Mix Design, IS 10262 in detail",
+            "Mix design",
+            "16"
+          ],
+          "evidence": [
+            "owner: TRN·003 Mix Design (IS 10262 in Detail), 16 hours (06/12/2026)"
+          ]
         },
         {
-          "topic": "The certificate",
-          "before": "A PDF somebody has to find again",
-          "after": "Issued from the batch, against the evaluations that back it"
+          "cells": [
+            "CONQUAS familiarisation",
+            "Quality assessment",
+            "10"
+          ],
+          "evidence": [
+            "owner: TRN·004 CONQUAS Familiarisation, 10 hours (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "RMC Plant Operations",
+            "Plant and lab",
+            "14"
+          ],
+          "evidence": [
+            "owner: TRN·005 RMC Plant Operations, 14 hours (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Non-Destructive Testing",
+            "Testing",
+            "12"
+          ],
+          "evidence": [
+            "owner: TRN·006 Non-Destructive Testing, 12 hours (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Durability and Repair",
+            "Durability",
+            "8"
+          ],
+          "evidence": [
+            "owner: TRN·007 Durability & Repair, 8 hours (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Audit Fundamentals, ISO 9001",
+            "Audit",
+            "6"
+          ],
+          "evidence": [
+            "owner: TRN·008 Audit Fundamentals (ISO 9001), 6 hours (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Cement and SCMs in Practice",
+            "Materials",
+            "12"
+          ],
+          "evidence": [
+            "owner: TRN·009 Cement & SCMs in Practice, 12 hours (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Special Concretes: SCC, HPC, UHPC",
+            "Mix design",
+            "10"
+          ],
+          "evidence": [
+            "owner: TRN·010 Special Concretes (SCC, HPC, UHPC), 10 hours (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Site Supervisor Programme",
+            "Site practice",
+            "14"
+          ],
+          "evidence": [
+            "owner: TRN·011 Site Supervisor Programme, 14 hours (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Custom Corporate Programme",
+            "Built on your ITPs",
+            "8"
+          ],
+          "evidence": [
+            "owner: TRN·012 Custom Corporate Programs, 8 hours (06/12/2026)"
+          ]
         }
       ]
     },
     {
-      "id": "authoring",
-      "type": "split",
-      "nav": "Authoring",
-      "title": "Write it once, teach it on any device",
-      "lede": "A lesson is a set of blocks, not a document. The same blocks render on a phone at the plant and on a desk in the office.",
+      "id": "method",
+      "type": "steps",
+      "nav": "Method",
+      "title": "How a programme runs",
+      "lede": "The same four stages every time. Nothing is counted as delivered until the participant has been tested on it.",
       "evidence": [
-        "skills/frappe-learning/SKILL.md::upsert_lesson_from_source"
+        "owner: The four-stage ConcreteInfo curriculum roadmap, Discovery, Design, Deliver, Certify (06/12/2026)"
       ],
       "items": [
         {
-          "title": "One lesson, every kind of content",
-          "body": "Headings, text, lists, tables, code, maths, embedded video and downloads sit together in a lesson. A protected video and a protected document drop into the same lesson as the text that explains them.",
+          "title": "Discovery",
+          "body": "A call with the sponsor maps the audience, what they already know and the outcome the cohort has to reach.",
+          "points": [
+            "Audience and prior knowledge established",
+            "Depth and emphasis follow the cohort, not a fixed pace",
+            "Custom programmes are scoped against the project's own ITPs"
+          ],
           "evidence": [
-            "skills/frappe-learning/SKILL.md::Add a protected video"
+            "owner: Discovery and audience profiling as the first stage of the programme (06/12/2026)"
+          ]
+        },
+        {
+          "title": "Design",
+          "body": "The programme outline, the code-clause index, the workbook and the assessment sheets are drafted before kick-off.",
+          "points": [
+            "Every slide traced to a named clause",
+            "Participant copies delivered as PDF and print",
+            "Quiz and assessment sheets written before the sessions begin"
+          ],
+          "evidence": [
+            "owner: Curriculum and material build as the second stage (06/12/2026)"
+          ]
+        },
+        {
+          "title": "Deliver",
+          "body": "Modular sessions, live online or on site, recorded for replay, with questions and worked examples in each module.",
+          "points": [
+            "Typically 90-minute modules with the trainer present",
+            "Recordings supplied for anyone who misses a slot",
+            "Hand-outs and quizzes paced to the live delivery"
+          ],
+          "evidence": [
+            "owner: Live sessions, online or on-site, recorded for replay (06/12/2026)"
+          ]
+        },
+        {
+          "title": "Certify",
+          "body": "A per-module quiz and a final written task, marked by an assessor. The certificate is issued on pass.",
+          "points": [
+            "Individual feedback on the written task",
+            "Score kept on file for the sponsor's audit",
+            "Certificate carries the programme title and the credit hours"
+          ],
+          "evidence": [
+            "owner: Assessment and certificate stage, certificate issued on pass with the score on file (06/12/2026)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "who",
+      "type": "cards",
+      "title": "Who trains with ConcreteInfo",
+      "lede": "The programme is written for a job, not for a syllabus. These are the four roles it is written for.",
+      "columns": 4,
+      "evidence": [
+        "owner: The audience for ConcreteInfo technical training, site engineers, plant operators, lab staff, site supervisors and project leadership (06/12/2026)"
+      ],
+      "items": [
+        {
+          "icon": "users",
+          "title": "Site engineers",
+          "body": "QA plans, checklists, ITPs, cube testing and NCR handling, for the engineer who owns the work.",
+          "points": [
+            "Writing a site QA plan against the project specification",
+            "Cube testing and the acceptance check that goes with it",
+            "Raising and closing a non-conformance report"
+          ],
+          "evidence": [
+            "owner: TRN·001 QA/QC for Construction Sites, for engineers and supervisors (06/12/2026)"
+          ]
+        },
+        {
+          "icon": "factory",
+          "title": "Plant and lab teams",
+          "body": "Batching, calibration, mix release, dispatch and cube logs, for the people who run the plant and the QC lab.",
+          "points": [
+            "Calibration checks and what a drifting scale does to the mix",
+            "Mix release, dispatch and the cube log that follows",
+            "Material receipt and specification checks"
+          ],
+          "evidence": [
+            "owner: TRN·005 RMC Plant Operations, for plant operators and QC teams (06/12/2026)"
+          ]
+        },
+        {
+          "icon": "truck",
+          "title": "Site supervisors",
+          "body": "Daily QA, cube logs and the inspection workflow, for the person on the ground every day of the pour.",
+          "points": [
+            "The daily QA routine and what gets recorded",
+            "Cube logs, casting and curing",
+            "The inspection workflow from pour card to close-out"
+          ],
+          "evidence": [
+            "owner: TRN·011 Site Supervisor Programme, practical and role-focused (06/12/2026)"
+          ]
+        },
+        {
+          "icon": "report",
+          "title": "Project leadership",
+          "body": "Quality systems, audit evidence and the decisions that keep a project to the standard it was sold against.",
+          "points": [
+            "Audit planning, evidence gathering and NCR closing",
+            "Reading the cohort's score report and acting on the gaps",
+            "Quality systems that hold after the trainer leaves"
+          ],
+          "evidence": [
+            "owner: TRN·008 Audit Fundamentals (ISO 9001) and the sponsor score report (06/12/2026)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "platform",
+      "type": "split",
+      "nav": "Platform",
+      "title": "Where the training is delivered",
+      "lede": "This is the platform the cohort works on. The programme, the modules and the marked work live here, and a sponsor can read the record.",
+      "evidence": [
+        "lms/lms/doctype/lms_batch/lms_batch.json::LMS Batch",
+        "lms/lms/doctype/lms_course_progress/lms_course_progress.json::LMS Course Progress"
+      ],
+      "items": [
+        {
+          "title": "The course, the batch and the cohort",
+          "body": "A course holds the modules. A batch holds the dates, the timetable and the people. Every learner gets the same programme with their own progress on it, on a phone at the plant or a desk in the office.",
+          "evidence": [
+            "lms/lms/doctype/lms_batch/lms_batch.json::LMS Batch",
+            "lms/lms/doctype/lms_batch_timetable/lms_batch_timetable.json::LMS Batch Timetable",
+            "lms/lms/doctype/lms_course_progress/lms_course_progress.json::LMS Course Progress"
           ],
           "visual": {
             "type": "diagram",
-            "kind": "layers",
-            "alt": "The block types a lesson can hold",
-            "layers": [
+            "kind": "flow",
+            "alt": "From a published course to a learner's own progress",
+            "nodes": [
               {
-                "label": "Words",
-                "items": [
-                  "Headings and text",
-                  "Lists and tables"
-                ]
+                "label": "Course published",
+                "note": "modules in order"
               },
               {
-                "label": "Code",
-                "items": [
-                  "Code blocks",
-                  "Maths"
-                ]
+                "label": "Batch created",
+                "note": "dates and seat count"
               },
               {
-                "label": "Media",
-                "items": [
-                  "Video",
-                  "Audio"
-                ]
+                "label": "Learner enrolled",
+                "note": "the cohort"
               },
               {
-                "label": "Work",
-                "items": [
-                  "Quiz",
-                  "Assignment",
-                  "Programming exercise"
-                ]
+                "label": "Lessons and live classes",
+                "note": "on the timetable"
+              },
+              {
+                "label": "Progress on the dashboard",
+                "note": "per learner"
               }
             ]
           }
         },
         {
-          "title": "Start from what you already have",
-          "body": "Paste Markdown or HTML and it becomes lesson blocks. A question paper becomes a quiz, with the open-ended questions held back for an evaluator to read.",
+          "title": "Marked work, kept as a record",
+          "body": "Every attempt, submission and video watched is written down against the learner, so an assessor marks from the record and the sponsor can read the cohort's score.",
           "evidence": [
-            "skills/frappe-learning/SKILL.md::create_quiz_from_paper"
+            "lms/lms/doctype/lms_quiz_submission/lms_quiz_submission.json::LMS Quiz Submission",
+            "lms/lms/doctype/lms_assignment_submission/lms_assignment_submission.json::LMS Assignment Submission",
+            "lms/lms/doctype/lms_video_watch_duration/lms_video_watch_duration.json::LMS Video Watch Duration"
           ],
           "visual": {
             "type": "diagram",
-            "kind": "flow",
-            "alt": "Markdown in, lesson blocks out",
+            "kind": "hub",
+            "alt": "What the platform keeps against one learner",
+            "centre": "One learner",
             "nodes": [
-              {
-                "label": "Markdown or HTML"
-              },
-              {
-                "label": "Lesson blocks"
-              },
-              {
-                "label": "The lesson is saved",
-                "note": "order and progress stay correct"
-              }
+              "Quiz results",
+              "Assignment verdicts",
+              "Video watch time",
+              "Lesson progress"
             ]
+          }
+        },
+        {
+          "title": "A session recording is protected, not just hosted",
+          "body": "The recording arrives in parts, is transcoded into a three-rung ladder and each segment is encrypted with a key that stays on the server. A learner is handed a playback token bound to their own account, and the picture carries a mark that drifts across it.",
+          "points": [
+            "Three rungs: 1080p, 720p and 480p",
+            "A token authorises one user, one asset, for a short window",
+            "Playlist, segment and key requests are rate limited per user"
+          ],
+          "evidence": [
+            "lms/lms/doctype/lms_media_asset/lms_media_asset.py::chunked upload",
+            "lms/lms/ffmpeg_ladder.py::1080p",
+            "lms/lms/playback_token.py::authorises one user to stream one media asset for a short window"
+          ],
+          "visual": {
+            "type": "image",
+            "src": "visuals/protected-media.svg",
+            "alt": "The path a protected session recording takes, from a chunked upload through the encrypted segments to the marked player"
           }
         }
       ]
@@ -236,304 +466,238 @@
       "id": "assessment",
       "type": "cards",
       "nav": "Assessment",
-      "title": "Marking that mostly marks itself",
-      "lede": "Three kinds of assessment sit in a lesson. Two of them can be marked without a person in the room.",
+      "title": "Tested, not watched",
+      "lede": "A module is not delivered until the participant has been tested on it. Two of the three assessments are marked without a person in the room.",
       "columns": 3,
       "evidence": [
-        "skills/frappe-learning/SKILL.md::three kinds of assessment"
+        "owner: Per-module quiz and final written task, marked by an assessor, score on file for the sponsor (06/12/2026)"
       ],
       "items": [
         {
           "icon": "check",
-          "title": "Quiz",
-          "body": "Choices and short answers are marked the moment the learner submits. Open-ended answers are left for a person.",
+          "title": "Module quiz",
+          "body": "MCQ and short-answer questions answered in the lesson. The score comes back immediately and every attempt is kept.",
           "points": [
-            "Three question types: Choices, User Input, Open Ended",
-            "Free-text answers are matched on a token-sort ratio above 85",
-            "Negative marking, with a marks-to-cut value per wrong answer",
-            "A question limit for a timed paper, and a max-attempts count",
-            "Every attempt is kept with its score, its percentage and each answer"
+            "Marked the moment the learner submits",
+            "Negative marking, a question limit and a max-attempts count",
+            "Every attempt kept with its score, percentage and each answer"
           ],
           "evidence": [
-            "lms/lms/doctype/lms_question/lms_question.json::Open Ended"
+            "lms/lms/doctype/lms_quiz/lms_quiz.json::LMS Quiz",
+            "lms/lms/doctype/lms_quiz_submission/lms_quiz_submission.json::LMS Quiz Submission"
           ]
         },
         {
           "icon": "file",
-          "title": "Assignment",
-          "body": "Set work with a due date. The learner sends it, an evaluator records a verdict, and the comments stay with the submission.",
+          "title": "Written task",
+          "body": "A take-home case study or written task, submitted against the assignment, marked by an assessor with individual feedback.",
           "points": [
-            "Six submission types: Document, PDF, URL, Image, Text, Audio",
-            "Status is Pass, Fail, Not Graded or Not Applicable",
-            "The evaluator and their comments are recorded on the submission",
-            "A course can require the assignment to be passed before the next lesson opens"
+            "Document, PDF, image, text, URL or audio submission",
+            "Verdict recorded as Pass, Fail, Not Graded or Not Applicable",
+            "The evaluator and their comments stay with the submission"
           ],
           "evidence": [
-            "lms/lms/doctype/lms_assignment/lms_assignment.json::Audio"
+            "lms/lms/doctype/lms_assignment/lms_assignment.json::LMS Assignment",
+            "lms/lms/doctype/lms_assignment_submission/lms_assignment_submission.json::LMS Assignment Submission"
           ]
-        },
-        {
-          "icon": "code",
-          "title": "Programming exercise",
-          "body": "A problem statement, starter code and a set of test cases. The learner writes the code in the browser and each case is checked against its expected output.",
-          "points": [
-            "Python and JavaScript run in the browser today",
-            "A hidden test case never hands its expected output over",
-            "Every attempt is kept with the code and the per-case results",
-            "The submission passes only when every case passes"
-          ],
-          "evidence": [
-            "skills/frappe-learning/SKILL.md::LMS Programming Exercise Submission"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "records",
-      "type": "table",
-      "nav": "Records",
-      "title": "What the platform writes down",
-      "lede": "Each of these is a document in the site's own database, and they link to one another. A question about one learner can be answered from them without asking three people.",
-      "columns": [
-        "Record",
-        "Written by",
-        "What it settles"
-      ],
-      "evidence": [
-        "skills/frappe-learning/SKILL.md::A Learning site is a set of documents"
-      ],
-      "items": [
-        {
-          "cells": [
-            "LMS Course Progress",
-            "The learner",
-            "Which lessons are done, and the percentage of the course"
-          ],
-          "evidence": [
-            "skills/frappe-learning/SKILL.md::LMS Course Progress"
-          ]
-        },
-        {
-          "cells": [
-            "LMS Quiz Submission",
-            "The learner",
-            "The score, the percentage and every answer given"
-          ],
-          "evidence": [
-            "skills/frappe-learning/SKILL.md::LMS Quiz Submission"
-          ]
-        },
-        {
-          "cells": [
-            "LMS Assignment Submission",
-            "The learner, then the evaluator",
-            "The verdict, the mark and the comments"
-          ],
-          "evidence": [
-            "skills/frappe-learning/SKILL.md::LMS Assignment Submission"
-          ]
-        },
-        {
-          "cells": [
-            "LMS Point Event",
-            "The platform",
-            "The points earned, once per event"
-          ],
-          "evidence": [
-            "lms/lms/points.py::lesson_complete"
-          ]
-        },
-        {
-          "cells": [
-            "LMS Certificate Evaluation",
-            "The evaluator",
-            "The rating and the verdict the certificate rests on"
-          ],
-          "evidence": [
-            "skills/frappe-learning/SKILL.md::LMS Certificate Evaluation"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "batches",
-      "type": "split",
-      "nav": "Batches",
-      "title": "Run the batch, not only the course",
-      "lede": "A course teaches anyone who enrolls in it. A batch is a cohort with dates, a timetable, a seat count and people who meet.",
-      "evidence": [
-        "skills/frappe-learning/SKILL.md::LMS Batch Enrollment"
-      ],
-      "items": [
-        {
-          "title": "A timetable, not a reminder",
-          "body": "Slots on the batch timetable carry a date, a start and an end time, and they point at the lesson, the live class or the assessment they belong to.",
-          "evidence": [
-            "lms/lms/doctype/lms_batch_timetable/lms_batch_timetable.json::LMS Batch Timetable"
-          ],
-          "visual": {
-            "type": "diagram",
-            "kind": "flow",
-            "alt": "A timetable slot linked to what it belongs to",
-            "nodes": [
-              {
-                "label": "A slot on the timetable",
-                "note": "date, start, end"
-              },
-              {
-                "label": "The lesson",
-                "note": "or the live class"
-              },
-              {
-                "label": "Or the assessment",
-                "note": "linked to the slot"
-              }
-            ]
-          }
-        },
-        {
-          "title": "Live classes with attendance",
-          "body": "A live class holds the meeting link, the join details and the recording setting, and the attendance of everyone who joined it. Zoom and Google Meet are both wired in.",
-          "evidence": [
-            "lms/lms/doctype/lms_batch/lms_batch.py::create_live_class",
-            "lms/lms/doctype/lms_batch/lms_batch.py::create_google_meet_live_class"
-          ],
-          "visual": {
-            "type": "diagram",
-            "kind": "hub",
-            "centre": "A live class",
-            "alt": "What a live class holds",
-            "nodes": [
-              "Meeting link",
-              "Join details",
-              "Attendees",
-              "Recording"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "media",
-      "type": "split",
-      "nav": "Media",
-      "title": "Video and documents that stay put",
-      "lede": "Course material is often the thing a company cannot hand out. The media pipeline is built so that a learner watches and reads, and cannot walk away with the file.",
-      "evidence": [
-        "lms/lms/ffmpeg_ladder.py::AES-128 HLS transcode ladder"
-      ],
-      "items": [
-        {
-          "title": "The video is transcoded, encrypted and served in segments",
-          "body": "The upload arrives in parts, the file is transcoded into a three-rung ladder, and each segment is encrypted with a key that stays on the server. A learner is handed a playback token bound to their own account, and the picture carries a mark that drifts across it.",
-          "points": [
-            "6 MiB parts, up to 4 GiB in one upload",
-            "Three rungs: 1080p, 720p and 480p",
-            "One endpoint may read the key, and it is the key endpoint",
-            "Playlist, segment and key requests are rate limited per user"
-          ],
-          "visual": {
-            "type": "image",
-            "src": "visuals/protected-media.svg",
-            "alt": "The path a protected video takes, from a chunked upload through the encrypted segments to the watermarked player"
-          }
-        },
-        {
-          "title": "The document carries the reader's name",
-          "body": "A protected document is converted to PDF when it arrives as an office file, and the copy a learner opens carries a tiled mark with their name and email. Whether it may be downloaded is a separate switch, and every download is written to a log.",
-          "points": [
-            "PDF, image, office and HTML documents",
-            "A tiled grey mark at about 12 per cent opacity",
-            "Only the name and the email go into the mark",
-            "Downloads are recorded against the document and the member"
-          ],
-          "evidence": [
-            "lms/lms/pdf_watermark.py::grey at ~12% opacity",
-            "lms/lms/doctype/lms_download_log/lms_download_log.json::LMS Download Log"
-          ],
-          "visual": {
-            "type": "diagram",
-            "kind": "flow",
-            "alt": "A document arrives, is converted, stamped and served",
-            "nodes": [
-              {
-                "label": "The file arrives",
-                "note": "office files convert to PDF"
-              },
-              {
-                "label": "Stamped for the reader",
-                "note": "name and email, tiled"
-              },
-              {
-                "label": "Served to the learner",
-                "note": "downloads are logged"
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "roles",
-      "type": "cards",
-      "title": "Four roles, and what each one can do",
-      "lede": "The learning roles carry no desk access. A person who only teaches does not get to see the billing.",
-      "columns": 4,
-      "evidence": [
-        "lms/install.py::Course Creator"
-      ],
-      "items": [
-        {
-          "icon": "users",
-          "title": "Moderator",
-          "body": "Manages everything: all courses, batches, members and roles. It is also the role that opens the protected media upload path."
-        },
-        {
-          "icon": "file",
-          "title": "Course Creator",
-          "body": "Makes courses, and edits only the courses where they are an instructor. Cannot make a batch."
-        },
-        {
-          "icon": "check",
-          "title": "Batch Evaluator",
-          "body": "Makes batches, adds students, and records the evaluations and certificates for the courses they evaluate."
-        },
-        {
-          "icon": "target",
-          "title": "LMS Student",
-          "body": "The role every new user gets. Reads published content, enrolls themselves, and takes the quizzes, assignments and exercises."
-        }
-      ]
-    },
-    {
-      "id": "platform",
-      "type": "cards",
-      "title": "The parts that keep it honest",
-      "lede": "Four things that decide whether a piece of content can be opened, and by whom.",
-      "columns": 4,
-      "evidence": [
-        "lms/lms/permissions.py::enrollment_is_current"
-      ],
-      "items": [
-        {
-          "icon": "lock",
-          "title": "The check is at the API",
-          "body": "Access is decided by the permission helpers on the server, not by hiding a button in the page. Hiding a control is not a lock."
-        },
-        {
-          "icon": "clock",
-          "title": "Enrolments end on their own",
-          "body": "An enrolment carries an access_until date. Once it has passed the check fails closed, and a batch can set the date for everyone it enrols."
         },
         {
           "icon": "shield",
-          "title": "Media requests are capped",
-          "body": "The playlist, the segments and the key each carry their own per-user rate limit, so one account cannot pull the whole library."
+          "title": "Sponsor score report",
+          "body": "The cohort's scores, strengths and gaps handed to the sponsor at the close, with the follow-up actions written down.",
+          "points": [
+            "Per-learner verdicts and the assessment they came from",
+            "Aggregate picture of the cohort, not just a pass rate",
+            "Written by the assessor, not generated from attendance"
+          ],
+          "evidence": [
+            "lms/lms/doctype/lms_certificate_evaluation/lms_certificate_evaluation.json::LMS Certificate Evaluation",
+            "owner: Sponsor score report, per-cohort strengths, gaps and follow-up actions (06/12/2026)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "deliverables",
+      "type": "table",
+      "nav": "What you get",
+      "title": "What the cohort receives",
+      "lede": "Editable material, not a watermarked PDF. The sponsor can roll it into its own induction and its own LMS without asking.",
+      "columns": [
+        "Deliverable",
+        "What it is"
+      ],
+      "evidence": [
+        "owner: The nine deliverables every ConcreteInfo programme ships with (06/12/2026)"
+      ],
+      "items": [
+        {
+          "cells": [
+            "Slide deck",
+            "Editable PPTX per module, sponsor logo customisable"
+          ],
+          "evidence": [
+            "owner: DOC·TRN·001 Slide Deck (Source), editable PPTX per module (06/12/2026)"
+          ]
         },
         {
-          "icon": "bell",
-          "title": "Work runs on a schedule",
-          "body": "Reminder emails, cache sweeps and the daily jobs are driven by the site's scheduler rather than by somebody remembering to run them."
+          "cells": [
+            "Participant workbook",
+            "Bound workbook with note space, formula sheet and worked examples"
+          ],
+          "evidence": [
+            "owner: DOC·WBK·002 Participant Workbook (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Code-clause index",
+            "The IS, ACI and BS clauses cited per slide, for later audit"
+          ],
+          "evidence": [
+            "owner: DOC·IDX·003 Code-Clause Index (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Quiz pack",
+            "MCQ and short-answer questions with the answer key"
+          ],
+          "evidence": [
+            "owner: DOC·CHK·004 Per-Module Quiz Pack (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Final assessment and marking",
+            "Written task or case study, marked by an assessor with feedback"
+          ],
+          "evidence": [
+            "owner: DOC·FNL·005 Final Assessment + Marking (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Session recordings",
+            "Every live session as MP4, for absentees and refreshers"
+          ],
+          "evidence": [
+            "owner: DOC·REC·006 Session Recordings, supplied as MP4 (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Certificate",
+            "Issued on pass, signed by the trainer, with programme title and credit hours"
+          ],
+          "evidence": [
+            "owner: DOC·CRT·007 Certificate (Course-Completion), issued on pass (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Sponsor score report",
+            "Cohort scores, strengths and gaps, with follow-up actions"
+          ],
+          "evidence": [
+            "owner: DOC·RPT·008 Sponsor Score Report (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Re-entry refresher",
+            "A 90-day session after the programme, for what the field threw back"
+          ],
+          "evidence": [
+            "owner: DOC·FOL·009 Re-Entry Refresher, 90-day post-program session (06/12/2026)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "record",
+      "type": "table",
+      "title": "Who has taken the training",
+      "lede": "A selection of recent external training and speaking engagements. The full record is in the ConcreteInfo Capability Brief 2026.",
+      "columns": [
+        "Engagement",
+        "Format"
+      ],
+      "evidence": [
+        "owner: The ConcreteInfo training and speaking delivery record from the Capability Brief 2026 section 18 (06/12/2026)"
+      ],
+      "items": [
+        {
+          "cells": [
+            "Shree Cements Ltd, Beawar, Rajasthan",
+            "On-site, two-day technical training"
+          ],
+          "evidence": [
+            "owner: Shree Cements Ltd, Beawar (Rajasthan), two-day technical training programme, on-site (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "Shree Cements Ltd, Baloda Bazar, Chhattisgarh",
+            "On-site, two-day technical training"
+          ],
+          "evidence": [
+            "owner: Shree Cements Ltd, Baloda Bazar (Chhattisgarh), two-day technical training programme (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "A leading infrastructure and construction group",
+            "On-site and online, quality month, multiple sessions"
+          ],
+          "evidence": [
+            "owner: A leading infrastructure and construction group, quality month, multiple training sessions, on-site and online (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "A major infrastructure project",
+            "On-site, specialist QA/QC training"
+          ],
+          "evidence": [
+            "owner: A major infrastructure project, specialist QA/QC training engagement, on-site (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "ACC Limited",
+            "Internal, trainings for team members"
+          ],
+          "evidence": [
+            "owner: ACC Limited, trainings for internal team members (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "UltraTech Cement Ltd",
+            "Webinars and technical meets"
+          ],
+          "evidence": [
+            "owner: UltraTech Cement Ltd, speaker, webinars and technical meets (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "ACI Indian Chapter, Mumbai",
+            "Conference speaker"
+          ],
+          "evidence": [
+            "owner: ACI Indian Chapter, Mumbai, conference speaker (06/12/2026)"
+          ]
+        },
+        {
+          "cells": [
+            "ICI Pune Centre and ICI Ghaziabad",
+            "Technical sessions"
+          ],
+          "evidence": [
+            "owner: ICI Pune Centre and ICI Ghaziabad, speaker, technical sessions (06/12/2026)"
+          ]
         }
       ]
     },
@@ -541,38 +705,55 @@
       "id": "faq",
       "type": "faq",
       "nav": "FAQ",
-      "title": "Questions worth answering first",
+      "title": "Before you enrol",
       "evidence": [
-        "skills/frappe-learning/SKILL.md::System Manager alone is not enough"
+        "owner: The pre-enrolment questions answered on the ConcreteInfo technical training page (06/12/2026)"
       ],
       "items": [
         {
-          "q": "Who can build a course?",
-          "a": "A Course Creator makes courses and edits the courses where they are an instructor, and cannot make a batch. A Batch Evaluator makes batches and records the evaluations and certificates. A Moderator manages every course, batch, member and role. Holding System Manager is not enough on its own, because the course and batch methods check for the Moderator role or an instructor row."
+          "q": "Are the sessions live or recorded?",
+          "a": "Both. Modules are scheduled live, typically ninety minutes, with the trainer present for questions, and every session is recorded for anyone who misses a slot. Hand-outs and quizzes are paced to the live delivery.",
+          "evidence": [
+            "owner: Live 90-minute modules, recorded for participants who miss a slot (06/12/2026)"
+          ]
         },
         {
-          "q": "Can somebody read the catalogue without an account?",
-          "a": "Yes, while the site's allow_guest_access setting is on. The catalogue and the counts answer a guest. Opening the lesson content, taking a quiz and sending an assignment still need a signed-in learner."
+          "q": "How do I log in?",
+          "a": "Your cohort coordinator registers you and gives you the email address to use. Sign in with that address and everything for the programme is on your dashboard: the modules, the sessions on the timetable, the marked work and the certificate.",
+          "evidence": [
+            "lms/lms/doctype/lms_batch_enrollment/lms_batch_enrollment.json::LMS Batch Enrollment",
+            "lms/lms/doctype/lms_enrollment/lms_enrollment.json::LMS Enrollment"
+          ]
         },
         {
-          "q": "When is a certificate issued?",
-          "a": "A course certificate needs three things: the learner is enrolled, the course has certification turned on, and the progress has reached 100 per cent. A batch certificate is generated from the batch, and it rests on the evaluations the evaluator recorded against it."
+          "q": "Do I get a certificate, and what is it worth?",
+          "a": "A course-completion certificate signed by the trainer, carrying the programme title and the credit hours, issued after the module quizzes and the written task are marked. It is a sponsor-grade record of training and assessment, not a government-issued licence.",
+          "evidence": [
+            "owner: Course-completion certificate issued on pass, a sponsor-grade proof of attendance and assessment pass (06/12/2026)",
+            "lms/lms/doctype/lms_certificate/lms_certificate.json::LMS Certificate"
+          ]
         },
         {
-          "q": "Can a learner keep a copy of the video?",
-          "a": "The source file has no route to it. A learner receives a playback token that is bound to their account and valid for 300 seconds, and the segments come back encrypted. The picture carries a mark that drifts across it."
+          "q": "Can the programme be built around our project and our ITPs?",
+          "a": "Yes. A corporate programme starts with a discovery call and ends with content built around your own ITPs, acceptance criteria and project constraints. No off-the-shelf slide decks.",
+          "evidence": [
+            "owner: TRN·012 Custom Corporate Programs, built around the client's ITPs and acceptance criteria (06/12/2026)"
+          ]
         },
         {
-          "q": "What happens when an enrolment runs out?",
-          "a": "Enrolments carry an access_until date, and the check fails closed once it has passed. A batch can set that date for everyone it enrols, which is what keeps a paid cohort from rolling on forever."
+          "q": "How many people do you need for a cohort?",
+          "a": "An online cohort needs at least eight participants to be viable. On site, the minimum is usually twelve, because a working group is worth more than a private lecture. Below that it is served as a one-to-one mentoring engagement.",
+          "evidence": [
+            "owner: Minimum cohort size, eight online and twelve on-site (06/12/2026)"
+          ]
         }
       ]
     },
     {
       "id": "cta",
       "type": "cta",
-      "title": "Put the training where the record is",
-      "lede": "Sign in to reach the catalogue, or write to ConcreteInfo about running a batch for your site, your plant or your laboratory.",
+      "title": "Ask for a programme outline",
+      "lede": "Tell us the audience, the headcount and the outcome you need. We will come back with a proposed programme outline within 48 hours. If a cohort is already running, sign in and pick up where you left off.",
       "actions": [
         {
           "label": "Sign in",
@@ -580,238 +761,106 @@
           "style": "primary"
         },
         {
-          "label": "Browse courses",
-          "href": "/lms/courses",
+          "label": "Request a programme",
+          "href": "https://www.concreteinfo.in/contact.html",
           "style": "outline"
         }
       ]
     }
   ],
   "brochure": {
-    "intro": "This brochure carries the detail behind the home page: how the platform is put together, what each module holds, what it connects to, and the order of work for a course owner.",
-    "closing": "ConcreteInfo builds and runs the training for the construction industry: mix design and testing, admixture management, curve fitting, and the learning that carries the method into the field.",
+    "intro": "ConcreteInfo has run technical training for the construction industry since 2018: twelve programmes, 130 hours of curriculum, delivered live online or on site and marked by an assessor. This is the platform that cohort trains on.",
+    "closing": "Tell us the audience, the headcount and the outcome you need, and we will come back with a proposed programme outline within 48 hours.",
     "sections": [
       {
-        "id": "architecture",
-        "type": "visual",
-        "title": "How it is put together",
-        "lede": "The platform is a Frappe application. Everything a learner does is a document in the site's database, reached through whitelisted methods that check permission before they answer.",
-        "evidence": [
-          "skills/frappe-learning/SKILL.md::A Learning site is a set of documents"
-        ],
-        "visual": {
-          "type": "diagram",
-          "kind": "layers",
-          "alt": "The layers of the platform",
-          "layers": [
-            {
-              "label": "What the learner sees",
-              "items": [
-                "Catalogue and course pages",
-                "Lesson player and quizzes",
-                "Live classes and the leaderboard"
-              ]
-            },
-            {
-              "label": "The methods",
-              "items": [
-                "Whitelisted API on the server",
-                "Permission helpers decide the answer"
-              ]
-            },
-            {
-              "label": "The records",
-              "items": [
-                "Courses, batches, lessons",
-                "Submissions, evaluations, certificates"
-              ]
-            },
-            {
-              "label": "The site",
-              "items": [
-                "Database, cache and queue",
-                "Scheduler for the daily work"
-              ]
-            }
-          ]
-        }
-      },
-      {
-        "id": "modules",
-        "type": "table",
-        "title": "The modules and what each one holds",
-        "columns": [
-          "Module",
-          "What it holds"
-        ],
-        "evidence": [
-          "skills/frappe-learning/SKILL.md::A Learning site is a set of documents"
-        ],
-        "items": [
-          {
-            "cells": [
-              "Course",
-              "Title, chapters, lessons, instructors, pricing, certification and publishing state"
-            ],
-            "evidence": [
-              "lms/lms/doctype/lms_course/lms_course.json::LMS Course"
-            ]
-          },
-          {
-            "cells": [
-              "Batch",
-              "Dates, courses, timetable, assessments, seat count, certification and evaluation"
-            ],
-            "evidence": [
-              "lms/lms/doctype/lms_batch/lms_batch.json::LMS Batch"
-            ]
-          },
-          {
-            "cells": [
-              "Live class",
-              "Meeting link, join details, attendees, recording setting and invitation state"
-            ],
-            "evidence": [
-              "lms/lms/doctype/lms_live_class/lms_live_class.json::LMS Live Class"
-            ]
-          },
-          {
-            "cells": [
-              "Program",
-              "An ordered set of courses, with progress rolled up to the member"
-            ],
-            "evidence": [
-              "lms/lms/doctype/lms_program/lms_program.json::LMS Program"
-            ]
-          },
-          {
-            "cells": [
-              "Assessment",
-              "A quiz, an assignment or a programming exercise, each with its own submissions"
-            ],
-            "evidence": [
-              "skills/frappe-learning/SKILL.md::three kinds of assessment"
-            ]
-          },
-          {
-            "cells": [
-              "Certificate",
-              "The learner, the course or batch, the evaluator, the template and the dates"
-            ],
-            "evidence": [
-              "skills/frappe-learning/SKILL.md::LMS Certificate Evaluation"
-            ]
-          },
-          {
-            "cells": [
-              "Media asset",
-              "The uploaded file, its kind, its status, its size and its duration"
-            ],
-            "evidence": [
-              "lms/lms/doctype/lms_media_asset/lms_media_asset.json::LMS Media Asset"
-            ]
-          },
-          {
-            "cells": [
-              "Payment",
-              "The member, the amount and currency, the document paid for, the coupon and whether it came in"
-            ],
-            "evidence": [
-              "lms/lms/doctype/lms_payment/lms_payment.json::LMS Payment"
-            ]
-          },
-          {
-            "cells": [
-              "Points and badges",
-              "A points rule per event, an append-only ledger and badge rules that grant once"
-            ],
-            "evidence": [
-              "lms/lms/doctype/lms_point_rule/lms_point_rule.json::LMS Point Rule",
-              "lms/lms/doctype/lms_badge/lms_badge.json::LMS Badge"
-            ]
-          },
-          {
-            "cells": [
-              "Quiz violation log",
-              "Proctoring events during an attempt, kept with the attempt"
-            ],
-            "evidence": [
-              "lms/lms/doctype/lms_quiz_violation_log/lms_quiz_violation_log.json::LMS Quiz Violation Log"
-            ]
-          }
-        ]
-      },
-      {
-        "id": "integrations",
+        "id": "standards",
         "type": "chips",
-        "title": "What it connects to",
-        "lede": "The parts of the platform that reach outside the site, and the standards it reads.",
+        "title": "The codes the material cites",
+        "lede": "Every recommendation in the slide deck traces back to a named clause, and the index of those clauses goes to the participant with the workbook.",
         "evidence": [
-          "lms/lms/doctype/lms_zoom_settings/lms_zoom_settings.json::LMS Zoom Settings",
-          "lms/lms/doctype/lms_google_meet_settings/lms_google_meet_settings.json::LMS Google Meet Settings"
+          "owner: The codes ConcreteInfo training cites, IS 456, IS 10262, ACI 318, ISO 9001 and CONQUAS among them (06/12/2026)"
         ],
         "items": [
           {
-            "title": "Zoom"
+            "title": "IS 456"
           },
           {
-            "title": "Google Meet"
+            "title": "IS 10262"
           },
           {
-            "title": "Google Calendar"
+            "title": "ACI 318"
           },
           {
-            "title": "Razorpay"
+            "title": "ISO 9001"
           },
           {
-            "title": "Coupons"
+            "title": "CONQUAS"
           },
           {
-            "title": "GST invoices"
+            "title": "IS 516"
           },
           {
-            "title": "SCORM packages"
+            "title": "IS 383"
           },
           {
-            "title": "Email"
+            "title": "IS 1199"
           },
           {
-            "title": "LibreOffice conversion"
+            "title": "ACI 224R"
           },
           {
-            "title": "ffmpeg transcoding"
+            "title": "BS 8500"
+          },
+          {
+            "title": "NRMCA CTI"
+          },
+          {
+            "title": "IS 455"
           }
         ]
       },
       {
-        "id": "checklist",
-        "type": "steps",
+        "id": "sponsors",
+        "type": "cards",
+        "title": "Who we deliver to",
+        "lede": "Organisations that send a cohort, and what the sponsor gets at the close of it.",
+        "columns": 2,
         "brochure_only": true,
-        "title": "Before you open the doors",
-        "lede": "The order that works when a course owner sets this up for a cohort.",
         "evidence": [
-          "skills/frappe-learning/SKILL.md::A Learning site is a set of documents"
+          "owner: The client segments ConcreteInfo delivers training to, cement manufacturers, ready-mix producers, developers, EPC and civil contractors (06/12/2026)"
         ],
         "items": [
           {
-            "title": "Set the people and their roles",
-            "body": "Give the instructors the Course Creator role and the evaluators the Batch Evaluator role before any content exists, so nobody needs the Moderator role to teach or to assess."
+            "icon": "factory",
+            "title": "Cement manufacturers",
+            "body": "Material and SCM practice, plant quality systems and the training a technical team needs when a plant is commissioned or audited.",
+            "evidence": [
+              "owner: Cement manufacturers among the client segments served (06/12/2026)"
+            ]
           },
           {
-            "title": "Write the course",
-            "body": "Chapters, lessons and the media in them. A lesson can be written from Markdown, and a quiz from a question paper."
+            "icon": "truck",
+            "title": "Ready-mix producers",
+            "body": "Plant operations, lab management and the cube and dispatch records an RMC quality manager is asked for.",
+            "evidence": [
+              "owner: Ready-mix concrete producers among the client segments served (06/12/2026)"
+            ]
           },
           {
-            "title": "Put the work in",
-            "body": "A quiz, an assignment or a programming exercise against the lessons that teach it, so progress and assessment meet in one place."
+            "icon": "cube",
+            "title": "EPC and civil contractors",
+            "body": "Site QA/QC for the engineers and supervisors who carry the specification through to the pour.",
+            "evidence": [
+              "owner: EPC and civil contractors among the client segments served (06/12/2026)"
+            ]
           },
           {
-            "title": "Open the batch",
-            "body": "Dates, the timetable, the seat count, and the live classes with their meeting links."
-          },
-          {
-            "title": "Enrol, teach, evaluate, certify",
-            "body": "The evaluator records each evaluation, and the certificate is issued against those evaluations rather than against a date."
+            "icon": "ruler",
+            "title": "Developers and consultants",
+            "body": "Quality systems, audit evidence and trained staff for a project that has to meet its own specification.",
+            "evidence": [
+              "owner: Real estate developers and project management consultants among the client segments served (06/12/2026)"
+            ]
           }
         ]
       }
@@ -820,16 +869,16 @@
   "footer": {
     "links": [
       {
+        "label": "Programme catalogue",
+        "href": "https://www.concreteinfo.in/services/technical-training.html"
+      },
+      {
         "label": "Courses",
         "href": "/lms/courses"
       },
       {
         "label": "Batches",
         "href": "/lms/batches"
-      },
-      {
-        "label": "Programs",
-        "href": "/lms/programs"
       },
       {
         "label": "Sign in",
