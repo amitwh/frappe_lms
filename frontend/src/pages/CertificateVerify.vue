@@ -26,7 +26,7 @@
 						type="text"
 						autocomplete="off"
 						spellcheck="false"
-						class="w-full border border-outline-gray-2 rounded-md px-3 py-2 font-mono text-sm focus:outline-none focus:border-outline-gray-3"
+						class="w-full border border-outline-gray-2 rounded-5 px-3 py-2 font-mono text-sm focus:outline-none focus:border-outline-gray-3"
 						:placeholder="__('Paste the code')"
 					/>
 				</div>
