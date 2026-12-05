@@ -366,11 +366,7 @@ def can_view_document(asset_name: str, user: str) -> bool:
 	Phase B fix wave rewrote this join once already).
 	"""
 	# Lazy for the module's import contract (see the docstring up top).
-	from lms.lms.api_media import (
-		_authorized_courses,
-		_enrolled_in_published_course,
-		_instructor_of_any,
-	)
+	from lms.lms.api_media import _authorized_courses, _instructor_of_any
 	from lms.lms.permissions import asset_is_released
 	from lms.lms.utils import has_moderator_role
 
@@ -386,13 +382,13 @@ def can_view_document(asset_name: str, user: str) -> bool:
 		return False
 	if _instructor_of_any(user, courses):
 		return True
-	if not _enrolled_in_published_course(user, courses):
+	authorized = _authorized_courses(user, courses)
+	if not authorized:
 		return False
 	# The enrollment opens the asset, so a lesson that has not been released yet must
 	# not hand over its bytes. The release is judged on the courses the enrollment
 	# actually opened, so a sibling course that shares the file cannot open this
 	# one early.
-	authorized = _authorized_courses(user, courses)
 	return asset_is_released(asset_name, user=user, courses=authorized)
 
 

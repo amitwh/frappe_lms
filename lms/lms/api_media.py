@@ -513,7 +513,8 @@ def can_play_media(asset_name: str, user: str) -> bool:
 		return False
 	if _instructor_of_any(user, courses):
 		return True
-	if not _enrolled_in_published_course(user, courses):
+	authorized = _authorized_courses(user, courses)
+	if not authorized:
 		return False
 	# The enrollment opens the asset, so a lesson that has not been released yet must
 	# not hand over its bytes. The release is judged on the courses the enrollment
@@ -521,7 +522,6 @@ def can_play_media(asset_name: str, user: str) -> bool:
 	# one early.
 	from lms.lms.permissions import asset_is_released
 
-	authorized = _authorized_courses(user, courses)
 	return asset_is_released(asset_name, user=user, courses=authorized)
 
 
