@@ -98,6 +98,8 @@ th,td{text-align:left;padding:13px 16px;border-bottom:1px solid var(--line);vert
 thead th{background:var(--brand);color:#fff;font-weight:700;font-size:.82rem}
 tbody tr:last-child>*{border-bottom:0}
 tbody th{font-weight:600;color:var(--head)}
+tbody th a{color:inherit;text-decoration:underline;text-decoration-color:var(--brand);text-underline-offset:3px}
+tbody th a:hover{color:var(--brand)}
 .compare .was{color:var(--muted)}
 .compare .now{background:var(--tint)}
 

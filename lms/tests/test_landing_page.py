@@ -61,6 +61,35 @@ class TestLandingPage(UnitTestCase):
 		]
 		self.assertTrue(brochures, "the brochure PDF is missing from lms/public/homepage")
 
+	def test_every_programme_on_the_page_links_to_its_course(self):
+		"""The programme table links into the LMS, and the links are the courses.
+
+		The table names the twelve programmes the way the marketing catalogue
+		does; the courses they point at are the ones the seeder writes from the
+		programme sources. So a programme that is renamed, or a link that drifts,
+		has to fail here rather than on the page.
+		"""
+		from lms.lms.training_source import parse_programme
+		from lms.lms.utils import slugify
+
+		directory = self._app_file("lms", "training")
+		self.assertTrue(os.path.isdir(directory), "the programme sources are not in the app")
+
+		expected = {}
+		for name in sorted(os.listdir(directory)):
+			if not name.endswith(".md") or ".quiz." in name:
+				continue
+			with open(os.path.join(directory, name), encoding="utf-8") as fh:
+				programme = parse_programme(fh.read())
+			expected[slugify(programme["title"])] = programme["title"]
+
+		links = set(re.findall(r'href="/lms/courses/([^"]+)"', self._landing_html()))
+		self.assertEqual(
+			links,
+			set(expected),
+			"the landing page's programme links do not match the programme courses",
+		)
+
 	def test_the_guest_gets_the_marketing_page_and_a_user_their_dashboard(self):
 		"""The site root is the front door, and it has to serve two cases.
 
