@@ -156,6 +156,8 @@ permission_query_conditions = {
 	"LMS Programming Exercise Submission": "lms.lms.permissions.programming_exercise_submission_query_conditions",
 	"LMS Lesson Question": "lms.lms.permissions.lesson_question_query_conditions",
 	"LMS Lesson Answer": "lms.lms.permissions.lesson_answer_query_conditions",
+	"LMS Media Asset": "lms.lms.permissions.asset_query_conditions",
+	"LMS Document Asset": "lms.lms.permissions.asset_query_conditions",
 }
 
 has_permission = {
@@ -184,6 +186,8 @@ has_permission = {
 	"LMS Programming Exercise Submission": "lms.lms.permissions.assessment_submission_has_permission",
 	"LMS Lesson Question": "lms.lms.permissions.lesson_qa_has_permission",
 	"LMS Lesson Answer": "lms.lms.permissions.lesson_qa_has_permission",
+	"LMS Media Asset": "lms.lms.permissions.asset_has_permission",
+	"LMS Document Asset": "lms.lms.permissions.asset_has_permission",
 }
 
 # DocType Class

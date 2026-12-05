@@ -2109,3 +2109,77 @@ def validate_filed_for_self(doc, fieldname: str):
 		frappe.PermissionError,
 		title=_("Cannot submit for another user"),
 	)
+
+
+# --- Protected assets -------------------------------------------------------
+#
+# LMS Media Asset and LMS Document Asset are the bookkeeping rows of the
+# protected-video and protected-document pipelines. Their contents are served
+# through the entitlement-checked endpoints in api_media.py and api_documents.py,
+# never through these rows. The rows still name the original file, its owner,
+# its size and its private path, so only the account that uploaded a row may
+# read it: the DocPerm grant every LMS Student holds (read, report, export) is
+# narrowed here rather than in the doctype.
+
+# The field naming the uploader, and the field it falls back to when empty.
+ASSET_UPLOADER_FIELDS = {
+	"LMS Media Asset": ("owner_user", "owner"),
+	"LMS Document Asset": ("owner",),
+}
+
+
+def asset_has_permission(doc, ptype="read", user=None) -> bool:
+	"""Single-document counterpart of :func:`asset_query_conditions`: only the
+	uploader, a Moderator or a site administrator may open an asset row."""
+	user = user or frappe.session.user
+	if is_site_administrator(user) or has_moderator_role(user):
+		return True
+	return _asset_uploader(doc) == user
+
+
+def asset_query_conditions(user=None, doctype=None) -> str:
+	"""List-read counterpart of :func:`asset_has_permission`, as SQL: the rows the
+	user uploaded. A Moderator or a site administrator sees every row."""
+	user = user or frappe.session.user
+	if is_site_administrator(user) or has_moderator_role(user):
+		return ""
+	if doctype not in ASSET_UPLOADER_FIELDS:
+		# "" is the list engine's spelling of "no restriction", so a doctype this
+		# function does not gate has to refuse explicitly rather than by accident.
+		return "1 = 0"
+	return _render(_asset_read_condition(doctype, user))
+
+
+def _asset_uploader(doc) -> str:
+	"""The account that uploaded an asset row, as the database holds it.
+
+	LMS Media Asset names its uploader in `owner_user`; LMS Document Asset has only
+	frappe's standard `owner`, which is the account that inserted the row. A saved
+	row is judged by its stored values, so a save cannot move it into the caller's
+	reach.
+	"""
+	fields = ASSET_UPLOADER_FIELDS.get(doc.doctype)
+	if not fields:
+		return ""
+	if doc.is_new():
+		values = {field: doc.get(field) for field in fields}
+	else:
+		values = frappe.db.get_value(doc.doctype, doc.name, list(fields), as_dict=True) or {}
+	for field in fields:
+		if values.get(field):
+			return values[field]
+	return ""
+
+
+def _asset_read_condition(doctype: str, user: str):
+	"""The SQL that keeps an asset row to the account that uploaded it."""
+	table = frappe.qb.DocType(doctype)
+	member = LiteralValue(frappe.db.escape(user))
+	primary, *fallbacks = ASSET_UPLOADER_FIELDS[doctype]
+	condition = table[primary] == member
+	for fallback in fallbacks:
+		# The uploader field is empty on a row that predates it: the standard
+		# `owner` then names the uploader.
+		empty = table[primary].isnull() | (table[primary] == "")
+		condition = Bracket(condition | (empty & (table[fallback] == member)))
+	return condition
