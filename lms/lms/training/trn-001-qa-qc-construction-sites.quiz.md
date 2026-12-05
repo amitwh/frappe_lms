@@ -44,11 +44,11 @@ passing: 70
 > Explanation: An NCR closed with only a repair has learned nothing. The preventive action is the part that is skipped in practice, and it is the part that prevents the same cause from producing the next NCR.
 
 ## Q7. A site engineer is asked to record the nominal cover to reinforcement where the working drawing does not state it. What should the inspection and test plan carry? (marks: 2)
-- [x] The nominal cover from IS 456 Cl. 26 with the tolerance — 40 mm or the bar diameter, whichever is less, plus or minus 5 mm for bars up to 12 mm and plus or minus 10 mm for bars over 12 mm
+- [x] The nominal cover from IS 456 Cl. 26.4 with the tolerance — 40 mm or the bar diameter, whichever is less, plus or minus 5 mm for bars up to 12 mm and plus or minus 10 mm for bars over 12 mm
 - [ ] 25 mm nominal cover with no tolerance
 - [ ] 50 mm nominal cover, as a conservative default
 - [ ] 40 mm nominal cover with no tolerance
-> Explanation: A criterion with no number cannot be defended. Where the drawing is silent, the ITP must state the nominal cover from IS 456 Cl. 26 and the tolerance, and the cover spacers are checked against that figure before the pour.
+> Explanation: A criterion with no number cannot be defended. Where the drawing is silent, the ITP must state the nominal cover from IS 456 Cl. 26.4 and the tolerance, and the cover spacers are checked against that figure before the pour.
 
 ## Q8. Why must the concrete sample for the cubes be a composite of at least four increments? (marks: 2)
 - [x] Because a batch is not homogeneous, and a composite taken across the batch is the only way the sample can represent the volume of concrete it is credited with

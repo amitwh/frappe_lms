@@ -106,12 +106,12 @@ For a concrete structure the typical rows run like this:
 | Aggregate moisture and grading | S | Zone-wise moisture correction applied before each mix | Moisture Correction Log |
 | Trial mix and mix approval | H | Mix meets IS 10262 and the specified grade at the design w/c ratio | Mix Approval Record |
 | Formwork and falsework | H | Dimensions, line, level, plumb and support as per the drawings | Pre-Pour Checklist |
-| Reinforcement placement | H | Bar size, spacing, laps, cover, chairs and cleanliness per drawings and IS 456 Cl. 26 | Reinforcement Inspection Record |
+| Reinforcement placement | H | Bar size, spacing, laps, cover, chairs and cleanliness per drawings and IS 456 Cl. 26.2 | Reinforcement Inspection Record |
 | Concrete placement and compaction | S | No segregation, no bleeding, adequate vibration, placement within the approved rate | Pour Card |
 | Cube casting and identification | S | Sampling per IS 1199 and IS 516 Part 1; cubes traceable to the pour | Cube Register |
 | Cube test results | H | Acceptance per IS 456 Cl. 16 | Cube Test Report |
 | Cover to reinforcement | S | Cover as per drawings, verified before pour | Cover Verification Record |
-| Curing | W | Curing method and duration as per IS 456 Cl. 12 | Curing Log |
+| Curing | W | Curing method and duration as per IS 456 Cl. 13.5 | Curing Log |
 | Any non-conforming work | H | NCR raised, dispositioned and closed before the next step | Non-Conformance Report |
 
 Three failure modes make an ITP decorative:
@@ -126,7 +126,7 @@ Three failure modes make an ITP decorative:
   is relied upon.
 - **The criterion with no number.** "Cover as per drawings" is fine only if the
   drawing states the cover. Where the drawing is silent, the ITP must state the
-  nominal cover from IS 456 Cl. 26 and the tolerance — 40 mm or the bar diameter
+  nominal cover from IS 456 Cl. 26.4 and the tolerance — 40 mm or the bar diameter
   whichever is less, plus or minus 5 mm for bars up to 12 mm, and plus or minus
   10 mm for bars over 12 mm.
 
