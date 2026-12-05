@@ -285,6 +285,9 @@ class TestReleaseScheduleAndAssets(TestLessonRelease):
 		self._name_an_asset(self.lessons[1], "MA-2026-00003")
 		self._set_release(self.lessons[1], NOW + timedelta(hours=1))
 
+		# The course is authored, and the session is the learner: authoring runs as
+		# the administrator for the length of it.
+		frappe.set_user("Administrator")
 		other = self._create_course(title="Open Course", instructor=self.author.email)
 		other_chapter = self._create_chapter("Open Chapter", other.name)
 		self._create_chapter_reference(other.name, other_chapter.name, idx=1)
@@ -293,6 +296,7 @@ class TestReleaseScheduleAndAssets(TestLessonRelease):
 		chapter_doc.append("lessons", {"lesson": open_lesson.name})
 		chapter_doc.save()
 		self._name_an_asset(open_lesson, "MA-2026-00003")
+		frappe.set_user(self.student.email)
 
 		with patch("lms.lms.permissions.now_datetime", return_value=NOW):
 			# Authorised through the course that has opened: the asset is released.
