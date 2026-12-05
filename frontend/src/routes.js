@@ -6,14 +6,13 @@
 // actually registers.
 export const routes = [
 	{
-		// The public landing page, and the site's home route: it is the first
-		// thing every visitor sees, a guest and a signed-in user alike, so the
-		// course app is never the first thing loaded. The router's guard keeps
-		// it behind the site's `allow_guest_access` switch, the same switch the
-		// catalogue itself answers to.
+		// The marketing page is server-rendered at the site root, outside this
+		// SPA's base path, so the SPA cannot render it. The route is kept so a
+		// cold visit to /lms still MATCHES something instead of the 404 page;
+		// the router's guard sends the browser on to the site root.
 		path: '/',
 		name: 'Landing',
-		component: () => import('@/pages/LandingPage.vue'),
+		component: { render: () => null },
 	},
 	{
 		// The landing page's old address. Kept so a bookmark made before the

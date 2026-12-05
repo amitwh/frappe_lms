@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 440" width="600" height="440" role="img" aria-labelledby="pm-title pm-desc">
+	<title id="pm-title">The path a protected video takes</title>
+	<desc id="pm-desc">A protected video is uploaded in parts, transcoded into a three-rung HLS ladder, encrypted with AES-128 so the key stays on the server, and served to a learner under a playback token valid for 300 seconds. The source file is left behind with no route to it.</desc>
+
+	<g font-family="Inter, system-ui, sans-serif">
+		<!-- stage boxes -->
+		<g fill="#ffffff" stroke="#d6d3d1" stroke-width="1.5">
+			<rect x="16" y="8" width="320" height="58" rx="10" />
+			<rect x="16" y="90" width="320" height="58" rx="10" />
+			<rect x="16" y="172" width="320" height="58" rx="10" />
+			<rect x="16" y="254" width="320" height="58" rx="10" />
+			<rect x="16" y="336" width="320" height="58" rx="10" />
+		</g>
+
+		<!-- the stage that matters: encryption -->
+		<rect x="16" y="172" width="320" height="58" rx="10" fill="#fdf0ec" stroke="#e5461f" stroke-width="2" />
+
+		<g font-size="16" font-weight="600" fill="#1c1917">
+			<text x="34" y="33">Upload in parts</text>
+			<text x="34" y="115">Transcode to HLS</text>
+			<text x="34" y="197" fill="#b23a19">Encrypt the segments</text>
+			<text x="34" y="279">Mint a playback token</text>
+			<text x="34" y="361">Play, with a mark</text>
+		</g>
+
+		<g font-size="15" fill="#57534e">
+			<text x="34" y="53">6 MiB a part, 4 GiB a file</text>
+			<text x="34" y="135">ffmpeg builds three rungs</text>
+			<text x="34" y="217" fill="#8a4a35">the key stays on the server</text>
+			<text x="34" y="299">300 seconds, one learner</text>
+			<text x="34" y="381">the mark drifts over the picture</text>
+		</g>
+
+		<!-- arrows down the flow -->
+		<g stroke="#e5461f" stroke-width="2" fill="none" marker-end="url(#pm-arrow)">
+			<path d="M176 66 L176 84" />
+			<path d="M176 148 L176 166" />
+			<path d="M176 230 L176 248" />
+			<path d="M176 312 L176 330" />
+		</g>
+		<defs>
+			<marker id="pm-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+				<path d="M 0 0 L 10 5 L 0 10 z" fill="#e5461f" />
+			</marker>
+		</defs>
+
+		<!-- the source file, left behind -->
+		<path d="M336 37 H 356 V 196 H 374" fill="none" stroke="#a8a29e" stroke-width="1.5" stroke-dasharray="5 4" />
+		<rect x="374" y="152" width="210" height="88" rx="10" fill="#fafaf9" stroke="#a8a29e" stroke-width="1.5" />
+		<line x1="382" y1="160" x2="576" y2="232" stroke="#e5461f" stroke-width="2.5" />
+		<text x="390" y="186" font-size="16" font-weight="600" fill="#1c1917">The source file</text>
+		<text x="390" y="208" font-size="15" fill="#57534e">no route serves it</text>
+		<text x="390" y="230" font-size="15" fill="#b23a19">only the segments</text>
+	</g>
+</svg>

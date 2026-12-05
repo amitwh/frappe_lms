@@ -1,9 +1,14 @@
 /**
- * Where the landing page and the dashboard live.
+ * Where the landing route and the dashboard live.
  *
- * The landing page is the site's front door: it answers the root, so a visitor
- * never lands in the course app first. The dashboard kept its route NAME, so
- * every `{ name: 'Home' }` link still resolves — to its new path.
+ * The marketing page is server-rendered at the site root, outside this SPA's
+ * base path, so the SPA cannot render it. The route is kept at the root so a
+ * cold visit to /lms still MATCHES something instead of the 404 page; the
+ * router's guard sends the browser on to the site root, and
+ * `landingRedirect.test.ts` drives that.
+ *
+ * The dashboard kept its route NAME, so every `{ name: 'Home' }` link still
+ * resolves — to its new path.
  *
  * This builds a router from the REAL route table, not a copy of it. A test that
  * reimplements the routes only proves vue-router ranks static above dynamic; it
@@ -18,9 +23,6 @@ import { defineComponent, h } from 'vue'
 
 // Navigation imports each matched page SFC, so stub them; the route table
 // from @/routes stays real.
-vi.mock('@/pages/LandingPage.vue', () => ({
-	default: defineComponent({ render: () => h('div') }),
-}))
 vi.mock('@/pages/Home/Home.vue', () => ({
 	default: defineComponent({ render: () => h('div') }),
 }))
@@ -28,7 +30,7 @@ vi.mock('@/pages/Home/Home.vue', () => ({
 import { routes } from '@/routes'
 
 describe('the landing route', () => {
-	it('serves the landing page at the site root', async () => {
+	it('keeps a route at the site root for the guard to match', async () => {
 		const router = createRouter({ history: createMemoryHistory(), routes })
 		await router.push('/')
 

@@ -4,6 +4,7 @@ import { usersStore } from './stores/user'
 import { sessionStore } from './stores/session'
 import { useSettings } from './stores/settings'
 import { getLmsBasePath } from './utils/basePath'
+import { leaveSpa } from './utils/leaveSpa'
 import { routes } from './routes'
 
 // Run the fresh-site-admin setup check at most once per app load.
@@ -43,13 +44,29 @@ router.beforeEach(async (to, from, next) => {
 	if (!isLoggedIn) {
 		await settings.promise
 		if (!settings.data.allow_guest_access) {
+			// Frappe's own sign-in page is outside the SPA, so this is a plain
+			// location change. The SPA navigation is abandoned rather than left
+			// half-resolved: a guard that returns without calling next() is an
+			// invalid navigation guard, and vue-router rejects it.
 			window.location.href = '/login'
-			return
+			return next(false)
 		}
 		// A guest has no dashboard, and the course list is not the front door
-		// either: the landing page is. Sending them there keeps the promise
-		// that the landing page always loads first.
-		if (to.name === 'Home') return next({ name: 'Landing' })
+		// either: the marketing page at the site root is. Sending them there
+		// keeps the promise that the front door always loads first.
+		if (to.name === 'Home') {
+			leaveSpa('/')
+			return next(false)
+		}
+	}
+
+	if (to.name === 'Landing') {
+		// The marketing page is server-rendered at the site root, outside this
+		// SPA's base path, so vue-router cannot route to it: the browser has to
+		// be told. A signed-in user goes to their dashboard instead of the
+		// front door.
+		leaveSpa(isLoggedIn ? '/lms/home' : '/')
+		return next(false)
 	}
 
 	if (to.name === 'Setup' && !userResource.data?.is_system_manager) {

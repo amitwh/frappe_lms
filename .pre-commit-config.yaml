@@ -36,6 +36,7 @@ repos:
         exclude: |
             (?x)^(
                 lms/public/dist/.*|
+                lms/public/homepage/.*|
                 .*node_modules.*|
                 .*boilerplate.*|
                 lms/www/website_script.js|
@@ -52,6 +53,7 @@ repos:
         exclude: |
             (?x)^(
                 lms/public/dist/.*|
+                lms/public/homepage/.*|
                 cypress/.*|
                 .*node_modules.*|
                 .*boilerplate.*|

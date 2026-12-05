@@ -56,6 +56,19 @@ web_include_js = []
 # application home page (will override Website Settings)
 # home_page = "login"
 
+# Where a signed-in user lands on the site root.
+#
+# The site root is the marketing page: a static page rendered by the server at
+# /landing (lms/www/landing.html), outside the SPA's base path. A visitor who
+# is not signed in gets it. A signed-in user wants their dashboard instead, and
+# the site root is the one address they are likely to bookmark.
+#
+# The hook is a list because frappe reads the LAST value (frappe/website/utils.py
+# get_home_page_via_hooks), and it must be a plain string: frappe strips the
+# slashes off it. The dashboard's route path is /lms/home, because the SPA is
+# served under /lms.
+website_user_home_page = ["/lms/home"]
+
 # website user home page (by Role)
 # role_home_page = {
 # 	"Role": "home_page"

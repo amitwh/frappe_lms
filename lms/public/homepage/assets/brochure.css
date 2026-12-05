@@ -1,0 +1,78 @@
+/* A4 print layer on top of home.css. */
+@page{
+  size:A4;margin:12mm 14mm 18mm;
+  @bottom-left{font:7.5pt Inter,sans-serif;color:#6b6767}
+  @bottom-right{content:"Page " counter(page) " of " counter(pages);font:7.5pt Inter,sans-serif;color:#6b6767}
+}
+@page :first{margin:0;@bottom-left{content:none}@bottom-right{content:none}}
+html{scroll-behavior:auto}
+body.print{font-size:9.6pt;line-height:1.55;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.print h1{font-size:46pt}
+.print h2{font-size:20pt}
+.print h3{font-size:11.5pt}
+.print .wrap{max-width:none;padding:0}
+/* A section that fits on a page stays whole; a longer one still flows over. */
+.print .sec{padding:0 0 9mm;background:none;break-inside:avoid}
+.print .sec-head{margin-bottom:5mm;break-after:avoid;break-inside:avoid;border-left:3pt solid var(--brand);padding-left:4mm}
+.print .lede{font-size:10.5pt;margin-top:2.5mm}
+.print h3{break-after:avoid}
+
+.cover{height:297mm;padding:22mm 18mm 18mm;display:flex;flex-direction:column;break-after:page;overflow:hidden;
+  background:radial-gradient(rgba(229,70,31,.13) 1px,transparent 1.4px) 0 0/6mm 6mm,#fff;border-top:7mm solid var(--brand)}
+.cover-logo{width:56mm;margin-bottom:14mm}
+.cover-head{font-size:17pt;font-weight:700;line-height:1.3;margin-top:4mm;color:var(--head)}
+.cover-head .ln{display:inline}
+.cover .fig{margin-top:9mm;box-shadow:none;max-height:105mm;overflow:hidden}
+.cover .fig svg,.cover .fig img{max-height:88mm;object-fit:contain}
+.cover-meta{display:flex;justify-content:space-between;align-items:flex-end;gap:8mm;margin-top:auto;border-top:2pt solid var(--brand);padding-top:4mm;font-size:9.5pt;color:var(--muted)}
+
+.glance{break-after:page}
+.glance h2{margin:0 0 5mm}
+.glance .hero-stats{margin:0 0 6mm}
+.glance .chips{margin-bottom:12mm}
+.overview{max-width:120mm;margin:8mm auto 0}
+.overview .fig{margin-bottom:5mm}
+.toc{margin-left:6mm;columns:2;column-gap:10mm}
+.toc li{margin-bottom:2mm;break-inside:avoid}
+.toc a{color:var(--text);text-decoration:none}
+
+.print .grid--2,.print .grid--3,.print .grid--4{grid-template-columns:repeat(2,minmax(0,1fr));gap:4mm}
+.print .card{padding:4.5mm;break-inside:avoid}
+.print .card p,.print .card li,.print .steps p,.print .steps li,.print .split li,.print .split p{font-size:9pt}
+.print .tile{width:9mm;height:9mm;margin-bottom:2.5mm}
+.print .detail{margin-top:2.5mm;color:var(--text)}
+.print .scroll{overflow:visible}
+.print table{min-width:0;font-size:8.8pt}
+.print th,.print td{padding:2.2mm 3mm}
+.print thead{display:table-header-group}
+.print tr{break-inside:avoid}
+.print .steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:4mm}
+.print .steps>li{padding:4.5mm;break-inside:avoid}
+.print .split{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:6mm;margin-top:7mm;break-inside:avoid}
+.print .split--flip{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr)}
+.print .split--flip .split-copy{order:2}
+.print .split h3{font-size:12.5pt}
+.print .fig{break-inside:avoid;padding:3.5mm}
+.print .fig--shot{padding:0}
+.print .frame{box-shadow:none}
+.print .grid--1{grid-template-columns:minmax(0,1fr)}
+.print .sec-visual{margin:6mm auto 0;max-width:150mm}
+.print .stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.print .hero-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.print .hero-stats dd,.print .stats dd{font-size:17pt}
+.qa{break-inside:avoid;margin-bottom:5mm}
+
+.back{break-before:page;padding-top:12mm}
+.contact{margin-top:10mm;border-top:2pt solid var(--brand)}
+.contact div{display:grid;grid-template-columns:34mm 1fr;padding:3.5mm 0;border-bottom:1px solid var(--line)}
+.contact dt{font:500 8pt var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--brand-dark)}
+.contact a{color:var(--text);text-decoration:none}
+
+/* Wrapper whose header row repeats the logo on every inside page. */
+.print table.paged{min-width:0;width:100%;font-size:inherit}
+.print .paged>thead>tr>td{padding:0 0 6mm;border:0;text-align:right}
+.print .paged>thead img{width:30mm;display:inline-block}
+.print .paged>tbody>tr{break-inside:auto}
+.print .paged>tbody>tr>td{padding:0;border:0}
+.back-motto{margin-top:6mm;font-weight:700;color:var(--head)}
+.back h3{margin:10mm 0 2mm}

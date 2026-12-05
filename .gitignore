@@ -19,3 +19,12 @@ test-results
 playwright-report
 blob-report
 playwright/.auth
+# ci-app-homepage build output and verification shots: the shipped copy lives in
+# lms/public/homepage, and the source is homepage/content.json.
+/homepage/dist/
+/homepage/shots/
+
+# Local scratch: an MCP service log and the browser-automation artefacts.
+# The first can hold a conversation, so it must never be committed.
+/logs/
+/.playwright-mcp/
