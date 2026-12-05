@@ -541,6 +541,29 @@
 			"export"
 		]
 	},
+	"LMS Document Asset": {
+		"LMS Student#0": [
+			"read",
+			"report",
+			"export"
+		],
+		"Moderator#0": [
+			"read",
+			"write",
+			"create",
+			"delete",
+			"share",
+			"report",
+			"export"
+		]
+	},
+	"LMS Download Log": {
+		"Moderator#0": [
+			"read",
+			"report",
+			"export"
+		]
+	},
 	"LMS Enrollment": {
 		"Course Creator#0": [
 			"read",
@@ -599,6 +622,27 @@
 			"export"
 		]
 	},
+	"LMS Lesson Answer": {
+		"Course Creator#0": [
+			"read",
+			"write",
+			"create",
+			"delete"
+		],
+		"LMS Student#0": [
+			"read",
+			"create"
+		],
+		"Moderator#0": [
+			"read",
+			"write",
+			"create",
+			"delete",
+			"share",
+			"report",
+			"export"
+		]
+	},
 	"LMS Lesson Note": {
 		"Course Creator#0": [
 			"read",
@@ -617,6 +661,27 @@
 			"share",
 			"report",
 			"export"
+		],
+		"Moderator#0": [
+			"read",
+			"write",
+			"create",
+			"delete",
+			"share",
+			"report",
+			"export"
+		]
+	},
+	"LMS Lesson Question": {
+		"Course Creator#0": [
+			"read",
+			"write",
+			"create",
+			"delete"
+		],
+		"LMS Student#0": [
+			"read",
+			"create"
 		],
 		"Moderator#0": [
 			"read",
@@ -691,7 +756,39 @@
 			"export"
 		]
 	},
+	"LMS Media Asset": {
+		"LMS Student#0": [
+			"read",
+			"report",
+			"export"
+		],
+		"Moderator#0": [
+			"read",
+			"write",
+			"create",
+			"delete",
+			"share",
+			"report",
+			"export"
+		]
+	},
 	"LMS Payment": {
+		"Moderator#0": [
+			"read",
+			"write",
+			"create",
+			"delete",
+			"share",
+			"report",
+			"export"
+		]
+	},
+	"LMS Point Event": {
+		"LMS Student#0#if_owner": [
+			"read",
+			"report",
+			"export"
+		],
 		"Moderator#0": [
 			"read",
 			"write",
