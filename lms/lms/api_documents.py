@@ -261,8 +261,16 @@ def _enqueue_conversion(asset_name: str) -> None:
 
 
 @frappe.whitelist(methods=["POST"])
-def create_document_asset(file_url: str, allow_download: int = 0) -> str:
-	"""Wrap an uploaded frappe File into a protected document asset; return its name."""
+def create_document_asset(file_url: str, allow_download: int | str = 0) -> str:
+	"""Wrap an uploaded frappe File into a protected document asset; return its name.
+
+	`allow_download` is annotated as an int OR a string on purpose. Frappe
+	validates a whitelisted function's arguments against its annotations before
+	the body runs, so an `int` annotation turned a stray "banana" into a raw
+	type error at the boundary — and the friendly check below it, the one that
+	explains what to send instead, could never run. The union lets the value
+	through to that check.
+	"""
 	_require_upload_permission()
 	file_doc = _file_for_url(file_url)
 	full_path = Path(file_doc.get_full_path())
