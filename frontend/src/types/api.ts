@@ -105,6 +105,13 @@ export interface OutlineLesson {
 	icon?: string
 	is_complete?: boolean
 	locked?: 0 | 1
+	// Why the lesson is locked: "complete_first" (the lesson before it) or
+	// "releases_at" (its own release moment).
+	lock_reason?: 'complete_first' | 'releases_at'
+	// The title of the lesson that has to be finished first.
+	blocked_by?: string | null
+	// The moment the lesson opens for learners, when it has a schedule.
+	release_at?: string | null
 }
 
 export interface OutlineChapter {

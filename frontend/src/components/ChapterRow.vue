@@ -52,14 +52,14 @@
 					{{ chapter.lessons.length }}
 				</span>
 				<template v-if="isScormChapterLocked">
-					<Tooltip :text="lockReason">
+					<Tooltip :text="scormChapterLockLabel">
 						<span
 							class="lucide-lock-keyhole size-4 text-ink-gray-4"
 							aria-hidden="true"
 						/>
 					</Tooltip>
 					<span class="sr-only">{{ __('Locked') }}</span>
-					<span class="sr-only">{{ lockReason }}</span>
+					<span class="sr-only">{{ scormChapterLockLabel }}</span>
 				</template>
 				<template
 					v-else-if="chapter.is_scorm_package && isScormChapterComplete"
@@ -161,14 +161,14 @@
 								/>
 								{{ lesson.title }}
 								<template v-if="lesson.locked">
-									<Tooltip :text="lockReason">
+									<Tooltip :text="lockReason(lesson)">
 										<span
 											class="lucide-lock-keyhole h-4 w-4 text-ink-gray-4 ms-2"
 											aria-hidden="true"
 										/>
 									</Tooltip>
 									<span class="sr-only">{{ __('Locked') }}</span>
-									<span class="sr-only">{{ lockReason }}</span>
+									<span class="sr-only">{{ lockReason(lesson) }}</span>
 								</template>
 								<template v-else-if="lesson.is_complete">
 									<span
@@ -229,6 +229,7 @@ import type { RouteLocationRaw } from 'vue-router'
 import type { InputExposed } from 'frappe-ui'
 import type { OutlineChapter, OutlineLesson, SessionUser } from '@/types'
 import { draftLessonNumber, outlineDragOptions } from '@/utils/courseOutline'
+import { lessonLockLabel } from '@/utils/lessonLockLabel'
 
 interface DraggableEvent {
 	item: { __draggable_context: { element: OutlineChapter | OutlineLesson } }
@@ -321,9 +322,11 @@ const isScormChapterComplete = computed<boolean>(() =>
 	)
 )
 
-// Lessons unlock in course order: one stays locked while any earlier lesson is
-// incomplete (compute_locked_lessons).
-const lockReason = __('Complete the previous lessons to unlock this one')
+// A locked lesson says why it is locked: the lesson that has to be finished
+// first, or the moment it opens. The server sends the reason with the outline
+// (lock_reason, blocked_by, release_at), and the label is shared with the
+// lesson page's sidebar so both say the same thing.
+const lockReason = lessonLockLabel
 
 // A SCORM chapter has no DisclosurePanel, so it never reaches the per-lesson lock
 // affordance below: without this it looks identical to an open one and the student
@@ -336,6 +339,12 @@ const isScormChapterLocked = computed<boolean>(() =>
 			props.chapter.lessons.every((l) => l.locked)
 	)
 )
+
+// The chapter states its lock once, so the reason is the first shut lesson's.
+const scormChapterLockLabel = computed<string>(() => {
+	const locked = props.chapter.lessons?.find((lesson) => lesson.locked)
+	return locked ? lessonLockLabel(locked) : lessonLockLabel(null)
+})
 
 // The editor's open lesson is a draft in this chapter, not yet in its lessons.
 const isDraftInChapter = computed<boolean>(

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import ChapterRow from '@/components/ChapterRow.vue'
 import type { OutlineChapter } from '@/types'
+import { translate } from './helpers/translate'
 
 const pushMock = vi.hoisted(() => vi.fn())
 const focusMock = vi.hoisted(() => vi.fn())
@@ -52,7 +53,7 @@ vi.mock('vuedraggable', () => ({
 	},
 }))
 
-vi.stubGlobal('__', (s: string) => s)
+vi.stubGlobal('__', translate)
 
 const chapter: OutlineChapter = {
 	name: 'CH-2',
@@ -311,6 +312,50 @@ describe('ChapterRow lock reason', () => {
 
 		expect(lockTooltip(wrapper)?.attributes('data-tooltip')).toBe(reason)
 		expect(wrapper.text()).toContain(reason)
+	})
+
+	// The release schedule is the other reason a lesson is shut: the moment it
+	// opens, not the lesson before it.
+	it('names the moment a lesson opens', () => {
+		const wrapper = mountRow({
+			...chapter,
+			idx: 1,
+			lessons: [
+				{
+					name: 'LESSON-1',
+					title: 'Lesson 1',
+					number: '2-1',
+					locked: 1,
+					lock_reason: 'releases_at',
+					release_at: '2026-12-06 09:00:00',
+				},
+			],
+		})
+
+		expect(lockTooltip(wrapper)?.attributes('data-tooltip')).toBe(
+			'Opens on 06/12/2026'
+		)
+	})
+
+	it('names the lesson to finish first', () => {
+		const wrapper = mountRow({
+			...chapter,
+			idx: 1,
+			lessons: [
+				{
+					name: 'LESSON-1',
+					title: 'Lesson 1',
+					number: '2-1',
+					locked: 1,
+					lock_reason: 'complete_first',
+					blocked_by: 'Site Safety',
+				},
+			],
+		})
+
+		expect(lockTooltip(wrapper)?.attributes('data-tooltip')).toBe(
+			'Finish Site Safety first'
+		)
 	})
 })
 

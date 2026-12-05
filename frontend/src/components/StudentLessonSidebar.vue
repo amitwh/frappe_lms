@@ -147,7 +147,7 @@ import {
 	NotebookPen,
 	SquareCode,
 } from 'lucide-vue-next'
-import { serverTime } from '@/utils/dayjs'
+import { lessonLockLabel } from '@/utils/lessonLockLabel'
 
 const props = defineProps({
 	courseName: { type: String, required: true },
@@ -209,23 +209,9 @@ watchEffect(() => {
 
 // A locked lesson says why it is locked: the lesson that has to be finished
 // first, or the moment it opens. The server sends the reason with the outline
-// (lock_reason, blocked_by, release_at).
-function lockLabel(lesson) {
-	if (lesson.lock_reason === 'releases_at') {
-		return __('Opens on {0}').format(releaseDate(lesson.release_at))
-	}
-	if (lesson.lock_reason === 'complete_first' && lesson.blocked_by) {
-		return __('Finish {0} first').format(lesson.blocked_by)
-	}
-	return __('Complete the previous lessons to unlock this one')
-}
-
-// The release time is a naive server datetime in the site's timezone (IST on
-// this estate), so it is read the way the app reads every other server time.
-function releaseDate(value) {
-	if (!value) return ''
-	return serverTime(value).format('DD/MM/YYYY')
-}
+// (lock_reason, blocked_by, release_at), and the label is shared with the
+// course page's chapter list so both say the same thing.
+const lockLabel = lessonLockLabel
 
 const displayedProgress = computed(() => Math.ceil(props.progress || 0))
 
