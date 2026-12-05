@@ -14,6 +14,7 @@ frappe's handler passes straight to the wire (frappe/handler.py ``handle``).
 import base64
 import importlib
 import json
+import re
 import shutil
 import sys
 import time
@@ -149,7 +150,15 @@ class PlaybackTestUtils(BaseTestUtils):
 	def _query_of(self, playlist_text, method):
 		"""The parsed query of the first rewritten URL hitting `method`."""
 		line = next(line for line in playlist_text.splitlines() if f"api_media.{method}?" in line)
-		return parse_qs(urlparse(line).query)
+		# The URL is the whole line for a segment or a variant, and an attribute
+		# inside a tag for the key URI (#EXT-X-KEY's URI="..."). urlparse reads a
+		# tag line as a fragment, so the attribute is taken out first — otherwise
+		# the key's query reads as empty and the token with it is lost.
+		url = line
+		match = re.search(r'URI="([^"]+)"', line)
+		if match:
+			url = match.group(1)
+		return parse_qs(urlparse(url).query)
 
 	def _claims(self, token, asset):
 		"""Decode a minted token's payload without verifying (asserts shape)."""
@@ -330,6 +339,9 @@ class TestRetryTranscode(PlaybackTestUtils):
 	@patch("frappe.enqueue")
 	def test_moderator_may_retry_a_failed_asset(self, enqueue):
 		moderator = self._create_user("moderator-b6@example.com", "Mona", "Moderator", ["Moderator"])
+		# Writing the User enqueues frappe's own contact creation; the mock sees
+		# that too, and the assertion is about the transcode.
+		enqueue.reset_mock()
 		asset = self._make_asset(status="Failed")
 		frappe.set_user(moderator.email)
 
@@ -343,6 +355,9 @@ class TestRetryTranscode(PlaybackTestUtils):
 		# nothing here: the asset-level gate must refuse.
 		other = self._create_user("instructor-b6@example.com", "Ian", "Other", ["Course Creator"])
 		self._create_course(title="Retry Other Course", instructor=other.email)
+		# The User write enqueues frappe's own contact creation; the mock sees
+		# that too, and the assertion is that no transcode was queued.
+		enqueue.reset_mock()
 		asset = self._make_asset(status="Failed")
 		frappe.set_user(other.email)
 
@@ -443,6 +458,9 @@ class TestGetMediaPlaylist(PlaybackTestUtils):
 		self._referencing_lesson(asset)
 		enrollment = self._enroll_learner()
 		self._master(self.learner.email, asset)
+		# The revocation is the administrator's to make; a learner may not
+		# delete their own enrolment.
+		frappe.set_user("Administrator")
 		frappe.delete_doc("LMS Enrollment", enrollment.name)
 		with self.assertRaises(frappe.PermissionError):
 			self._mint(self.learner.email, asset)
