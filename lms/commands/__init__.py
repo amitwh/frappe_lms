@@ -5,6 +5,7 @@
 
 import click
 import frappe
+from frappe.commands import pass_context
 
 from lms.lms.training_programs import list_programme_files, seed_programmes
 
@@ -12,7 +13,7 @@ from lms.lms.training_programs import list_programme_files, seed_programmes
 @click.command("seed-training-programmes")
 @click.option("--unpublished", is_flag=True, help="Create the courses as drafts.")
 @click.option("--only", help="Seed only the programme files whose name starts with this.")
-@frappe.commands.pass_context
+@pass_context
 def seed_training_programmes(context, unpublished=False, only=None):
 	"""Create or refresh ConcreteInfo's training programme courses.
 
