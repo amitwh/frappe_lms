@@ -7,6 +7,12 @@
 # get_job_details, get_sidebar_settings -- already carries a finding in the
 # 2026-08-06 audit (apps/lms-security-audit.md). This file freezes the surface so a
 # NEW one cannot arrive unreviewed; it does not close the open ones.
+#
+# The four protected-media endpoints are guest-reachable because the browser's
+# player has no session: get_media_playlist checks the entitlement itself
+# (can_play_media) and the three fetch endpoints check the playback token that
+# was minted for that user and that asset. The token is the credential, it
+# expires in 300 seconds, and it is bound to one user and one asset.
 lms.lms.api.get_branding
 lms.lms.api.get_chart_details
 lms.lms.api.get_job_details
@@ -17,6 +23,10 @@ lms.lms.api.get_own_assignment_submission
 lms.lms.api.get_pwa_manifest
 lms.lms.api.get_sidebar_settings
 lms.lms.api.get_translations
+lms.lms.api_media.get_media_key
+lms.lms.api_media.get_media_playlist
+lms.lms.api_media.get_media_playlist_file
+lms.lms.api_media.get_media_segment
 lms.lms.api.verify_certificate
 lms.lms.doctype.course_lesson.course_lesson.serve_resource
 lms.lms.user.sign_up
