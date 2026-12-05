@@ -38,6 +38,32 @@ class TestMarkdownToBlocks(unittest.TestCase):
 		self.assertEqual(data["items"][0]["items"], [])
 		self.assertEqual(data["items"][1]["items"][0]["content"], "nested")
 
+	def test_md_wrapped_list_item_stays_one_item(self):
+		"""A list item wrapped over several lines is one item.
+
+		Text written in a text editor wraps, and the continuation is indented.
+		Without this, the continuation fell out of the list and became a
+		paragraph of its own, which split the sentence across two blocks.
+		"""
+		blocks = markdown_to_blocks("1. first item, wrapped\n   onto a second line\n2. second item")
+		self.assertEqual(len(blocks), 1)
+		items = blocks[0]["data"]["items"]
+		self.assertEqual(len(items), 2)
+		self.assertEqual(items[0]["content"], "first item, wrapped onto a second line")
+		self.assertEqual(items[1]["content"], "second item")
+
+	def test_md_wrapped_bullet_keeps_its_inline_formatting(self):
+		"""The joined item text is formatted as one piece, not piece by piece."""
+		blocks = markdown_to_blocks("- **bold** then\n  wrapped *italic*")
+		self.assertEqual(len(blocks), 1)
+		self.assertEqual(blocks[0]["data"]["items"][0]["content"], "<b>bold</b> then wrapped <i>italic</i>")
+
+	def test_md_wrapped_nested_item_stays_on_its_parent(self):
+		blocks = markdown_to_blocks("- parent\n  - nested, wrapped\n    further down\n- sibling")
+		items = blocks[0]["data"]["items"]
+		self.assertEqual(items[0]["items"][0]["content"], "nested, wrapped further down")
+		self.assertEqual(items[1]["content"], "sibling")
+
 	def test_md_inline_formatting_and_escaping(self):
 		blocks = markdown_to_blocks("**b** *i* `c` [t](/u)")
 		self.assertEqual(len(blocks), 1)

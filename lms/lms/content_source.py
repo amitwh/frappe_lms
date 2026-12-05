@@ -155,24 +155,57 @@ def _md_collect_code(lines, i):
 
 
 def _md_collect_list(lines, i, style):
+	"""Collect a list. An item wrapped over several lines continues on the next
+	indented line, and the continuation belongs to the item above it."""
 	items = []
 	current_top = None
+	last_item = None
 	while i < len(lines):
 		bullet = _MD_BULLET.match(lines[i])
 		ordered = _MD_ORDERED.match(lines[i])
-		if style == "unordered" and not bullet:
+		match = bullet or ordered
+		if match is None:
+			if last_item is not None and _is_list_continuation(lines[i]):
+				last_item["content"] += " " + lines[i].strip()
+				i += 1
+				continue
 			break
-		if style == "ordered" and not ordered:
+		if style == "unordered" and bullet is None:
 			break
-		indent = len((bullet or ordered).group(1))
-		content = (bullet or ordered).group(2)
+		if style == "ordered" and ordered is None:
+			break
+		indent = len(match.group(1))
+		content = match.group(2)
+		item = {"content": content, "items": []}
 		if indent >= 2 and current_top is not None:
-			current_top["items"].append({"content": _inline_md(content), "items": []})
+			current_top["items"].append(item)
 		else:
-			current_top = {"content": _inline_md(content), "items": []}
-			items.append(current_top)
+			items.append(item)
+			current_top = item
+		last_item = item
 		i += 1
+	_apply_inline(items)
 	return items, i
+
+
+def _apply_inline(items):
+	"""Apply the inline formatting to collected item text."""
+	for item in items:
+		item["content"] = _inline_md(item["content"])
+		_apply_inline(item["items"])
+
+
+def _is_list_continuation(line: str) -> bool:
+	"""Whether a line continues the list item above it.
+
+	A wrapped item is indented and is not the start of anything else. Without
+	this, the second line of a wrapped item fell out of the list and became a
+	paragraph of its own, which split the sentence across two blocks.
+	"""
+	if not line.strip() or not line[:1].isspace():
+		return False
+	stripped = line.strip()
+	return not (_MD_HEADING.match(line) or _MD_FENCE.match(stripped) or _MD_IMAGE_LINE.match(stripped))
 
 
 def _md_collect_paragraph(lines, i):
