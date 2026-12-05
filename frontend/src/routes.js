@@ -253,10 +253,11 @@ export const routes = [
 	{
 		// A sponsor checks a certificate without an account, so this route is
 		// open to a guest: the guard must not send them to the sign-in page.
-		path: '/certificates/verify/:code',
+		// The code is typed into the page and posted, not carried in the URL,
+		// so it never reaches a proxy's access log or a copied link.
+		path: '/certificates/verify',
 		name: 'CertificateVerify',
 		component: () => import('@/pages/CertificateVerify.vue'),
-		props: true,
 		meta: { guestAccess: true },
 	},
 	{

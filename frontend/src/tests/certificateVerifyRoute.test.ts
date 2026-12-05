@@ -62,14 +62,14 @@ describe('the certificate verification route', () => {
 		const { routes } = await import('@/routes')
 		const route = routes.find((r) => r.name === 'CertificateVerify')
 
-		expect(route?.path).toBe('/certificates/verify/:code')
+		expect(route?.path).toBe('/certificates/verify')
 		expect(route?.meta?.guestAccess).toBe(true)
 	})
 
 	it('lets a guest reach it when the site is closed to guests', async () => {
 		state.allowGuestAccess = false
 		const router = await freshRouter()
-		await router.push('/certificates/verify/abc123')
+		await router.push('/certificates/verify')
 
 		expect(router.currentRoute.value.name).toBe('CertificateVerify')
 	})
@@ -85,7 +85,7 @@ describe('the certificate verification route', () => {
 	it('lets a signed-in user reach it too', async () => {
 		state.isLoggedIn = true
 		const router = await freshRouter()
-		await router.push('/certificates/verify/abc123')
+		await router.push('/certificates/verify')
 
 		expect(router.currentRoute.value.name).toBe('CertificateVerify')
 	})

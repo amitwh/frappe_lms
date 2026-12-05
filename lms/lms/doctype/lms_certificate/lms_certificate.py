@@ -341,12 +341,18 @@ def issue_certificate_if_eligible(member: str, batch_name: str, course: str = No
 	# enrolment in the batch is locked now, so two requests that reach this
 	# decision at the same time serialise here, and the reads below are locking
 	# reads too, so the second one sees what the first one made.
-	frappe.db.get_value(
+	#
+	# The lock is also the check: an enrolment that has gone between the first
+	# look and this one means the learner is no longer in the batch, and no
+	# certificate is issued.
+	enrollment = frappe.db.get_value(
 		"LMS Batch Enrollment",
 		{"batch": batch_name, "member": member},
 		"name",
 		for_update=True,
 	)
+	if not enrollment:
+		return None
 
 	for batch_course in courses:
 		issued = frappe.db.get_value(

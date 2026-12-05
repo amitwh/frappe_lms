@@ -1,16 +1,17 @@
 /**
  * The public certificate verification page.
  *
- * A sponsor opens a certificate's verification link without an account, so the
- * page has to answer with what the server says and nothing more: the details of
- * the certificate the code belongs to, or a plain "no certificate matches".
+ * A sponsor opens the certificate's verification address without an account, so
+ * the page has to answer with what the server says and nothing more: the
+ * details of the certificate the code belongs to, or a plain "no certificate
+ * matches".
  *
- * The endpoint is stubbed through frappe-ui's call, which POSTs - the code is
- * the credential, and it travels in the request body rather than in a query
- * string that a proxy would write to its access log.
+ * The code is typed into the page and posted. It is a credential, and a
+ * credential does not travel in a URL: the address bar, the browser's history
+ * and every proxy's access log would carry it.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 const { callMock } = vi.hoisted(() => ({
 	callMock: vi.fn(),
@@ -20,14 +21,14 @@ vi.mock('frappe-ui', () => ({
 	call: callMock,
 	usePageMeta: () => {},
 	Badge: { template: `<span><slot name="prefix" /><slot /></span>` },
+	Button: { template: `<button><slot /></button>` },
 }))
 
 // @ts-expect-error a JS SFC has no generated types (TS7016)
 import CertificateVerify from '@/pages/CertificateVerify.vue'
 
-const mountPage = async (code = 'abc123') => {
+const mountPage = async () => {
 	const wrapper = mount(CertificateVerify, {
-		props: { code },
 		global: {
 			mocks: { __: (text: string) => text },
 		},
@@ -36,29 +37,32 @@ const mountPage = async (code = 'abc123') => {
 	return wrapper
 }
 
+const typeCode = async (wrapper: VueWrapper, code: string) => {
+	await wrapper.find('input#verification-code').setValue(code)
+	await wrapper.find('form').trigger('submit')
+	await flushPromises()
+}
+
 describe('the certificate verification page', () => {
 	beforeEach(() => {
 		callMock.mockReset()
 		callMock.mockResolvedValue(null)
 	})
 
-	it('posts the code that is in the link', async () => {
-		await mountPage('code-42')
+	it('asks for the code and checks nothing until one is entered', async () => {
+		const wrapper = await mountPage()
+
+		expect(callMock).not.toHaveBeenCalled()
+		expect(wrapper.find('input#verification-code').exists()).toBe(true)
+	})
+
+	it('posts the code the sponsor typed', async () => {
+		const wrapper = await mountPage()
+
+		await typeCode(wrapper, 'code-42')
 
 		expect(callMock).toHaveBeenCalledWith('lms.lms.api.verify_certificate', {
 			code: 'code-42',
-		})
-	})
-
-	it('checks again when the link carries another code', async () => {
-		const wrapper = await mountPage('code-42')
-
-		await wrapper.setProps({ code: 'code-43' })
-		await flushPromises()
-
-		expect(callMock).toHaveBeenCalledTimes(2)
-		expect(callMock).toHaveBeenLastCalledWith('lms.lms.api.verify_certificate', {
-			code: 'code-43',
 		})
 	})
 
@@ -74,6 +78,7 @@ describe('the certificate verification page', () => {
 		})
 
 		const wrapper = await mountPage()
+		await typeCode(wrapper, 'abc123')
 
 		expect(wrapper.text()).toContain('Asha Learner')
 		expect(wrapper.text()).toContain('Concrete Technology')
@@ -88,6 +93,7 @@ describe('the certificate verification page', () => {
 		callMock.mockResolvedValue(null)
 
 		const wrapper = await mountPage()
+		await typeCode(wrapper, 'no-such-code')
 
 		expect(wrapper.text()).toContain('No certificate matches')
 		expect(wrapper.text()).not.toContain('This certificate is valid')
@@ -97,6 +103,7 @@ describe('the certificate verification page', () => {
 		callMock.mockRejectedValue(new Error('boom'))
 
 		const wrapper = await mountPage()
+		await typeCode(wrapper, 'abc123')
 
 		expect(wrapper.text()).toContain('could not be checked')
 		expect(wrapper.text()).not.toContain('No certificate matches')
@@ -114,6 +121,7 @@ describe('the certificate verification page', () => {
 		})
 
 		const wrapper = await mountPage()
+		await typeCode(wrapper, 'abc123')
 
 		expect(wrapper.text()).toContain('This certificate has expired')
 		expect(wrapper.text()).not.toContain('This certificate is valid')
