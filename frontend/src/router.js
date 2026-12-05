@@ -3,7 +3,7 @@ import { call } from 'frappe-ui'
 import { usersStore } from './stores/user'
 import { sessionStore } from './stores/session'
 import { useSettings } from './stores/settings'
-import { getLmsBasePath } from './utils/basePath'
+import { getLmsBasePath, getLmsRoute } from './utils/basePath'
 import { leaveSpa } from './utils/leaveSpa'
 import { routes } from './routes'
 
@@ -65,7 +65,7 @@ router.beforeEach(async (to, from, next) => {
 		// SPA's base path, so vue-router cannot route to it: the browser has to
 		// be told. A signed-in user goes to their dashboard instead of the
 		// front door.
-		leaveSpa(isLoggedIn ? '/lms/home' : '/')
+		leaveSpa(isLoggedIn ? getLmsRoute('home') : '/')
 		return next(false)
 	}
 

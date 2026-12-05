@@ -67,7 +67,7 @@ web_include_js = []
 # get_home_page_via_hooks), and it must be a plain string: frappe strips the
 # slashes off it. The dashboard's route path is /lms/home, because the SPA is
 # served under /lms.
-website_user_home_page = ["/lms/home"]
+website_user_home_page = [f"/{get_lms_path()}/home"]
 
 # website user home page (by Role)
 # role_home_page = {

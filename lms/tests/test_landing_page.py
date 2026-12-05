@@ -69,4 +69,4 @@ class TestLandingPage(UnitTestCase):
 		"""
 		from lms import hooks
 
-		self.assertEqual(hooks.website_user_home_page, ["/lms/home"])
+		self.assertEqual(hooks.website_user_home_page, [f"/{hooks.get_lms_path()}/home"])
