@@ -513,6 +513,8 @@ def can_play_media(asset_name: str, user: str) -> bool:
 		return False
 	if _instructor_of_any(user, courses):
 		return True
+	# The enrolment gate: a current enrolment in a published course, and the
+	# courses it grants. An empty set is a refused request.
 	authorized = _authorized_courses(user, courses)
 	if not authorized:
 		return False
@@ -584,14 +586,20 @@ def _enrolled_in_published_course(user: str, courses) -> bool:
 
 
 def _authorized_courses(user: str, courses) -> set:
-	"""The courses of `courses` that grant this user access, and by what.
+	"""The published-course enrolment gate, and the courses it grants.
 
-	An enrolment in a published course is the grant, so the set is what the
-	enrolment branch is decided on, not every course that happens to carry the
-	asset. That distinction matters once a lesson carries a release time: the
-	release check must look only at the courses the request was actually
-	authorised through, or a learner would be let into a course whose lesson
-	has not opened by a sibling course that shares the same file.
+	This is the gate itself, not a lookup beside it: a course is in the set
+	if and only if the user holds a current enrolment in it and the course is
+	published. An empty set therefore means the same thing as a refused
+	enrolment branch — the request has no entitlement of this kind — and a
+	caller that finds it empty must refuse the request.
+
+	The set, rather than a yes/no, is what the callers want: an asset is often
+	carried by lessons in several courses, and the release check must look only
+	at the courses the request was actually authorised through. Judging the
+	release on every course that mentions the file would let a learner into a
+	course whose lesson has not opened by way of a sibling course that shares
+	the same asset.
 
 	An expired ``access_until`` window reads as not enrolled, exactly as it
 	does at the lesson gate.

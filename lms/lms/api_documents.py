@@ -382,6 +382,8 @@ def can_view_document(asset_name: str, user: str) -> bool:
 		return False
 	if _instructor_of_any(user, courses):
 		return True
+	# The enrolment gate: a current enrolment in a published course, and the
+	# courses it grants. An empty set is a refused request.
 	authorized = _authorized_courses(user, courses)
 	if not authorized:
 		return False
