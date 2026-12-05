@@ -186,9 +186,19 @@ class DocumentServingTestUtils(BaseTestUtils):
 	def _referencing_lesson(self, asset):
 		"""A lesson of the course whose content block references the asset."""
 		content = json.dumps({"blocks": [{"type": "protected_document", "data": {"asset": asset}}]})
-		return self._create_lesson(
-			f"Protected document {asset}", self.chapter.name, self.course.name, content
-		)
+		# The fixture row is written as the administrator. The session the test
+		# left behind is the caller's — often the asset's owner, who is a Course
+		# Creator and not the instructor of this course, so it may not create a
+		# lesson in it. That refusal is the product's, and correct; it is the
+		# fixture that needs the administrator.
+		previous = frappe.session.user
+		frappe.set_user("Administrator")
+		try:
+			return self._create_lesson(
+				f"Protected document {asset}", self.chapter.name, self.course.name, content
+			)
+		finally:
+			frappe.set_user(previous)
 
 	def _enroll_learner(self, member=None):
 		return self._create_enrollment(member or self.learner.email, self.course.name)
@@ -613,7 +623,8 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(response.mimetype, "text/html")
-		self.assertEqual(response.charset, "utf-8")
+		# Werkzeug 3 dropped `Response.charset`; the charset is in the header.
+		self.assertIn("charset=utf-8", response.headers["Content-Type"].lower())
 		self.assertTrue(response.headers["Content-Disposition"].startswith("inline"))
 		self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
 		self.assertEqual(response.headers["Cache-Control"], "private, no-cache, no-store")
@@ -703,20 +714,26 @@ class TestCreateDocumentAsset(DocumentServingTestUtils):
 		"""A frappe File row the way the standard upload endpoint leaves it —
 		owned by whoever uploaded it (``owner`` defaults to the author, since
 		the endpoint sets owner to the uploading user)."""
+		previous = frappe.session.user
 		frappe.set_user(owner or self.author.email)
 		files_dir = Path(frappe.get_site_path("private", "files"))
 		files_dir.mkdir(parents=True, exist_ok=True)
 		stored = files_dir / filename
 		stored.write_bytes(data)
 		self.addCleanup(stored.unlink, missing_ok=True)
-		return frappe.get_doc(
-			{
-				"doctype": "File",
-				"file_name": filename,
-				"file_url": f"/private/files/{filename}",
-				"is_private": 1,
-			}
-		).insert(ignore_permissions=True)
+		try:
+			return frappe.get_doc(
+				{
+					"doctype": "File",
+					"file_name": filename,
+					"file_url": f"/private/files/{filename}",
+					"is_private": 1,
+				}
+			).insert(ignore_permissions=True)
+		finally:
+			# The uploader is the owner of the row; it is not the session the
+			# rest of the test runs as. A Course Creator may not create a User.
+			frappe.set_user(previous)
 
 	def _unique(self, stem):
 		return f"{stem}-{frappe.generate_hash(length=8)}.bin"
@@ -938,9 +955,11 @@ class TestDocumentsCacheSweep(DocumentServingTestUtils):
 		documents_cache_sweep()  # must not raise whatever is on disk
 
 	def test_sweep_is_wired_into_the_daily_scheduler(self):
+		# The scheduler reads `scheduler_events`, and "daily" is one of its keys --
+		# there is no hook called "daily".
 		self.assertIn(
 			"lms.lms.api_documents.documents_cache_sweep",
-			frappe.get_hooks("daily"),
+			frappe.get_hooks("scheduler_events").get("daily", []),
 		)
 
 
