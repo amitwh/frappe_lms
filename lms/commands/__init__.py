@@ -42,11 +42,15 @@ def seed_training_programmes(context, unpublished=False, only=None):
 			frappe.db.rollback()
 			frappe.destroy()
 			raise
-		for code, row in summary.items():
+		for code, row in summary["programmes"].items():
 			click.secho(
 				f"  {code}: {row['title']} — {row['chapters']} chapters, {row['lessons']} lessons",
 				fg="green",
 			)
+		click.secho(
+			f"  {summary['orphan_questions_removed']} orphaned questions removed",
+			fg="green",
+		)
 		frappe.destroy()
 
 

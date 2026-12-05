@@ -77,6 +77,11 @@ def seed_programmes(
 	Idempotent: a course is matched on its title, a chapter on its title
 	within the course and a lesson on its title within the chapter, so
 	re-running refreshes the content in place instead of duplicating it.
+	What the source no longer holds - a chapter, a lesson, a question - is
+	removed, so the site ends up holding the source and nothing else.
+
+	Returns the programmes written and the number of orphaned questions the
+	sweep removed.
 	"""
 	files = programme_files if programme_files is not None else list_programme_files()
 	if not files:
@@ -95,7 +100,15 @@ def seed_programmes(
 			"chapters": len(programme["chapters"]),
 			"lessons": sum(len(chapter["lessons"]) for chapter in programme["chapters"]),
 		}
-	return summary
+
+	# The questions a re-seed replaced are held by no quiz, and the ones a
+	# rewritten quiz dropped with it are the same kind of leftover. They go
+	# once the programme set is written, so a quiz that is still being
+	# seeded is never caught by the sweep.
+	return {
+		"programmes": summary,
+		"orphan_questions_removed": _prune_orphan_questions(),
+	}
 
 
 def _seed_programme(programme: dict, *, publish: bool, instructor: str, category: str) -> str:
@@ -122,8 +135,10 @@ def _seed_programme(programme: dict, *, publish: bool, instructor: str, category
 
 	for chapter_spec in programme["chapters"]:
 		chapter = _ensure_chapter(course, chapter_spec["title"])
+		_prune_lessons(chapter, chapter_spec)
 		for lesson_spec in chapter_spec["lessons"]:
 			_ensure_lesson(chapter, lesson_spec)
+	_prune_chapters(course, programme)
 
 	quiz_name = _seed_quiz(programme, course.name)
 	if quiz_name:
@@ -152,6 +167,43 @@ def _ensure_chapter(course, title: str):
 	course.append("chapters", {"chapter": chapter.name})
 	course.save()
 	return chapter
+
+
+def _prune_chapters(course, programme: dict):
+	"""Drop the chapters the source no longer has.
+
+	A programme that is rewritten can lose a chapter or rename one. The old
+	chapter would otherwise stay in the course's outline beside the new one,
+	and the course would carry content the source no longer says it has.
+	"""
+	keep = {chapter_spec["title"] for chapter_spec in programme["chapters"]}
+	for row in frappe.get_all(
+		"Course Chapter", filters={"course": course.name}, fields=["name", "title"], limit=0
+	):
+		if row.title not in keep:
+			frappe.delete_doc("Course Chapter", row.name, ignore_permissions=True)
+
+
+def _prune_lessons(chapter, spec: dict):
+	"""Drop the lessons of this chapter the source no longer has."""
+	keep = {lesson_spec["title"] for lesson_spec in spec["lessons"]}
+	for row in frappe.get_all(
+		"Course Lesson", filters={"chapter": chapter.name}, fields=["name", "title"], limit=0
+	):
+		if row.title in keep:
+			continue
+		# The outline row links to the lesson, so it goes first - a lesson
+		# that a row still points at cannot be deleted.
+		frappe.db.delete("Lesson Reference", {"parent": chapter.name, "lesson": row.name})
+		frappe.delete_doc("Course Lesson", row.name, ignore_permissions=True)
+
+	# The remaining lessons are renumbered, so the outline has no gap where
+	# the dropped lesson stood.
+	remaining = frappe.get_all(
+		"Lesson Reference", filters={"parent": chapter.name}, pluck="lesson", order_by="idx asc"
+	)
+	for idx, lesson in enumerate(remaining, start=1):
+		frappe.db.set_value("Lesson Reference", {"lesson": lesson, "parent": chapter.name}, "idx", idx)
 
 
 def _ensure_lesson(chapter, spec: dict):
@@ -198,8 +250,10 @@ def _seed_quiz(programme: dict, course_name: str) -> str | None:
 		raise ProgrammeError(f"{quiz_file} has no questions.")
 
 	existing = frappe.db.exists("LMS Quiz", {"title": quiz_data["title"], "course": course_name})
+	superseded = []
 	if existing:
 		quiz = frappe.get_doc("LMS Quiz", existing)
+		superseded = [row.question for row in quiz.questions]
 		quiz.set("questions", [])
 	else:
 		quiz = frappe.new_doc("LMS Quiz")
@@ -218,7 +272,43 @@ def _seed_quiz(programme: dict, course_name: str) -> str | None:
 		name = _create_question(question)
 		quiz.append("questions", {"question": name, "marks": question["marks"]})
 	quiz.save()
+
+	# The questions the new set replaces are removed, so a re-seed does not
+	# leave the previous set behind as unreferenced rows. A question a
+	# learner has already answered stays: their result points at it.
+	in_use = _questions_in_use()
+	for name in superseded:
+		if name and name not in in_use and frappe.db.exists("LMS Question", name):
+			frappe.delete_doc("LMS Question", name, ignore_permissions=True)
 	return quiz.name
+
+
+def _questions_in_use() -> set[str]:
+	"""The questions a quiz holds, or a learner's result points at.
+
+	A question a learner has answered is kept whatever the source says
+	afterwards: the result names it, and dropping the question would take
+	the record of that attempt with it.
+	"""
+	held = set(frappe.get_all("LMS Quiz Question", filters={"parenttype": "LMS Quiz"}, pluck="question"))
+	held |= set(frappe.get_all("LMS Quiz Result", pluck="question_name"))
+	return {name for name in held if name}
+
+
+def _prune_orphan_questions() -> int:
+	"""Delete the LMS Question rows no quiz holds any more.
+
+	A question belongs to a quiz. One that no LMS Quiz Question row points at
+	is left over from a re-seed, and it counts towards the inventory of
+	questions on the site without belonging to anything.
+	"""
+	held = _questions_in_use()
+	orphans = [
+		row.name for row in frappe.get_all("LMS Question", fields=["name"], limit=0) if row.name not in held
+	]
+	for name in orphans:
+		frappe.delete_doc("LMS Question", name, ignore_permissions=True)
+	return len(orphans)
 
 
 def _programme_file_for(programme: dict) -> str | None:
