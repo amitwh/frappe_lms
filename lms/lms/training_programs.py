@@ -111,6 +111,9 @@ def _seed_programme(programme: dict, *, publish: bool, instructor: str, category
 			"tags": programme["tags"],
 			"category": category,
 			"published": 1 if publish else 0,
+			# The catalogue sells a certificate on pass, so the course carries
+			# the certification that issues one when the learner completes it.
+			"enable_certification": 1,
 		}
 	)
 	if not course.get("instructors"):
