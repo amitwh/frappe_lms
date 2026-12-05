@@ -274,15 +274,3 @@ def _ensure_category() -> str:
 	if not frappe.db.exists("LMS Category", name):
 		frappe.get_doc({"doctype": "LMS Category", "category": name}).insert(ignore_permissions=True)
 	return name
-
-
-@frappe.whitelist()
-def programme_catalogue() -> list[dict]:
-	"""The seeded programmes, for a caller that wants to list them."""
-	rows = frappe.get_all(
-		"LMS Course",
-		filters={"category": "Training"},
-		fields=["name", "title", "short_introduction", "published", "course"],
-		order_by="creation asc",
-	)
-	return [dict(row) for row in rows]
