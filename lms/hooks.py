@@ -56,18 +56,36 @@ web_include_js = []
 # application home page (will override Website Settings)
 # home_page = "login"
 
-# Where a signed-in user lands on the site root.
+# Where the site root sends a visitor.
 #
 # The site root is the marketing page: a static page rendered by the server at
 # /landing (lms/www/landing.html), outside the SPA's base path. A visitor who
-# is not signed in gets it. A signed-in user wants their dashboard instead, and
-# the site root is the one address they are likely to bookmark.
+# is not signed in gets it. A signed-in user wants their dashboard instead,
+# and the site root is the one address they are likely to bookmark.
 #
-# The hook is a list because frappe reads the LAST value (frappe/website/utils.py
-# get_home_page_via_hooks), and it must be a plain string: frappe strips the
-# slashes off it. The dashboard's route path is /lms/home, because the SPA is
-# served under /lms.
-website_user_home_page = [f"/{get_lms_path()}/home"]
+# frappe hands this the session user, so the two cases can be told apart. The
+# plain website_user_home_page hook cannot do the job: frappe applies it to
+# every visitor, a guest included (frappe/website/utils.py get_home_page
+# reads it before Website Settings.home_page, and skips it only for a signed-in
+# user who already has a home page from a role or from Portal Settings). A
+# hook there would send the guest to the SPA as well, and the marketing page
+# would never reach the front door.
+#
+# Returning None for a guest falls through to Website Settings.home_page,
+# which the deploy points at the marketing page.
+#
+# The hook value is the path of the function, not the function itself: frappe
+# reads the hooks module's namespace, so a name defined here IS the hook's
+# value, and frappe resolves it with frappe.get_attr.
+get_website_user_home_page = "lms.hooks.site_root_for_user"
+
+
+def site_root_for_user(user):
+	"""The site root for a signed-in user: their dashboard, under the SPA's path."""
+	if user == "Guest":
+		return None
+	return f"/{get_lms_path()}/home"
+
 
 # website user home page (by Role)
 # role_home_page = {

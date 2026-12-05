@@ -61,12 +61,29 @@ class TestLandingPage(UnitTestCase):
 		]
 		self.assertTrue(brochures, "the brochure PDF is missing from lms/public/homepage")
 
-	def test_a_signed_in_user_lands_on_their_dashboard(self):
-		"""The site root is the marketing page for a visitor.
+	def test_the_guest_gets_the_marketing_page_and_a_user_their_dashboard(self):
+		"""The site root is the front door, and it has to serve two cases.
 
-		A signed-in user wants their dashboard instead, and the site root is
-		the one address they are likely to bookmark.
+		frappe reads the website_user_home_page hook before Website
+		Settings.home_page, and it applies it to guests as well - only a
+		signed-in user who already has a home page from a role or from
+		Portal Settings skips it. A hook there would send the guest to the
+		SPA, and the marketing page would never reach the site root.
+
+		So the app answers through get_website_user_home_page, which frappe
+		hands the session user: a guest gets nothing (and falls through to
+		Website Settings.home_page, the marketing page), a signed-in user
+		gets their dashboard.
 		"""
+		self.assertFalse(
+			frappe.get_hooks("website_user_home_page"),
+			"the app points every visitor, a guest included, at the SPA",
+		)
+
 		from lms import hooks
 
-		self.assertEqual(hooks.website_user_home_page, [f"/{hooks.get_lms_path()}/home"])
+		self.assertIsNone(hooks.site_root_for_user("Guest"))
+		self.assertEqual(
+			hooks.site_root_for_user("learner@example.com"),
+			f"/{hooks.get_lms_path()}/home",
+		)
