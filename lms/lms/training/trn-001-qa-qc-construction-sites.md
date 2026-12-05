@@ -51,8 +51,10 @@ than seven is not finished:
 5. **What the acceptance criteria are.** Numeric, and traceable to a clause.
    "Cube results are satisfactory" is not a criterion; "the mean of four
    consecutive results is not less than the specified characteristic strength
-   plus 1.65 times the standard deviation, and no individual result is less
-   than 0.85 times the specified characteristic strength (IS 456 Cl. 16.1)" is.
+   plus 0.825 times the established standard deviation, or the specified
+   characteristic strength plus 4 N/mm², whichever is greater, and no
+   individual result below the specified characteristic strength minus
+   4 N/mm² (IS 456 Cl. 16.1 and Table 11)" is.
 6. **What happens when something fails.** The non-conformance route, the
    disposition options, and who signs each one.
 7. **What is handed over.** The quality dossier: test certificates, cube
@@ -126,9 +128,13 @@ Three failure modes make an ITP decorative:
   is relied upon.
 - **The criterion with no number.** "Cover as per drawings" is fine only if the
   drawing states the cover. Where the drawing is silent, the ITP must state the
-  nominal cover from IS 456 Cl. 26.4 and the tolerance — 40 mm or the bar diameter
-  whichever is less, plus or minus 5 mm for bars up to 12 mm, and plus or minus
-  10 mm for bars over 12 mm.
+  nominal cover and the tolerance that apply to it: the nominal cover is the
+  design depth of cover to all reinforcement, including links, and it is not
+  less than the diameter of the bar (IS 456 Cl. 26.4.1); the minimum for the
+  exposure condition comes from Table 16 — 20 mm for mild, 30 mm for moderate,
+  45 mm for severe, 50 mm for very severe and 75 mm for extreme, and 50 mm for
+  footings (Cl. 26.4.2); and the as-built cover is allowed to exceed the
+  nominal by 10 mm but not to fall short of it (Cl. 12.3.2).
 
 An ITP is a live document. Revise it when the design changes, when a
 non-conformance recurs, and when a new party joins the site; record each
@@ -181,12 +187,13 @@ methods of test). The essentials:
   develop the same strength as the structure and the results are not
   comparable.
 
-The frequency of sampling follows the volume of concrete placed, and the volume
-per sample is set by IS 456 Cl. 15 (Table 11) for the frequency of sampling
-and the criterion of acceptance. Two things are commonly confused: the
-*frequency of sampling* (how many samples per volume of concrete) and the
-*criteria of acceptance* (how the results are judged). Both must appear in the
-cube register.
+The frequency of sampling follows the volume of concrete placed, and the table
+under Cl. 15.2.2 sets it: one sample for the first 5 m³, two for 6 to 15 m³,
+three for 16 to 30 m³, four for 31 to 50 m³, and four plus one further sample
+for every additional 50 m³ or part of it. Two things are commonly confused:
+the *frequency of sampling* (how many samples per volume of concrete, Cl. 15.2.2)
+and the *criteria of acceptance* (how the results are judged, Cl. 16.1 and
+Table 11). Both must appear in the cube register.
 
 What the register must carry, per sample:
 
@@ -209,34 +216,48 @@ must not be compared against it.
 ## Lesson: Accepting the pour — the IS 456 criteria and what failure means
 
 IS 456 Cl. 16 sets the criteria of acceptance for the compressive strength of
-concrete. The test is applied to the results of a group of consecutive samples
-of the same grade, and it has three limbs. To accept a batch, all three must
-hold:
+concrete. The concrete complies when both conditions of Cl. 16.1 are met — the
+mean of the group and every individual result — and the numbers for both come
+from Table 11:
 
-1. **The mean strength of the group.** The mean of the four consecutive
-   individual results is not less than the specified characteristic strength
-   plus 1.65 times the standard deviation, or the specified grade strength
-   whichever is less. For M25, the specified characteristic strength is 25 N/mm².
-2. **No individual result below 0.85 times the specified characteristic
-   strength.** For M25, no single result below 21.25 N/mm².
-3. **The strength of any individual sample.** For the group to be valid, the
-   minimum individual result in the group is not less than 0.85 times the
-   specified characteristic strength.
+1. **The mean of the group.** The mean of four non-overlapping consecutive
+   test results is not less than the specified characteristic strength plus
+   0.825 times the established standard deviation, rounded off to the nearest
+   0.5 N/mm², or the specified characteristic strength plus 3 N/mm² for M15 and
+   plus 4 N/mm² for M20 and above, whichever is greater. For M25, that is
+   25 + 0.825σ or 29 N/mm², whichever governs.
+2. **Every individual result.** No single test result below the specified
+   characteristic strength minus 3 N/mm² for M15, or minus 4 N/mm² for M20 and
+   above. For M25, no single result below 21 N/mm².
 
-The standard deviation used is the *standard deviation of the results of the
-group* for the first group, and thereafter the running standard deviation of all
-the results of the same grade and same mix up to that point, from IS 456 Cl. 15
-Table 10, with the note that the standard deviation adopted is not less than the
-value given in that table.
+Where no standard deviation has been established, the values in IS 456 Table 8
+may be assumed (Cl. 9.2.4.2), and the plant should be working towards the 30
+test results that Cl. 9.2.4.1 asks for, to establish its own value. For a quantity of concrete up to 30 m³, where fewer than four
+samples are taken, the mean of all the samples is not less than fck + 4 N/mm²,
+and the requirement of the minimum individual test result is fck − 4 N/mm².
+
+**The 1.65 belongs to the mix design, not to the acceptance test.** The number
+that appears on every mix design sheet, fck + 1.65σ, is the *target mean
+strength* the mix is proportioned to (IS 456 Cl. 9.2.2). It is
+the design margin that keeps the acceptance criteria satisfied in ordinary
+conditions. Anyone who finds 1.65σ written into a cube register has been handed
+a mix design number where an acceptance number belonged.
+
+**Earlier printings.** The acceptance criteria have been amended, and the
+numbers that are still in circulation are the earlier ones: the original
+IS 456:2000 gave a mean of fck + 1.65σ and an individual minimum of 0.85 fck,
+and those figures persist in contracts, mix design templates and older
+textbooks. The current Table 11 is the one above. A contract that names the
+earlier criterion governs that contract, so read what the specification asks
+for before applying either — and write on the register which form was applied.
 
 Two consequences follow that every site engineer should be able to state without
 hesitation:
 
-- **A single low cube does not condemn the pour.** A result below 0.85 times the
-  specified characteristic strength is a fail for that sample and starts the
-  enquiry, but the batch is judged as a group. Equally, a good mean does not
-  rescue a sample that falls below the individual minimum — both limbs must
-  hold.
+- **A single low cube does not condemn the pour.** A result below the
+  individual minimum is a fail for that sample and starts the enquiry, but the
+  batch is judged as a group. Equally, a good mean does not rescue a sample
+  that falls below the individual minimum — both conditions must hold.
 - **The result is judged against the *grade*, not against the mix design.** A
   mix designed to M30 and delivered at M25 is a production failure, and the
   acceptance criteria for M25 apply. The mix design's target mean strength is

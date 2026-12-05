@@ -2,11 +2,11 @@
 passing: 70
 
 ## Q1. Which acceptance criterion applies to a single cube result in a group of M25 concrete? (marks: 2)
-- [x] No individual result below 21.25 N/mm², being 0.85 times the specified characteristic strength
+- [x] No individual result below 21 N/mm², being the specified characteristic strength of 25 N/mm² less 4 N/mm²
 - [ ] No individual result below 25 N/mm²
-- [ ] The mean of four consecutive results at least 25 N/mm²
-- [ ] No individual result below 30 N/mm²
-> Explanation: IS 456 Cl. 16.1 sets two limbs on the individual results and one on the group. For M25 the specified characteristic strength is 25 N/mm², so no individual result may fall below 0.85 × 25 = 21.25 N/mm². The group mean criterion is a separate limb, and the 30 N/mm² figure is the *specified* target mean of the mix design, not an acceptance criterion.
+- [ ] The mean of four consecutive results at least 29 N/mm²
+- [ ] No individual result below 21.25 N/mm², being 0.85 times the specified characteristic strength
+> Explanation: IS 456 Cl. 16.1 sets two conditions — the mean of the group and every individual result — and Table 11 gives the numbers for both. For M25, which falls under M20 and above, the individual minimum is fck − 4 = 21 N/mm². The 0.85 × fck form is the earlier printing of the criterion and still appears in old contracts and textbooks; the mean of 29 N/mm² is the group condition for M25, not the individual one.
 
 ## Q2. A sample of concrete is taken from the tailgate of the delivery truck. Why is this not acceptable as the sample representing the batch? (marks: 2)
 - [x] The tailgate sample does not represent the concrete placed in the structure, because segregation and moisture loss have already changed it
@@ -22,12 +22,12 @@ passing: 70
 - [ ] There is no difference; the two terms are used interchangeably
 > Explanation: The point type governs whether the inspector's attendance is a precondition of progress. That is the only distinction that matters, and downgrading an H to an W is the quiet way a quality system stops controlling the work.
 
-## Q4. Under IS 456 Cl. 16, a group of four consecutive M30 results has a mean of 31 N/mm², but one result is 24.0 N/mm². What is the outcome? (marks: 2)
-- [x] The group fails, because the individual minimum of 0.85 × 30 = 25.5 N/mm² is not met, even though the group mean criterion is satisfied
-- [ ] The group passes, because the mean criterion of 30 N/mm² is satisfied
+## Q4. Under IS 456 Cl. 16 and Table 11, a group of four consecutive M25 results has a mean of 30.0 N/mm², but one result is 19.5 N/mm². What is the outcome? (marks: 2)
+- [x] The group fails, because the individual minimum of fck − 4 = 21 N/mm² is not met, even though the group mean condition is satisfied
+- [ ] The group passes, because the mean of 30.0 N/mm² exceeds the 29 N/mm² group condition
 - [ ] The group passes if the standard deviation of the group is less than 4 N/mm²
 - [ ] The result must be retested at 56 days before the group can be judged
-> Explanation: IS 456 Cl. 16.1 applies three limbs and all must hold. The mean limb is satisfied, but the individual-result limb is not, so the group is not accepted. A good mean never rescues a sample below the individual minimum.
+> Explanation: Cl. 16.1 sets two conditions and both must hold. The mean limb is satisfied — 30.0 N/mm² exceeds fck + 4 = 29 N/mm² — but the individual limb is not, since 19.5 N/mm² is below fck − 4 = 21 N/mm², so the group is not accepted. A good mean never rescues a sample below the individual minimum, and retesting at a later age is the route the standard itself sets out, not a way of passing the group.
 
 ## Q5. Which of the following is the correct sequence when the IS 456 acceptance criteria are not met? (marks: 2)
 - [x] Extend the testing (28, 56 and 90 days as needed), test the structure by NDT calibrated against the cubes, and have a qualified engineer assess the element
@@ -44,11 +44,11 @@ passing: 70
 > Explanation: An NCR closed with only a repair has learned nothing. The preventive action is the part that is skipped in practice, and it is the part that prevents the same cause from producing the next NCR.
 
 ## Q7. A site engineer is asked to record the nominal cover to reinforcement where the working drawing does not state it. What should the inspection and test plan carry? (marks: 2)
-- [x] The nominal cover from IS 456 Cl. 26.4 with the tolerance — 40 mm or the bar diameter, whichever is less, plus or minus 5 mm for bars up to 12 mm and plus or minus 10 mm for bars over 12 mm
+- [x] The nominal cover from IS 456 Cl. 26.4.1 and Table 16 with the tolerance of Cl. 12.3.2 — not less than the diameter of the bar, the minimum from Table 16 for the exposure condition, and the as-built cover allowed to exceed the nominal by 10 mm but not to fall short of it
 - [ ] 25 mm nominal cover with no tolerance
 - [ ] 50 mm nominal cover, as a conservative default
 - [ ] 40 mm nominal cover with no tolerance
-> Explanation: A criterion with no number cannot be defended. Where the drawing is silent, the ITP must state the nominal cover from IS 456 Cl. 26.4 and the tolerance, and the cover spacers are checked against that figure before the pour.
+> Explanation: A criterion with no number cannot be defended. Where the drawing is silent, the ITP must state the nominal cover from IS 456 Cl. 26.4.1 and Table 16 and the tolerance of Cl. 12.3.2, and the cover spacers are checked against that figure before the pour. The ±5 mm and ±10 mm tolerances that are often quoted for this belong to no current clause of IS 456.
 
 ## Q8. Why must the concrete sample for the cubes be a composite of at least four increments? (marks: 2)
 - [x] Because a batch is not homogeneous, and a composite taken across the batch is the only way the sample can represent the volume of concrete it is credited with
