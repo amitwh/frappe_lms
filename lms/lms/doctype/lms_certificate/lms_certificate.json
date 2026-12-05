@@ -15,6 +15,7 @@
   "expiry_date",
   "template",
   "published",
+  "verification_code",
   "section_break_unwn",
   "course",
   "course_title",
@@ -73,6 +74,13 @@
    "fieldname": "published",
    "fieldtype": "Check",
    "label": "Publish on Participant Page"
+  },
+  {
+   "fieldname": "verification_code",
+   "fieldtype": "Data",
+   "label": "Verification Code",
+   "read_only": 1,
+   "unique": 1
   },
   {
    "fieldname": "template",

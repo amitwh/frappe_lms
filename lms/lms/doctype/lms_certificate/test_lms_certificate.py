@@ -6,7 +6,7 @@ import frappe.client
 from frappe.exceptions import FrappeTypeError
 from frappe.utils import add_days, nowdate
 
-from lms.lms.api import save_certificate_details, save_evaluation_details
+from lms.lms.api import save_certificate_details, save_evaluation_details, verify_certificate
 from lms.lms.doctype.lms_certificate.lms_certificate import (
 	get_default_certificate_template,
 	is_certified,
@@ -194,6 +194,13 @@ class TestLMSCertificate(BaseTestUtils):
 	def test_a_second_certificate_in_the_same_batch_is_still_refused(self):
 		with self.assertRaises(frappe.ValidationError):
 			self._certificate(self.member_a, self.batch_a, self.evaluator_a)
+
+	def test_every_certificate_carries_its_own_verification_code(self):
+		"""Two certificates must never share a code: the code is the credential a
+		sponsor checks the certificate with."""
+		codes = {self.certificate_a.verification_code, self.certificate_b.verification_code}
+		self.assertTrue(all(codes))
+		self.assertEqual(len(codes), 2)
 
 	def test_save_evaluation_details_does_not_overwrite_another_batchs_row(self):
 		# nosemgrep: lms-unjustified-ignore-permissions - seeding the row the endpoint is measured against
@@ -433,3 +440,147 @@ class TestLMSCertificate(BaseTestUtils):
 		certificate.member = self.instructor
 		with self.assertRaises(frappe.ValidationError):
 			certificate.save()
+
+
+class TestLMSCertificateAutoIssue(BaseTestUtils):
+	"""The batch's certificate is issued by the app, not by a person: every
+	lesson of every course in the batch done, and every evaluation for the
+	learner in the batch passed. Each of those facts is enough on its own to
+	trigger the check, so both are exercised here."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		hash = frappe.generate_hash(length=6).lower()
+		cls.evaluator = cls._create_user(
+			f"cert-auto-eval-{hash}@example.com", "Eval", "Auto", ["Batch Evaluator"]
+		).name
+		cls.member = cls._create_user(
+			f"cert-auto-member-{hash}@example.com", "Member", "Auto", ["LMS Student"]
+		).name
+		cls.instructor = cls._create_user(
+			f"cert-auto-instructor-{hash}@example.com", "Cert", "Instructor", ["Course Creator"]
+		).name
+		cls._create_evaluator(cls.evaluator)
+
+		cls.course = cls._create_course(title=f"Auto Certificate Course {hash}", instructor=cls.instructor)
+		cls.chapter = cls._create_chapter(f"Auto Chapter {hash}", cls.course.name)
+		cls._create_chapter_reference(cls.course.name, cls.chapter.name)
+		cls.lesson = cls._create_lesson(f"Auto Lesson {hash}", cls.chapter.name, cls.course.name)
+		cls._create_lesson_reference(cls.chapter.name, cls.lesson.name)
+		cls.batch = cls._create_batch(
+			cls.course.name,
+			title=f"Auto Certificate Batch {hash}",
+			instructor=cls.instructor,
+			evaluator=cls.evaluator,
+		)
+		# The batch enrolment is what creates the course enrolment the progress
+		# is written to.
+		cls._create_batch_enrollment(cls.member, cls.batch.name)
+
+	def _evaluation(self, status="Pass"):
+		return frappe.get_doc(
+			{
+				"doctype": "LMS Certificate Evaluation",
+				"member": self.member,
+				"course": self.course.name,
+				"batch_name": self.batch.name,
+				"evaluator": self.evaluator,
+				"date": nowdate(),
+				"start_time": "10:00:00",
+				"end_time": "11:00:00",
+				"rating": 1 if status == "Pass" else 0.2,
+				"status": status,
+				"summary": "graded",
+			}
+		).insert(ignore_permissions=True)
+
+	def _complete_the_course(self):
+		return self._create_lesson_progress(self.member, self.course.name, self.lesson.name)
+
+	def _certificates(self):
+		return frappe.get_all(
+			"LMS Certificate",
+			filters={"member": self.member, "batch_name": self.batch.name},
+			pluck="name",
+		)
+
+	def test_the_certificate_is_issued_when_the_last_evaluation_passes(self):
+		self._complete_the_course()
+		self.assertEqual(self._certificates(), [])
+
+		self._evaluation("Pass")
+
+		self.assertEqual(len(self._certificates()), 1)
+
+	def test_the_certificate_is_issued_when_the_last_lesson_is_completed(self):
+		self._evaluation("Pass")
+		self.assertEqual(self._certificates(), [])
+
+		self._complete_the_course()
+
+		self.assertEqual(len(self._certificates()), 1)
+
+	def test_no_certificate_while_an_evaluation_has_not_passed(self):
+		self._complete_the_course()
+		self._evaluation("Fail")
+
+		self.assertEqual(self._certificates(), [])
+
+	def test_no_certificate_while_the_course_is_not_completed(self):
+		self._evaluation("Pass")
+
+		self.assertEqual(self._certificates(), [])
+
+	def test_a_second_pass_does_not_issue_a_second_certificate(self):
+		self._complete_the_course()
+		evaluation = self._evaluation("Pass")
+		self.assertEqual(len(self._certificates()), 1)
+
+		evaluation.status = "Pass"
+		evaluation.save()
+
+		self.assertEqual(len(self._certificates()), 1)
+
+	def test_the_issued_certificate_carries_the_batch_the_course_and_a_code(self):
+		self._complete_the_course()
+		self._evaluation("Pass")
+
+		name = self._certificates()[0]
+		certificate = frappe.db.get_value(
+			"LMS Certificate",
+			name,
+			["member", "course", "batch_name", "issue_date", "template", "verification_code"],
+			as_dict=True,
+		)
+		self.assertEqual(certificate.member, self.member)
+		self.assertEqual(certificate.course, self.course.name)
+		self.assertEqual(certificate.batch_name, self.batch.name)
+		self.assertEqual(str(certificate.issue_date), nowdate())
+		self.assertEqual(certificate.template, get_default_certificate_template())
+		self.assertTrue(certificate.verification_code)
+
+	def test_verify_certificate_answers_for_a_known_code(self):
+		self._complete_the_course()
+		self._evaluation("Pass")
+
+		name = self._certificates()[0]
+		code = frappe.db.get_value("LMS Certificate", name, "verification_code")
+
+		details = verify_certificate(code)
+		self.assertEqual(
+			details,
+			{
+				"learner": frappe.db.get_value("User", self.member, "full_name"),
+				"course": self.course.title,
+				"batch": self.batch.title,
+				"issue_date": frappe.db.get_value("LMS Certificate", name, "issue_date"),
+				"verification_code": code,
+			},
+		)
+
+	def test_verify_certificate_says_nothing_about_an_unknown_code(self):
+		"""A wrong code is not an error: the caller learns nothing beyond the
+		answer, and learns it the same way for every wrong code."""
+		self.assertIsNone(verify_certificate("no-such-code"))
+		self.assertIsNone(verify_certificate(""))

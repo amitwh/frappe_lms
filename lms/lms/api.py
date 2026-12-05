@@ -4514,6 +4514,42 @@ def get_user_certificates(username: str) -> list:
 	)
 
 
+# nosemgrep: security.guest-whitelisted-method - new grant for this feature: a sponsor checks a certificate with the code printed on it, and the code is the credential. Flagged only because the body changed.
+@frappe.whitelist(allow_guest=True)
+@rate_limit(limit=60, seconds=60 * 60)
+def verify_certificate(code: str):
+	"""The public check behind a certificate's verification code.
+
+	Returns the certificate's details for a code that exists, and nothing at all
+	for one that does not: an unknown code is not an error, so a caller cannot
+	tell a wrong code from a certificate that was never issued.
+	"""
+	if not isinstance(code, str):
+		frappe.throw(_("Verification code must be a string."))
+
+	code = code.strip()
+	if not code:
+		return None
+
+	certificate = frappe.db.get_value(
+		"LMS Certificate",
+		{"verification_code": code},
+		["member", "member_name", "course_title", "batch_title", "issue_date", "verification_code"],
+		as_dict=True,
+	)
+	if not certificate:
+		return None
+
+	learner = certificate.member_name or frappe.db.get_value("User", certificate.member, "full_name")
+	return {
+		"learner": learner,
+		"course": certificate.course_title,
+		"batch": certificate.batch_title,
+		"issue_date": certificate.issue_date,
+		"verification_code": certificate.verification_code,
+	}
+
+
 @frappe.whitelist(methods=["POST"])
 def clear_demo_data():
 	frappe.only_for("Moderator")

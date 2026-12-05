@@ -251,6 +251,15 @@ export const routes = [
 		component: () => import('@/pages/CertifiedParticipants.vue'),
 	},
 	{
+		// A sponsor checks a certificate without an account, so this route is
+		// open to a guest: the guard must not send them to the sign-in page.
+		path: '/certificates/verify/:code',
+		name: 'CertificateVerify',
+		component: () => import('@/pages/CertificateVerify.vue'),
+		props: true,
+		meta: { guestAccess: true },
+	},
+	{
 		path: '/quizzes',
 		name: 'Quizzes',
 		component: () => import('@/pages/Quizzes.vue'),

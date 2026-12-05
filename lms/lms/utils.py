@@ -4128,6 +4128,16 @@ def recalculate_course_progress(course: str, member: str):
 	# guard but dispatches the save events; on_update rolls up program progress.
 	update_enrollment(membership, {"progress": progress})
 
+	if flt(progress) >= 100:
+		# A completed course is one of the two facts that earn the batch's
+		# certificate. Imported here: the certificate controller imports this
+		# module, so a module-level import would be a cycle.
+		from lms.lms.doctype.lms_certificate.lms_certificate import (
+			issue_certificates_for_completed_course,
+		)
+
+		issue_certificates_for_completed_course(course, member)
+
 
 def get_field_meta(doctype, fieldnames):
 	"""Returns field metadata for 'fieldnames' from 'doctype'"""

@@ -6,11 +6,11 @@ from frappe import _
 from frappe.email.doctype.email_template.email_template import get_email_template
 from frappe.model.document import Document
 from frappe.model.naming import make_autoname
-from frappe.utils import nowdate
+from frappe.utils import flt, nowdate
 from pypika import Case
 
 from lms.lms.permissions import can_author_batch, can_author_course, is_site_administrator
-from lms.lms.utils import get_evaluator
+from lms.lms.utils import get_course_progress, get_evaluator
 
 
 class LMSCertificate(Document):
@@ -26,6 +26,17 @@ class LMSCertificate(Document):
 
 	def autoname(self):
 		self.name = make_autoname("hash", self.doctype)
+
+	def before_insert(self):
+		self.set_verification_code()
+
+	def set_verification_code(self):
+		"""The code a sponsor checks this certificate with. It is set once, when the
+		certificate is made, and never changes afterwards."""
+		code = generate_verification_code()
+		if not code:
+			frappe.throw(_("Could not generate a unique verification code for this certificate."))
+		self.verification_code = code
 
 	def after_insert(self):
 		self.send_certification_email()
@@ -250,6 +261,108 @@ def validate_certification_eligibility(course):
 	)
 	if progress < 100:
 		frappe.throw(_("You have not completed the course yet."))
+
+
+def generate_verification_code():
+	"""A code that no other certificate holds. The field is unique, so the check
+	and the retry are what keep two certificates from sharing one."""
+	for _attempt in range(5):
+		code = frappe.generate_hash(length=12)
+		if not frappe.db.exists("LMS Certificate", {"verification_code": code}):
+			return code
+	return None
+
+
+def issue_certificates_for_completed_course(course: str, member: str):
+	"""A course completion is one of the two facts that earn the batch's certificate.
+	Only a batch that offers the course and has the member enrolled can earn one."""
+	batches = frappe.get_all(
+		"Batch Course",
+		{"course": course, "parenttype": "LMS Batch"},
+		pluck="parent",
+	)
+	for batch_name in batches:
+		issue_certificate_if_eligible(member, batch_name, course)
+
+
+def issue_certificate_if_eligible(member: str, batch_name: str, course: str = None):
+	"""Issue the batch's completion certificate when the member has finished every
+	lesson of every course in the batch and every evaluation for them in the batch
+	has passed.
+
+	Called where the facts change -- a Pass verdict on an evaluation, a course
+	progress reaching 100 -- so it must be cheap when they do not add up, and it
+	must never issue two certificates for the same member and batch.
+	"""
+	if not member or not batch_name:
+		return None
+
+	# The member's enrolment in the batch is locked, so two requests that reach
+	# this decision at the same time serialise here. The certificate reads below
+	# are locking reads too, so the second one sees what the first one made.
+	enrollment = frappe.db.get_value(
+		"LMS Batch Enrollment",
+		{"batch": batch_name, "member": member},
+		"name",
+		for_update=True,
+	)
+	if not enrollment:
+		return None
+
+	courses = frappe.get_all(
+		"Batch Course",
+		{"parent": batch_name, "parenttype": "LMS Batch"},
+		pluck="course",
+	)
+	if not courses:
+		return None
+
+	for batch_course in courses:
+		issued = frappe.db.get_value(
+			"LMS Certificate",
+			{"member": member, "course": batch_course, "batch_name": batch_name},
+			"name",
+			for_update=True,
+		)
+		if issued:
+			return None
+
+	# A certificate whose course has since been taken out of the batch is still
+	# the batch's certificate, and the controller's duplicate rule counts it.
+	if frappe.db.get_value("LMS Certificate", {"member": member, "batch_name": batch_name}, "name"):
+		return None
+
+	for batch_course in courses:
+		# The progress is counted from the lesson progress rows, not read off the
+		# enrolment: a lesson completion writes the enrolment at the end of its
+		# request, so the stored column can still hold the count from before.
+		if flt(get_course_progress(batch_course, member)) < 100:
+			return None
+
+	verdicts = frappe.get_all(
+		"LMS Certificate Evaluation",
+		{"member": member, "batch_name": batch_name},
+		pluck="status",
+	)
+	if not verdicts or any(verdict != "Pass" for verdict in verdicts):
+		return None
+
+	certificate = frappe.get_doc(
+		{
+			"doctype": "LMS Certificate",
+			"member": member,
+			"course": course if course in courses else courses[0],
+			"batch_name": batch_name,
+			"issue_date": nowdate(),
+			"template": get_default_certificate_template(),
+			# The learner sees a published certificate on their profile and in the
+			# certified participants list, which is what an issued certificate is for.
+			"published": 1,
+		}
+	)
+	# nosemgrep: lms-unjustified-ignore-permissions - the batch's own rules decided this certificate; the learner may not create one
+	certificate.insert(ignore_permissions=True)
+	return certificate
 
 
 def has_permission(doc, ptype="read", user=None):

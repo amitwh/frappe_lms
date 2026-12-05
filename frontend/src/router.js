@@ -43,11 +43,15 @@ router.beforeEach(async (to, from, next) => {
 
 	if (!isLoggedIn) {
 		await settings.promise
-		if (!settings.data.allow_guest_access) {
+		if (!settings.data.allow_guest_access && !to.meta?.guestAccess) {
 			// Frappe's own sign-in page is outside the SPA, so this is a plain
 			// location change. The SPA navigation is abandoned rather than left
 			// half-resolved: a guard that returns without calling next() is an
 			// invalid navigation guard, and vue-router rejects it.
+			//
+			// A route that declares guestAccess is open to a guest whatever the
+			// site says: the certificate verification page is there for a sponsor
+			// who has no account here.
 			window.location.href = '/login'
 			return next(false)
 		}

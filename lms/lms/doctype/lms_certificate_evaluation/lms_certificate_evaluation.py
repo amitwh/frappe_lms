@@ -8,6 +8,7 @@ from frappe.model.mapper import get_mapped_doc
 from frappe.query_builder import Bracket
 from pypika.terms import LiteralValue
 
+from lms.lms.doctype.lms_certificate.lms_certificate import issue_certificate_if_eligible
 from lms.lms.utils import get_evaluator, has_moderator_role
 
 
@@ -18,6 +19,19 @@ class LMSCertificateEvaluation(Document):
 	def validate_rating(self):
 		if self.status not in ["Pending", "In Progress"] and self.rating == 0:
 			frappe.throw(_("Rating cannot be 0"))
+
+	def after_insert(self):
+		self.issue_batch_certificate()
+
+	def after_update(self):
+		self.issue_batch_certificate()
+
+	def issue_batch_certificate(self):
+		"""A Pass is one of the two facts that earn the batch's certificate, so a
+		verdict that is saved may be the last one the learner was waiting for."""
+		if self.status != "Pass" or not self.batch_name:
+			return
+		issue_certificate_if_eligible(self.member, self.batch_name, self.course)
 
 
 def has_website_permission(doc, ptype, user, verbose=False):
