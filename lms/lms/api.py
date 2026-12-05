@@ -4515,7 +4515,7 @@ def get_user_certificates(username: str) -> list:
 
 
 # nosemgrep: security.guest-whitelisted-method - new grant for this feature: a sponsor checks a certificate with the code printed on it, and the code is the credential. Flagged only because the body changed.
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["POST"])
 @rate_limit(limit=60, seconds=60 * 60)
 def verify_certificate(code: str):
 	"""The public check behind a certificate's verification code.
@@ -4523,6 +4523,9 @@ def verify_certificate(code: str):
 	Returns the certificate's details for a code that exists, and nothing at all
 	for one that does not: an unknown code is not an error, so a caller cannot
 	tell a wrong code from a certificate that was never issued.
+
+	POST only, so the code travels in the request body and never in a query
+	string that a proxy or a web server would write to its access log.
 	"""
 	if not isinstance(code, str):
 		frappe.throw(_("Verification code must be a string."))
@@ -4534,18 +4537,30 @@ def verify_certificate(code: str):
 	certificate = frappe.db.get_value(
 		"LMS Certificate",
 		{"verification_code": code},
-		["member", "member_name", "course_title", "batch_title", "issue_date", "verification_code"],
+		[
+			"member",
+			"member_name",
+			"course_title",
+			"batch_title",
+			"issue_date",
+			"expiry_date",
+			"verification_code",
+		],
 		as_dict=True,
 	)
 	if not certificate:
 		return None
 
+	expiry = certificate.expiry_date
+	expired = bool(expiry) and getdate(expiry) < getdate()
 	learner = certificate.member_name or frappe.db.get_value("User", certificate.member, "full_name")
 	return {
 		"learner": learner,
 		"course": certificate.course_title,
 		"batch": certificate.batch_title,
 		"issue_date": certificate.issue_date,
+		"expiry_date": expiry,
+		"expired": expired,
 		"verification_code": certificate.verification_code,
 	}
 

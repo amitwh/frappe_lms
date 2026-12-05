@@ -20,10 +20,9 @@ class LMSCertificateEvaluation(Document):
 		if self.status not in ["Pending", "In Progress"] and self.rating == 0:
 			frappe.throw(_("Rating cannot be 0"))
 
-	def after_insert(self):
-		self.issue_batch_certificate()
-
-	def after_update(self):
+	def on_update(self):
+		# on_update, not after_insert: the verdict is often re-graded, and the
+		# pass may be the one that lands last.
 		self.issue_batch_certificate()
 
 	def issue_batch_certificate(self):

@@ -1,6 +1,8 @@
 # Copyright (c) 2021, FOSS United and contributors
 # For license information, please see license.txt
 
+import secrets
+
 import frappe
 from frappe import _
 from frappe.email.doctype.email_template.email_template import get_email_template
@@ -264,10 +266,15 @@ def validate_certification_eligibility(course):
 
 
 def generate_verification_code():
-	"""A code that no other certificate holds. The field is unique, so the check
-	and the retry are what keep two certificates from sharing one."""
+	"""A code that no other certificate holds.
+
+	128 bits of entropy, so the code cannot be guessed and the rate limit on
+	the endpoint is the second line of defence rather than the first. The field
+	is unique, so the check and the retry are what keep two certificates from
+	sharing one.
+	"""
 	for _attempt in range(5):
-		code = frappe.generate_hash(length=12)
+		code = secrets.token_urlsafe(16)
 		if not frappe.db.exists("LMS Certificate", {"verification_code": code}):
 			return code
 	return None
@@ -297,16 +304,14 @@ def issue_certificate_if_eligible(member: str, batch_name: str, course: str = No
 	if not member or not batch_name:
 		return None
 
-	# The member's enrolment in the batch is locked, so two requests that reach
-	# this decision at the same time serialise here. The certificate reads below
-	# are locking reads too, so the second one sees what the first one made.
-	enrollment = frappe.db.get_value(
-		"LMS Batch Enrollment",
-		{"batch": batch_name, "member": member},
-		"name",
-		for_update=True,
-	)
-	if not enrollment:
+	# The batch decides whether it issues certificates at all. Certification is
+	# the switch its author ticks to promise the participants one, so a batch
+	# without it issues nothing - otherwise every batch on the site would start
+	# issuing certificates and mailing its learners.
+	if not frappe.db.get_value("LMS Batch", batch_name, "certification"):
+		return None
+
+	if not frappe.db.get_value("LMS Batch Enrollment", {"batch": batch_name, "member": member}, "name"):
 		return None
 
 	courses = frappe.get_all(
@@ -315,21 +320,6 @@ def issue_certificate_if_eligible(member: str, batch_name: str, course: str = No
 		pluck="course",
 	)
 	if not courses:
-		return None
-
-	for batch_course in courses:
-		issued = frappe.db.get_value(
-			"LMS Certificate",
-			{"member": member, "course": batch_course, "batch_name": batch_name},
-			"name",
-			for_update=True,
-		)
-		if issued:
-			return None
-
-	# A certificate whose course has since been taken out of the batch is still
-	# the batch's certificate, and the controller's duplicate rule counts it.
-	if frappe.db.get_value("LMS Certificate", {"member": member, "batch_name": batch_name}, "name"):
 		return None
 
 	for batch_course in courses:
@@ -345,6 +335,32 @@ def issue_certificate_if_eligible(member: str, batch_name: str, course: str = No
 		pluck="status",
 	)
 	if not verdicts or any(verdict != "Pass" for verdict in verdicts):
+		return None
+
+	# The facts add up, so the certificate is about to be made. The member's
+	# enrolment in the batch is locked now, so two requests that reach this
+	# decision at the same time serialise here, and the reads below are locking
+	# reads too, so the second one sees what the first one made.
+	frappe.db.get_value(
+		"LMS Batch Enrollment",
+		{"batch": batch_name, "member": member},
+		"name",
+		for_update=True,
+	)
+
+	for batch_course in courses:
+		issued = frappe.db.get_value(
+			"LMS Certificate",
+			{"member": member, "course": batch_course, "batch_name": batch_name},
+			"name",
+			for_update=True,
+		)
+		if issued:
+			return None
+
+	# A certificate whose course has since been taken out of the batch is still
+	# the batch's certificate, and the controller's duplicate rule counts it.
+	if frappe.db.get_value("LMS Certificate", {"member": member, "batch_name": batch_name}, "name"):
 		return None
 
 	certificate = frappe.get_doc(

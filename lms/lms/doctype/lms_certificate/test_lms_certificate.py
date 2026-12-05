@@ -474,6 +474,11 @@ class TestLMSCertificateAutoIssue(BaseTestUtils):
 			instructor=cls.instructor,
 			evaluator=cls.evaluator,
 		)
+		# The batch has to promise its participants a certificate: the
+		# Certification switch is what says so, and a batch without it issues
+		# nothing at all.
+		cls.batch.certification = 1
+		cls.batch.save()
 		# The batch enrolment is what creates the course enrolment the progress
 		# is written to.
 		cls._create_batch_enrollment(cls.member, cls.batch.name)
@@ -575,9 +580,47 @@ class TestLMSCertificateAutoIssue(BaseTestUtils):
 				"course": self.course.title,
 				"batch": self.batch.title,
 				"issue_date": frappe.db.get_value("LMS Certificate", name, "issue_date"),
+				"expiry_date": None,
+				"expired": False,
 				"verification_code": code,
 			},
 		)
+
+	def test_verify_certificate_marks_one_that_has_expired(self):
+		"""An expired certificate is still the certificate it was - the answer
+		says so, so the holder is not told it is valid."""
+		self._complete_the_course()
+		self._evaluation("Pass")
+
+		name = self._certificates()[0]
+		frappe.db.set_value("LMS Certificate", name, "expiry_date", add_days(nowdate(), -1))
+		code = frappe.db.get_value("LMS Certificate", name, "verification_code")
+
+		details = verify_certificate(code)
+
+		self.assertTrue(details["expired"])
+		self.assertEqual(str(details["expiry_date"]), add_days(nowdate(), -1))
+
+	def test_verify_certificate_does_not_call_one_that_has_not_expired(self):
+		self._complete_the_course()
+		self._evaluation("Pass")
+
+		name = self._certificates()[0]
+		frappe.db.set_value("LMS Certificate", name, "expiry_date", add_days(nowdate(), 30))
+		code = frappe.db.get_value("LMS Certificate", name, "verification_code")
+
+		self.assertFalse(verify_certificate(code)["expired"])
+
+	def test_a_batch_that_promises_no_certificate_issues_none(self):
+		"""Certification is the switch the batch's author ticks. Without it the
+		batch issues nothing, and nothing is mailed."""
+		self.batch.certification = 0
+		self.batch.save()
+
+		self._complete_the_course()
+		self._evaluation("Pass")
+
+		self.assertEqual(self._certificates(), [])
 
 	def test_verify_certificate_says_nothing_about_an_unknown_code(self):
 		"""A wrong code is not an error: the caller learns nothing beyond the
