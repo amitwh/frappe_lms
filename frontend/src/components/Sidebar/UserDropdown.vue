@@ -222,6 +222,17 @@ const userDropdownOptions = computed(() => {
 								router.push({ name: 'DataImportList' })
 							},
 						},
+						{
+							// The sealed audit trail's admin screen: chain
+							// verification, login activity, session revocation.
+							// The page scopes itself server-side (a tenant admin
+							// sees their tenant; a site admin sees everything).
+							icon: 'lucide-scroll-text',
+							label: __('Audit Trail'),
+							onClick: () => {
+								window.location.href = '/audit-admin'
+							},
+						},
 					],
 					condition: () => {
 						return userResource.data?.is_moderator
