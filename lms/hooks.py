@@ -517,6 +517,7 @@ standard_sidebar_items = [
 	# Settings > Sidebar can hide or reorder them like any built-in.
 	{"name1": "leaderboard", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "analytics", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "audit", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "contact_us", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "quizzes", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "assignments", "is_standard": 1, "item_type": "Built-in"},

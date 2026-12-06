@@ -642,6 +642,18 @@ const getSidebarItems = (forMobile = false) => {
 					},
 				},
 				{
+					// The sealed audit trail's admin screen — a www page outside
+					// the SPA, so the link is a plain href (SidebarLink renders
+					// slash-prefixed targets as anchors). Moderators only: the
+					// page scopes itself server-side regardless.
+					label: 'Audit Trail',
+					icon: 'ScrollText',
+					to: '/audit-admin',
+					condition: () => {
+						return Boolean(userResource?.data?.is_moderator)
+					},
+				},
+				{
 					label: 'Contact Us',
 					icon: settings.data?.contact_us_url ? 'Headset' : 'Mail',
 					to: settings.data?.contact_us_url

@@ -32,7 +32,7 @@ class TestSidebar(BaseTestUtils):
 		from lms.hooks import standard_sidebar_items
 
 		rows = {item["name1"]: item for item in standard_sidebar_items}
-		for name in ("landing", "leaderboard", "analytics"):
+		for name in ("landing", "leaderboard", "analytics", "audit"):
 			self.assertIn(name, rows)
 			self.assertEqual(rows[name]["item_type"], "Built-in")
 			self.assertTrue(rows[name]["is_standard"])
