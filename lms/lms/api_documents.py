@@ -61,6 +61,7 @@ import frappe
 from frappe import _
 from werkzeug.wrappers import Response
 
+from lms.lms.api_media import content_disposition_header
 from lms.lms.document_paths import asset_dir, derivative_path, original_path, original_url
 from lms.lms.pdf_watermark import build_stamp_pdf, inject_stamp, stamp_image, stamp_pdf
 
@@ -600,8 +601,7 @@ def _document_response(body: bytes, content_type: str, filename: str, *, inline:
 	"""
 	response = Response(body, content_type=content_type)
 	disposition = "inline" if inline else "attachment"
-	safe_name = (filename or "document").replace('"', "'").replace("\r", " ").replace("\n", " ")
-	response.headers["Content-Disposition"] = f'{disposition}; filename="{safe_name}"'
+	response.headers["Content-Disposition"] = content_disposition_header(disposition, filename)
 	response.headers["X-Content-Type-Options"] = "nosniff"
 	response.headers["Cache-Control"] = "private, no-cache, no-store"
 	return response

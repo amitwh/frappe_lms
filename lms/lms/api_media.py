@@ -50,6 +50,7 @@ inside the functions.
 import re
 import shutil
 import uuid
+from urllib.parse import quote
 
 import frappe
 from frappe import _
@@ -666,10 +667,29 @@ def _hls_file(asset: str, name: str, required_suffix: str):
 	return path
 
 
+def content_disposition_header(disposition: str, filename: str) -> str:
+	"""An RFC 6266/8187 Content-Disposition value that is safe to put on the wire.
+
+	Gunicorn refuses a header value carrying characters outside latin-1, and an
+	uploaded file's own name routinely has them (an em-dash in a document title
+	once 502'd every serve of that document, so the learner saw no attachment at
+	all). The plain ``filename`` fallback is therefore folded to ASCII, and the
+	real name travels percent-encoded in ``filename*``, which modern browsers
+	prefer when present. Quotes and CR/LF are defused either way — a header
+	value can carry none of them.
+	"""
+	name = (filename or "document").replace('"', "'").replace("\r", " ").replace("\n", " ")
+	folded = "".join(ch if 32 <= ord(ch) < 127 else "-" for ch in name)
+	value = f'{disposition}; filename="{folded}"'
+	if folded != name:
+		value += "; filename*=utf-8''" + quote(name, safe="")
+	return value
+
+
 def _media_response(body, content_type: str, filename: str, cache_control: str | None = None) -> Response:
 	"""A werkzeug Response returned straight to the wire by frappe's handler."""
 	response = Response(body, content_type=content_type)
-	response.headers["Content-Disposition"] = f'inline; filename="{filename}"'
+	response.headers["Content-Disposition"] = content_disposition_header("inline", filename)
 	if cache_control:
 		response.headers["Cache-Control"] = cache_control
 	return response

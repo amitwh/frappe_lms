@@ -708,3 +708,39 @@ class TestRateLimitWiring(IntegrationTestCase):
 				self.assertNotEqual(kwargs.get("ip_based"), False)
 				self.assertEqual(kwargs["limit"], limit)
 				self.assertEqual(kwargs["seconds"], 60 * 60)
+
+
+class TestContentDispositionHeader(IntegrationTestCase):
+	"""The shared header builder: any filename a user ever uploaded must
+	produce a value gunicorn will actually put on the wire (latin-1-safe),
+	with the real name preserved for browsers that read filename*."""
+
+	def test_folds_non_ascii_into_fallback_and_encodes_filename_star(self):
+		from lms.lms.api_media import content_disposition_header
+
+		header = content_disposition_header("inline", "QA — handbook.pdf")
+		self.assertTrue(header.isascii(), f"not wire-safe: {header!r}")
+		# The em-dash folds to one dash; spaces and the extension survive.
+		self.assertIn('filename="QA - handbook.pdf"', header)
+		self.assertIn("filename*=utf-8''QA%20%E2%80%94%20handbook.pdf", header)
+
+	def test_ascii_names_get_no_filename_star(self):
+		from lms.lms.api_media import content_disposition_header
+
+		header = content_disposition_header("attachment", "plain-report.pdf")
+		self.assertEqual(header, 'attachment; filename="plain-report.pdf"')
+
+	def test_quotes_and_crlf_are_defused(self):
+		from lms.lms.api_media import content_disposition_header
+
+		header = content_disposition_header("inline", 'we"ird\r\nna*me.pdf')
+		self.assertEqual(header.count('"'), 2, header)
+		self.assertNotIn("\r", header)
+		self.assertNotIn("\n", header)
+		self.assertIn("we'ird", header)
+		self.assertTrue(header.isascii(), f"not wire-safe: {header!r}")
+
+	def test_empty_name_falls_back_to_document(self):
+		from lms.lms.api_media import content_disposition_header
+
+		self.assertEqual(content_disposition_header("inline", ""), 'inline; filename="document"')
