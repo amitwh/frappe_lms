@@ -113,7 +113,13 @@ setup_wizard_auto_complete = True
 setup_wizard_success = "lms.demo.demo_data.create_demo_data"
 
 # Who may invite through the framework's User Invitation, and the roles they can give.
-_invitable_roles = ["Moderator", "Course Creator", "LMS Student"]
+_invitable_roles = [
+	"Moderator",
+	"Course Creator",
+	"LMS Student",
+	"LMS Organisation Admin",
+	"LMS Organisation Supervisor",
+]
 user_invitation = {
 	"allowed_roles": {"System Manager": _invitable_roles, "Moderator": _invitable_roles},
 }
@@ -163,6 +169,7 @@ permission_query_conditions = {
 	"LMS Lesson Answer": "lms.lms.permissions.lesson_answer_query_conditions",
 	"LMS Media Asset": "lms.lms.permissions.asset_query_conditions",
 	"LMS Document Asset": "lms.lms.permissions.asset_query_conditions",
+	"LMS Organisation Member": "lms.lms.permissions.organisation_member_query_conditions",
 }
 
 has_permission = {
@@ -193,6 +200,7 @@ has_permission = {
 	"LMS Lesson Answer": "lms.lms.permissions.lesson_qa_has_permission",
 	"LMS Media Asset": "lms.lms.permissions.asset_has_permission",
 	"LMS Document Asset": "lms.lms.permissions.asset_has_permission",
+	"LMS Organisation Member": "lms.lms.permissions.organisation_member_has_permission",
 }
 
 # DocType Class

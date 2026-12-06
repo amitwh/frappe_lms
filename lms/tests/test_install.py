@@ -45,6 +45,7 @@ USER_FIELDS = {
 	"city",
 	"college",
 	"branch",
+	"lms_organisation",
 }
 
 SEEDED = {

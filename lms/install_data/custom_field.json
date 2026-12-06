@@ -252,6 +252,15 @@
 			"insert_after": "college",
 			"label": "Branch",
 			"translatable": 1
+		},
+		{
+			"description": "The organisation this person belongs to. Kept in step with the LMS Organisation Member table by that table's controller: the organisation of an Admin row wins, otherwise the most recently created active membership, otherwise empty. permlevel 0 on purpose -- organisation membership is not secret, it is the tenant key the audit trail chains on, and the roles that may read a User profile are already narrow (System Manager, Moderator and Administrator; Course Creator and Batch Evaluator hold select only, so they never see a field value).",
+			"fieldname": "lms_organisation",
+			"fieldtype": "Link",
+			"insert_after": "branch",
+			"label": "LMS Organisation",
+			"options": "LMS Organisation",
+			"permlevel": 0
 		}
 	]
 }

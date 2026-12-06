@@ -65,6 +65,8 @@ def create_lms_roles():
 	create_moderator_role()
 	create_evaluator_role()
 	create_lms_student_role()
+	create_organisation_admin_role()
+	create_organisation_supervisor_role()
 
 
 def create_course_creator_role():
@@ -120,6 +122,38 @@ def create_lms_student_role():
 		role.update(
 			{
 				"role_name": "LMS Student",
+				"home_page": "",
+				"desk_access": 0,
+			}
+		)
+		role.save()
+
+
+def create_organisation_admin_role():
+	# The names match lms.lms.permissions.ORGANISATION_ADMIN_ROLE and
+	# ORGANISATION_SUPERVISOR_ROLE, which carry the access primitives.
+	if frappe.db.exists("Role", "LMS Organisation Admin"):
+		frappe.db.set_value("Role", "LMS Organisation Admin", "desk_access", 0)
+	else:
+		role = frappe.get_doc(
+			{
+				"doctype": "Role",
+				"role_name": "LMS Organisation Admin",
+				"home_page": "",
+				"desk_access": 0,
+			}
+		)
+		role.save()
+
+
+def create_organisation_supervisor_role():
+	if frappe.db.exists("Role", "LMS Organisation Supervisor"):
+		frappe.db.set_value("Role", "LMS Organisation Supervisor", "desk_access", 0)
+	else:
+		role = frappe.get_doc(
+			{
+				"doctype": "Role",
+				"role_name": "LMS Organisation Supervisor",
 				"home_page": "",
 				"desk_access": 0,
 			}
@@ -232,7 +266,14 @@ def create_role(doctype, role, permlevel, write=0, create=0, read=1):
 
 
 def delete_lms_roles():
-	roles = ["Course Creator", "Moderator", "Batch Evaluator", "LMS Student"]
+	roles = [
+		"Course Creator",
+		"Moderator",
+		"Batch Evaluator",
+		"LMS Student",
+		"LMS Organisation Admin",
+		"LMS Organisation Supervisor",
+	]
 	for role in roles:
 		if frappe.db.exists("Role", role):
 			frappe.db.delete("Has Role", {"role": role})

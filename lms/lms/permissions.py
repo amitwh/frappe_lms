@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.permissions import get_role_permissions
 from frappe.query_builder import Bracket
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import get_datetime, getdate, now_datetime
 from pypika import Case
 from pypika import functions as fn
 from pypika.terms import LiteralValue
@@ -107,9 +107,17 @@ def course_has_permission(doc, ptype="read", user=None) -> bool:
 
 
 def course_query_conditions(user=None) -> str:
-	"""List-read counterpart of :func:`course_has_permission`'s read branch, as SQL."""
-	condition = _course_read_condition(user)
-	return _render(condition) if condition else ""
+	"""List-read counterpart of :func:`course_has_permission`'s read branch, as SQL.
+	A member of an organisation also sees the courses that organisation owns."""
+	user = user or frappe.session.user
+	base = _course_read_condition(user)
+	if base is None:
+		# A site administrator and a Moderator see everything, exactly as before.
+		return ""
+	organisation = _organisation_course_condition(user)
+	if organisation is None:
+		return _render(base)
+	return _render(Bracket(base | organisation))
 
 
 def _course_read_condition(user=None):
@@ -213,9 +221,14 @@ def _batch_tags(batch: str | None, child_doctype: str, field: str, user: str) ->
 
 
 def authored_batch_condition(field, user: str):
-	"""qb condition: `field` names a batch `user` is a tagged instructor or evaluator of.
+	"""qb condition: `field` names a batch `user` is a tagged instructor or evaluator of,
+	or one that belongs to one of `user`'s organisations.
 	Two IN subqueries rather than a UNION, which MariaDB rejects inside IN."""
-	return field.isin(_taught("LMS Batch", user)) | field.isin(_evaluator_batches(user))
+	condition = field.isin(_taught("LMS Batch", user)) | field.isin(_evaluator_batches(user))
+	organisation = _organisation_batch_condition(field, user)
+	if organisation is not None:
+		condition = condition | organisation
+	return condition
 
 
 # The LMS Batch / LMS Live Class field that names each kind of conferencing account.
@@ -2183,3 +2196,221 @@ def _asset_read_condition(doctype: str, user: str):
 		empty = table[primary].isnull() | (table[primary] == "")
 		condition = Bracket(condition | (empty & (table[fallback] == member)))
 	return condition
+
+
+# Organisation-scoped access
+# ---------------------------
+#
+# An organisation is a client of ConcreteInfo. People belong to one through a
+# membership row that carries a role, so one person can be the Admin of one
+# organisation and a Supervisor of another. The two Frappe roles below are the
+# coarse capability grant -- what the roles may open at all -- while the
+# membership row is the scope: which organisation, and with which authority.
+
+ORGANISATION_ADMIN_ROLE = "LMS Organisation Admin"
+ORGANISATION_SUPERVISOR_ROLE = "LMS Organisation Supervisor"
+ORGANISATION_ROLES = (ORGANISATION_ADMIN_ROLE, ORGANISATION_SUPERVISOR_ROLE)
+
+# The authority a membership row carries in an organisation.
+ORGANISATION_ADMIN = "Admin"
+ORGANISATION_SUPERVISOR = "Supervisor"
+
+
+def organisation_memberships(user=None) -> list:
+	"""The user's active membership rows: organisation, role, window and creation,
+	newest first.
+
+	A row is active when its `active` flag is set and its window covers today: a
+	membership that has not started or has expired grants nothing.
+	"""
+	user = user or frappe.session.user
+	if not user or user == "Guest":
+		return []
+
+	rows = frappe.get_all(
+		"LMS Organisation Member",
+		filters={"member": user, "active": 1},
+		fields=["organisation", "role", "from_date", "to_date", "creation"],
+		order_by="creation desc",
+	)
+
+	today = getdate()
+	active = []
+	for row in rows:
+		if row.from_date and row.from_date > today:
+			continue
+		if row.to_date and row.to_date < today:
+			continue
+		active.append(row)
+	return active
+
+
+def user_organisations(user=None) -> list[str]:
+	"""The organisations the user is an active member of."""
+	return sorted({row.organisation for row in organisation_memberships(user)})
+
+
+def organisation_role_of(user, organisation: str | None) -> str | None:
+	"""The user's authority in one organisation: "Admin", "Supervisor" or None.
+
+	Admin wins over Supervisor: a person who is an Admin of an organisation is an
+	Admin of it whatever else they are there.
+	"""
+	if not organisation:
+		return None
+	roles = [row.role for row in organisation_memberships(user) if row.organisation == organisation]
+	if ORGANISATION_ADMIN in roles:
+		return ORGANISATION_ADMIN
+	if ORGANISATION_SUPERVISOR in roles:
+		return ORGANISATION_SUPERVISOR
+	return None
+
+
+def is_organisation_admin(user=None) -> bool:
+	"""The user administers at least one organisation."""
+	return any(row.role == ORGANISATION_ADMIN for row in organisation_memberships(user))
+
+
+def is_organisation_supervisor(user=None) -> bool:
+	"""The user supervises at least one organisation."""
+	return any(row.role == ORGANISATION_SUPERVISOR for row in organisation_memberships(user))
+
+
+def organisation_of_course(course: str | None) -> str | None:
+	"""The organisation that owns a course, or None for a ConcreteInfo-owned course."""
+	if not isinstance(course, str) or not course:
+		return None
+	return frappe.db.get_value("LMS Course", course, "organisation")
+
+
+def organisation_of_batch(batch: str | None) -> str | None:
+	"""The organisation that owns a batch: its own field, else the organisation of the
+	first of its courses that names one -- a batch inherits the organisation of any of
+	its courses."""
+	if not isinstance(batch, str) or not batch:
+		return None
+
+	own = frappe.db.get_value("LMS Batch", batch, "organisation")
+	if own:
+		return own
+
+	courses = frappe.get_all(
+		"Batch Course",
+		filters={"parent": batch, "parenttype": "LMS Batch"},
+		fields=["course"],
+		order_by="idx asc",
+	)
+	for row in courses:
+		organisation = frappe.db.get_value("LMS Course", row.course, "organisation")
+		if organisation:
+			return organisation
+	return None
+
+
+def can_manage_organisation(batch_or_course, *, user: str | None = None) -> bool:
+	"""The user is an Admin of the organisation that owns this course or batch.
+
+	Admins manage; Supervisors observe. A course or batch that belongs to no
+	organisation -- a ConcreteInfo-owned one -- is nobody's to manage.
+	"""
+	user = user or frappe.session.user
+	organisation = _organisation_of(batch_or_course)
+	if not organisation:
+		return False
+	return organisation_role_of(user, organisation) == ORGANISATION_ADMIN
+
+
+def _organisation_of(batch_or_course) -> str | None:
+	"""The organisation of a course or a batch, named or passed as a document."""
+	if batch_or_course is None:
+		return None
+
+	doctype = getattr(batch_or_course, "doctype", None)
+	if doctype == "LMS Course":
+		return organisation_of_course(batch_or_course.name)
+	if doctype == "LMS Batch":
+		return organisation_of_batch(batch_or_course.name)
+
+	if isinstance(batch_or_course, str):
+		# A course name is a slug of its title and a batch name is not, so the two
+		# do not collide; the course is looked for first all the same.
+		if frappe.db.exists("LMS Course", batch_or_course):
+			return organisation_of_course(batch_or_course)
+		if frappe.db.exists("LMS Batch", batch_or_course):
+			return organisation_of_batch(batch_or_course)
+	return None
+
+
+def organisation_member_filter(user=None) -> dict:
+	"""A frappe.get_all filter that keeps LMS Organisation Member rows to the
+	caller's own organisations."""
+	return {"organisation": ("in", user_organisations(user))}
+
+
+def _organisation_course_condition(user):
+	"""qb: the courses owned by one of `user`'s organisations."""
+	organisations = user_organisations(user)
+	if not organisations:
+		return None
+	course = frappe.qb.DocType("LMS Course")
+	return course.organisation.isin(organisations)
+
+
+def _organisation_batch_condition(field, user):
+	"""qb: the batches owned by one of `user`'s organisations, matched by name so the
+	caller's column decides the table -- a batch enrolment names a batch too.
+
+	A batch that names an organisation of its own belongs to that one; one that
+	names none belongs to the organisation of its courses. The two branches do not
+	overlap, so this answers the same question as :func:`organisation_of_batch`.
+	"""
+	organisations = user_organisations(user)
+	if not organisations:
+		return None
+
+	batch = frappe.qb.DocType("LMS Batch")
+	batch_course = frappe.qb.DocType("Batch Course")
+	course = frappe.qb.DocType("LMS Course")
+
+	owned = frappe.qb.from_(batch).select(batch.name).where(batch.organisation.isin(organisations))
+	organisation_courses = (
+		frappe.qb.from_(course).select(course.name).where(course.organisation.isin(organisations))
+	)
+	inherited = (
+		frappe.qb.from_(batch_course)
+		.join(batch)
+		.on(batch.name == batch_course.parent)
+		.select(batch_course.parent)
+		.where(
+			(batch_course.parenttype == "LMS Batch")
+			& (batch_course.course.isin(organisation_courses))
+			& (batch.organisation.isnull())
+		)
+	)
+	return field.isin(owned) | field.isin(inherited)
+
+
+def organisation_member_query_conditions(user=None) -> str:
+	"""A member list shows the caller the members of their own organisations only."""
+	user = user or frappe.session.user
+	if is_site_administrator(user) or "Moderator" in frappe.get_roles(user):
+		return ""
+	organisations = user_organisations(user)
+	if not organisations:
+		return "1 = 0"
+	member = frappe.qb.DocType("LMS Organisation Member")
+	return _render(member.organisation.isin(organisations))
+
+
+def organisation_member_has_permission(doc, ptype="read", user=None) -> bool:
+	"""A member row belongs to an organisation: the people of that organisation read
+	it, and only its Admins change it."""
+	user = user or frappe.session.user
+	if is_site_administrator(user) or "Moderator" in frappe.get_roles(user):
+		return True
+
+	role = organisation_role_of(user, doc.get("organisation"))
+	if ptype in ("read", "select", "print"):
+		return role is not None
+	# write, delete and create: the Admins of that organisation only.
+	return role == ORGANISATION_ADMIN
