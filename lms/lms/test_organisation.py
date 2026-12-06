@@ -371,9 +371,14 @@ class TestOrganisationScoping(BaseTestUtils):
 		return doc.name
 
 	def test_the_organisation_list_is_scoped(self):
-		"""An organisation Admin sees their own organisation and no other."""
+		"""An organisation Admin sees their own organisation and no other.
+
+		`frappe.get_list` is the read path the framework applies the query
+		conditions to; `frappe.get_all` ignores permissions and would show
+		every client's record.
+		"""
 		frappe.set_user(self.admin)
-		names = frappe.get_all("LMS Organisation", pluck="name")
+		names = frappe.get_list("LMS Organisation", pluck="name")
 		self.assertIn(self.org_a, names)
 		self.assertNotIn(self.org_b, names)
 
@@ -392,7 +397,7 @@ class TestOrganisationScoping(BaseTestUtils):
 	def test_a_moderator_sees_every_organisation(self):
 		"""The staff who run the site see all of them."""
 		frappe.set_user(self.moderator)
-		names = frappe.get_all("LMS Organisation", pluck="name")
+		names = frappe.get_list("LMS Organisation", pluck="name")
 		self.assertIn(self.org_a, names)
 		self.assertIn(self.org_b, names)
 
@@ -403,5 +408,35 @@ class TestOrganisationScoping(BaseTestUtils):
 		self.assertFalse(frappe.has_permission("LMS Organisation", "delete", doc=self.org_a))
 
 	def test_a_user_with_no_organisation_sees_none(self):
+		"""An Admin of no organisation has the role but no membership, so the
+		list is empty for them."""
+		frappe.set_user(self.other_admin)
+		self.assertEqual(frappe.get_list("LMS Organisation", pluck="name"), [])
+
+	def test_the_site_staff_read_the_client_records_but_cannot_change_them(self):
+		"""A Moderator runs the courses of every client, so they read the client
+		list. Who our clients are is the superadmin's record, so they hold no
+		write right over it."""
+		frappe.set_user(self.moderator)
+		self.assertTrue(frappe.has_permission("LMS Organisation", "read", doc=self.org_a))
+		self.assertFalse(frappe.has_permission("LMS Organisation", "write", doc=self.org_a))
+		self.assertFalse(frappe.has_permission("LMS Organisation", "delete", doc=self.org_a))
+
+		member = frappe.get_doc("LMS Organisation Member", {"organisation": self.org_a})
+		self.assertTrue(frappe.has_permission("LMS Organisation Member", "read", doc=member))
+		self.assertFalse(frappe.has_permission("LMS Organisation Member", "write", doc=member))
+		self.assertFalse(frappe.has_permission("LMS Organisation Member", "delete", doc=member))
+
+	def test_the_organisation_admin_can_change_their_own_membership(self):
+		"""The people of an organisation keep their own member rows; the
+		superadmin's registry is not theirs to rewrite."""
+		frappe.set_user(self.admin)
+		member = frappe.get_doc("LMS Organisation Member", {"organisation": self.org_a})
+		self.assertTrue(frappe.has_permission("LMS Organisation Member", "write", doc=member))
+		self.assertFalse(frappe.has_permission("LMS Organisation", "write", doc=self.org_a))
+
+	def test_a_guest_cannot_list_the_organisations(self):
+		"""The list is not a public one."""
 		frappe.set_user("Guest")
-		self.assertEqual(frappe.get_all("LMS Organisation", pluck="name"), [])
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_list("LMS Organisation", pluck="name")

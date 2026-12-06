@@ -2423,10 +2423,18 @@ def organisation_has_permission(doc, ptype="read", user=None) -> bool:
 	our client, our address, our notes. The two roles carry no write permission
 	on the doctype, and this hook refuses the mutating operations as well, so
 	that a permission granted later cannot open the record up by accident.
+
+	The site's own staff - a Moderator - read every client's record, because
+	they run the courses and batches of all of them. They keep the records,
+	though: the registry of who our clients are is the superadmin's, so they
+	hold no write right over it either.
 	"""
 	user = user or frappe.session.user
-	if is_site_administrator(user) or "Moderator" in frappe.get_roles(user):
+	if is_site_administrator(user):
 		return True
+
+	if "Moderator" in frappe.get_roles(user):
+		return ptype in READ_PERMISSION_TYPES
 
 	if ptype not in READ_PERMISSION_TYPES:
 		return False
@@ -2449,10 +2457,18 @@ def organisation_member_query_conditions(user=None) -> str:
 
 def organisation_member_has_permission(doc, ptype="read", user=None) -> bool:
 	"""A member row belongs to an organisation: the people of that organisation read
-	it, and only its Admins change it."""
+	it, and only its Admins change it.
+
+	The site's own staff read every membership, because they run the courses and
+	batches of all the clients. The registry of who our clients employ is the
+	superadmin's, so they hold no write right over it either.
+	"""
 	user = user or frappe.session.user
-	if is_site_administrator(user) or "Moderator" in frappe.get_roles(user):
+	if is_site_administrator(user):
 		return True
+
+	if "Moderator" in frappe.get_roles(user):
+		return ptype in READ_PERMISSION_TYPES
 
 	role = organisation_role_of(user, doc.get("organisation"))
 	if ptype in ("read", "select", "print"):
