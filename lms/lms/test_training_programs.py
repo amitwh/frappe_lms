@@ -9,6 +9,7 @@ has to follow it, or the catalogue keeps serving content the source no
 longer says it has, and the counts on the course card stop meaning anything.
 """
 
+import json
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -16,6 +17,7 @@ import frappe
 from frappe.tests import UnitTestCase
 
 from lms.lms.training_programs import (
+	_attach_quiz,
 	_default_instructor,
 	_ensure_category,
 	_prune_orphan_questions,
@@ -169,6 +171,49 @@ class TestTrainingProgrammes(UnitTestCase):
 			"the seeding left the orphaned question on the site",
 		)
 		self.assertTrue(frappe.db.exists("Course Chapter", {"course": course, "title": "The Chapter"}))
+
+	def test_the_quiz_goes_into_the_lessons_own_content(self):
+		"""The learner meets the assessment through the lesson, not a row.
+
+		The app renders a quiz out of the lesson's editor blocks, and the
+		lesson's placement rows are derived from that content. A quiz
+		attached only to the lesson's legacy field is invisible: nothing
+		renders it and no placement follows.
+		"""
+		title = "Quiz Placement Test"
+		course = self._seed(title, [self._chapter("The Chapter", ["First Lesson", "Last Lesson"])])
+		chapter = frappe.db.get_value("Course Chapter", {"course": course, "title": "The Chapter"})
+		last = frappe.db.get_value("Course Lesson", {"chapter": chapter, "title": "Last Lesson"})
+
+		quiz = frappe.new_doc("LMS Quiz")
+		quiz.update(
+			{
+				"title": "Quiz Placement Test Quiz",
+				"course": course,
+				"passing_percentage": 0,
+				"total_marks": 1,
+			}
+		)
+		quiz.insert(ignore_permissions=True)
+
+		_attach_quiz(last, quiz.name, course)
+
+		lesson = frappe.get_doc("Course Lesson", last)
+		blocks = json.loads(lesson.content).get("blocks", [])
+		named = [
+			block
+			for block in blocks
+			if isinstance(block, dict)
+			and block.get("type") == "quiz"
+			and (block.get("data") or {}).get("quiz") == quiz.name
+		]
+		self.assertEqual(len(named), 1, "the quiz is not in the lesson's content")
+		self.assertEqual(lesson.quiz_id, quiz.name)
+		self.assertIn(
+			("LMS Quiz", quiz.name),
+			[(row.assessment_type, row.assessment_name) for row in lesson.assessments],
+			"the lesson carries no placement row for the quiz",
+		)
 
 	def test_a_question_a_learner_answered_is_kept(self):
 		"""A result points at its question, so the question stays."""

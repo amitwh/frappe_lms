@@ -338,11 +338,49 @@ def _last_lesson_of(course_name: str) -> str | None:
 
 
 def _attach_quiz(lesson_name: str, quiz_name: str, course_name: str) -> None:
-	"""Hang the programme's quiz off its last lesson."""
+	"""Hang the programme's quiz off its last lesson.
+
+	The learner meets the assessment through the lesson's own content: the
+	app renders a quiz out of the lesson's editor blocks, and the lesson's
+	placement rows are derived from that content when the lesson is saved.
+	So the quiz goes into the content as a quiz block, the way the editor
+	writes it. The legacy quiz_id field is set as well - it is what the
+	permission rules read for a quiz placed on a lesson.
+	"""
 	frappe.db.set_value("LMS Quiz", quiz_name, {"course": course_name, "lesson": lesson_name})
 	lesson = frappe.get_doc("Course Lesson", lesson_name)
 	lesson.quiz_id = quiz_name
+
+	content = _lesson_content(lesson)
+	blocks = content.setdefault("blocks", [])
+	if not _names_quiz(blocks, quiz_name):
+		blocks.append({"type": "quiz", "data": {"quiz": quiz_name}})
+	lesson.content = json.dumps(content)
 	lesson.save()
+
+
+def _lesson_content(lesson) -> dict:
+	"""The lesson's editor document, as a dict."""
+	try:
+		content = json.loads(lesson.content) if lesson.content else {}
+	except (TypeError, ValueError):
+		content = {}
+	if not isinstance(content, dict):
+		content = {}
+	if not isinstance(content.get("blocks"), list):
+		content["blocks"] = []
+	return content
+
+
+def _names_quiz(blocks: list, quiz_name: str) -> bool:
+	"""Whether the blocks already name this quiz."""
+	return any(
+		isinstance(block, dict)
+		and block.get("type") == "quiz"
+		and isinstance(block.get("data"), dict)
+		and block["data"].get("quiz") == quiz_name
+		for block in blocks
+	)
 
 
 def _default_instructor() -> str:
