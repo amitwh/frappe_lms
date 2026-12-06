@@ -324,6 +324,15 @@ if HAVE_FRAPPE:
 			# The savepoint rolls the row back but not the files under
 			# private/documents; original_path composes without mkdir-ing.
 			shutil.rmtree(original_path(self.asset.name, ".docx", base=self.base).parent, ignore_errors=True)
+			# A failed conversion commits the Failed marker before it
+			# re-raises - frappe's job runner rolls a failed job back - and
+			# that commit takes the savepoint and the fixture row with it.
+			# The row goes here, and a fresh savepoint goes down so the base
+			# teardown still has one to roll back.
+			if frappe.db.exists("LMS Document Asset", self.asset.name):
+				frappe.delete_doc("LMS Document Asset", self.asset.name, ignore_permissions=True, force=True)
+				frappe.db.commit()
+			frappe.db.savepoint("lms_test")
 			super().tearDown()
 
 		def _write_original(self):

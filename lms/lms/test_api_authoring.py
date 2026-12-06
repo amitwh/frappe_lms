@@ -214,7 +214,9 @@ class TestCreateQuizFromPaper(BaseTestUtils):
 		self.assertEqual(first.option_2, "A measure of strength")
 		self.assertEqual(first.is_correct_2, 0)
 		self.assertEqual(first.multiple, 0)
-		self.assertFalse(first.get("marks"))
+		# The paper's marks live on the quiz's question row; the question
+		# itself keeps the doctype's default.
+		self.assertEqual(first.get("marks"), 1)
 		self.assertEqual(first.explanation_1, "Slump measures workability, not strength.")
 
 		self.assertEqual(second.type, "Choices")

@@ -883,19 +883,27 @@ class TestCreateDocumentAsset(DocumentServingTestUtils):
 		self.assertTrue(Path(file_doc.get_full_path()).is_file())
 
 	def test_corrupt_pdf_is_refused_at_upload(self):
-		# The magic says PDF, the structure does not: pypdf cannot even open
-		# it, so it would fail every later serve. Same refusal, same place.
+		"""A PDF whose magic is right and whose structure is not never lands.
+
+		The file cannot be stored: frappe reads a PDF as it saves it, to
+		look for scripts, and pypdf cannot get through this one. The
+		app's own check refuses the encrypted PDFs frappe does store (see
+		the test above), and between them an unusable original never
+		becomes a document asset.
+		"""
+		from pypdf.errors import PdfReadError
+
 		corrupt = b"%PDF-1.4\n" + bytes(range(256)) * 40 + b"startxref\n9\n%%EOF"
 		self.assertTrue(sniff_document_magic(corrupt[:64]).startswith("application/pdf"))
 
-		file_doc = self._uploaded_file(corrupt, self._unique("broken") + ".pdf")
-		frappe.set_user(self.author.email)
+		filename = self._unique("broken") + ".pdf"
+		with self.assertRaises(PdfReadError):
+			self._uploaded_file(corrupt, filename)
 
-		with self.assertRaises(frappe.ValidationError) as raised:
-			create_document_asset(file_url=file_doc.file_url)
-		self.assertIn("unreadable", str(raised.exception))
-		self.assertEqual(frappe.db.get_value("File", file_doc.name, "attached_to_doctype"), None)
-		self.assertTrue(Path(file_doc.get_full_path()).is_file())
+		self.assertFalse(
+			frappe.db.exists("LMS Document Asset", {"original_name": filename}),
+			"the corrupt file became a document asset",
+		)
 
 
 class TestDocumentsCacheSweep(DocumentServingTestUtils):

@@ -74,9 +74,22 @@ class TestPaymentLink(BaseTestUtils):
 		self.original_gateway = frappe.db.get_single_value("LMS Settings", "payment_gateway")
 		frappe.db.set_single_value("LMS Settings", "payment_gateway", "Razorpay")
 
+		# The amount below is in rupees, with no tax on top. A site that
+		# shows a USD equivalent converts the order total, and a site that
+		# applies GST adds to it; the assertion is about the gateway
+		# receiving the rupee amount untouched.
+		self.pinned_settings = {
+			field: frappe.db.get_single_value("LMS Settings", field)
+			for field in ("show_usd_equivalent", "apply_gst")
+		}
+		for field in self.pinned_settings:
+			frappe.db.set_single_value("LMS Settings", field, 0)
+
 	def tearDown(self):
 		payments_module.get_controller = self.original_get_controller
 		frappe.db.set_single_value("LMS Settings", "payment_gateway", self.original_gateway)
+		for field, value in self.pinned_settings.items():
+			frappe.db.set_single_value("LMS Settings", field, value)
 		super().tearDown()
 
 	def _buy_course(self):

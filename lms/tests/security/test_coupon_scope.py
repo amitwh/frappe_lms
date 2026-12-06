@@ -77,6 +77,27 @@ class TestCouponScope(BaseTestUtils):
 		cls.empty_coupon = cls._new_coupon(f"EMPTY{hash.upper()}", 10, [("LMS Course", cls.course.name)])
 		frappe.db.delete("LMS Coupon Item", {"parent": cls.empty_coupon.name, "parenttype": "LMS Coupon"})
 
+	def setUp(self):
+		super().setUp()
+		# The coupon maths here is in rupees, with no tax on top. A site
+		# that shows a USD equivalent converts the order summary's amount,
+		# and a site that applies GST adds to the total; the assertions
+		# below are about the discount, not the currency or the tax.
+		self.pinned_settings = self._pin_rupee_amounts()
+
+	def tearDown(self):
+		for field, value in self.pinned_settings.items():
+			frappe.db.set_single_value("LMS Settings", field, value)
+		super().tearDown()
+
+	@staticmethod
+	def _pin_rupee_amounts():
+		pinned = {}
+		for field in ("show_usd_equivalent", "apply_gst"):
+			pinned[field] = frappe.db.get_single_value("LMS Settings", field)
+			frappe.db.set_single_value("LMS Settings", field, 0)
+		return pinned
+
 	@classmethod
 	def _new_coupon(cls, code, percentage_discount, items, owner="Administrator"):
 		original = frappe.session.user

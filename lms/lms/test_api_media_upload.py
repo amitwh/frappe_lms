@@ -220,10 +220,15 @@ class TestPutMediaChunk(MediaUploadTestUtils):
 
 	def test_chunk_rejects_seq_out_of_bounds(self):
 		asset = self._init(self.author.email, total_size=8)
-		for seq in (-1, 100_001, "abc"):
+		for seq in (-1, 100_001):
 			with self.subTest(seq=seq):
 				with self.assertRaises(frappe.ValidationError):
 					self._put(self.author.email, asset, seq, b"data")
+		# A sequence that is not a number never reaches the body: the
+		# framework's own type gate refuses the call.
+		with self.subTest(seq="abc"):
+			with self.assertRaises(frappe.exceptions.FrappeTypeError):
+				self._put(self.author.email, asset, "abc", b"data")
 
 	def test_chunk_rejects_oversized_body(self):
 		asset = self._init(self.author.email, total_size=MAX_CHUNK_BYTES + 1)
@@ -278,6 +283,7 @@ class TestCompleteMediaUpload(MediaUploadTestUtils):
 			"lms.lms.media_transcode.transcode_asset",
 			queue="long",
 			enqueue_after_commit=True,
+			timeout=14400,
 			asset_name=asset,
 		)
 		self.assertEqual(frappe.db.get_value("LMS Media Asset", asset, "status"), "Uploaded")
@@ -348,7 +354,9 @@ class TestCompleteMediaUpload(MediaUploadTestUtils):
 		payload = _video_bytes("video/mp4", 12)
 		asset = self._init(self.author.email, total_size=len(payload))
 		self._put(self.author.email, asset, 0, payload[:6])
-		self._put(self.author.email, asset, 2, payload[6:])
+		# The last chunk is short, so filling the gap never puts more than
+		# the declared size on disk: the ceiling is on the bytes that land.
+		self._put(self.author.email, asset, 2, payload[6:10])
 
 		with self.assertRaises(frappe.ValidationError):
 			self._complete(self.author.email, asset)

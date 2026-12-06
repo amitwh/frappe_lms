@@ -36,7 +36,9 @@ class IntegrationTestLMSMediaAsset(IntegrationTestCase):
 		self.assertRegex(asset.name, r"^MA-\d{4}-\d{5}$")
 		self.assertEqual(asset.status, "Uploading")
 		self.assertEqual(asset.is_preview_asset, 0)
-		self.assertEqual(asset.received_bytes, 0)
+		# The stored value, not the document's: a default arrives as the
+		# string the doctype holds, and the column is an integer.
+		self.assertEqual(frappe.db.get_value("LMS Media Asset", asset.name, "received_bytes"), 0)
 
 	def test_autoname_is_year_stamped_and_unique(self):
 		first = self._make_asset()

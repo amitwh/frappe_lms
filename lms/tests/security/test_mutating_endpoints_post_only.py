@@ -72,6 +72,18 @@ READ_ONLY_ENDPOINTS = (
 	# Redirects to the stored start link.
 	"lms.lms.api.start_live_class",
 	"lms.lms.api.validate_billing_access",
+	# Reads only: the analytics pages, the export, the lesson's questions.
+	"lms.lms.api_analytics.export_course_report_xlsx",
+	"lms.lms.api_analytics.get_admin_overview",
+	"lms.lms.api_analytics.get_instructor_overview",
+	"lms.lms.api_documents.get_protected_document",
+	"lms.lms.api_lesson_qa.get_questions_for_lesson",
+	# Reads only: the points boards and the media the player streams.
+	"lms.lms.api_media.get_media_key",
+	"lms.lms.api_media.get_media_playlist",
+	"lms.lms.api_media.get_media_playlist_file",
+	"lms.lms.api_media.get_media_segment",
+	"lms.lms.api_points.get_leaderboard",
 	# Course and batch dashboards: staff reads and file exports, nothing stored.
 	"lms.lms.dashboard.batch.export_batch_analytics",
 	"lms.lms.dashboard.batch.get_batch_analytics_preview",
