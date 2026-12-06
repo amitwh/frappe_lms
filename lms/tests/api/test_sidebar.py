@@ -48,6 +48,28 @@ class TestSidebar(BaseTestUtils):
 		finally:
 			frappe.set_user("Administrator")
 
+	def test_an_icon_less_row_saves_with_the_default_icon(self):
+		"""One legacy row without an icon used to reject the WHOLE save: the
+		validation wanted the desk form's icon picker, which writes that skip
+		the desk (update_sidebar_item, seeds, older versions of this very app)
+		never ran. The renderer already falls back to a Link glyph for such
+		rows (sidebarRows.ts), so the save defaults them instead of throwing —
+		one forgotten row cannot hold every other settings change hostage."""
+		rows = [{field: row.get(field) for field in ROW_FIELDS} for row in self.settings.sidebar_items]
+		rows.append(
+			{
+				"name1": "handbook",
+				"item_type": "Route",
+				"route": "/handbook",
+				"published": 1,
+			}
+		)
+		save_sidebar_items(rows=rows)
+
+		self.settings.reload()
+		row = next(r for r in self.settings.sidebar_items if r.name1 == "handbook")
+		self.assertEqual(row.icon, "Link")
+
 	def test_save_sidebar_items_replaces_the_table(self):
 		# Every standard row must stay (save_sidebar_items refuses to drop one --
 		# covered separately below), reordered with a new External row appended.

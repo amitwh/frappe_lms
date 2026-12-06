@@ -198,10 +198,13 @@ def validate_sidebar_item_targets(settings) -> None:
 		# `icon.mandatory_depends_on` is enforced by frappe's form layout
 		# (public/js/frappe/form/layout.js) and by nothing in Python, so any
 		# write that does not go through the desk form -- `update_sidebar_item`
-		# among them -- stored a row with no icon at all. Develop's `reqd` flag
-		# rejected that at insert.
+		# among them -- stored a row with no icon at all. A missing icon used to
+		# reject the whole save here, which let one forgotten legacy row hold
+		# every other settings change hostage; the renderer already falls back
+		# to a Link glyph for such rows (sidebarRows.ts), so the save defaults
+		# them to that instead of throwing.
 		if row.item_type and row.item_type != "Built-in" and not row.icon:
-			frappe.throw(_("Sidebar row {0}: choose an icon for this link.").format(row.idx))
+			row.icon = "Link"
 
 		if row.item_type == "Built-in":
 			if row.name1 not in known:
