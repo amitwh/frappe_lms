@@ -18,7 +18,17 @@ class LMSOrganisationMember(Document):
 	"""
 
 	def validate(self):
+		self.member_name = self._member_name()
 		self._validate_no_duplicate()
+
+	def _member_name(self):
+		"""The person's name, for the list to show.
+
+		The row is named by a hash, so the name is what the desk's list has to
+		read: without it every row is a blank line."""
+		if not self.member:
+			return None
+		return frappe.db.get_value("User", self.member, "full_name") or self.member
 
 	def on_update(self):
 		previous = self.get_doc_before_save()

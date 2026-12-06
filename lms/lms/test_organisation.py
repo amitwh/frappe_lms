@@ -435,6 +435,11 @@ class TestOrganisationScoping(BaseTestUtils):
 		self.assertTrue(frappe.has_permission("LMS Organisation Member", "write", doc=member))
 		self.assertFalse(frappe.has_permission("LMS Organisation", "write", doc=self.org_a))
 
+	def test_a_member_row_carries_the_person_s_name(self):
+		"""The row is named by a hash, so the name is what the list shows."""
+		row = frappe.get_doc("LMS Organisation Member", {"organisation": self.org_a})
+		self.assertEqual(row.member_name, frappe.db.get_value("User", self.admin, "full_name"))
+
 	def test_a_guest_cannot_list_the_organisations(self):
 		"""The list is not a public one."""
 		frappe.set_user("Guest")
