@@ -1,7 +1,7 @@
 <div>
-    <p>{{ _('Hi') }} {{ billing_name }},</p>
+    <p>{{ _('Hi') }} {{ billing_name | e }},</p>
     <br>
-    <p>{{ _('We noticed that you started enrolling in the') }} {{ type }} {{ title }} {{ _('but didn’t complete your payment') }}.</p>
+    <p>{{ _('We noticed that you started enrolling in the') }} {{ type | e }} {{ title | e }} {{ _('but didn’t complete your payment') }}.</p>
     <br>
     <p>
         {{ _("We have a limited number of seats, and they won't be available for long!")}}

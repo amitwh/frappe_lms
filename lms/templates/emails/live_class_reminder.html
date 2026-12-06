@@ -1,5 +1,5 @@
 <p>
-    {{ _("Dear ") }} {{ student_name }},
+    {{ _("Dear ") }} {{ student_name | e }},
 </p>
 <br>
 <p>
@@ -7,7 +7,7 @@
 </p>
 <br>
 <p>
-    <b>{{ _("Class:") }}</b> {{ title }}
+    <b>{{ _("Class:") }}</b> {{ title | e }}
 </p>
 <p>
     <b>{{ _("Date:") }}</b> {{ frappe.utils.format_date(date, "long") }}

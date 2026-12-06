@@ -1,5 +1,5 @@
 <div>
-	<p>{{ _("Hi {0},").format(first_name) }}</p>
+	<p>{{ _("Hi {0},").format(first_name | e) }}</p>
 	<br>
 	<p>{{ _("The course {0} is now available on {1}.").format(frappe.bold(title), app_name) }}</p>
 	<br>

@@ -1,6 +1,6 @@
 <div>
 	<p>{{_("Hi,")}}</p>
-	<p>{{_("Welcome to {0}!").format(site_name)}}</p>
+	<p>{{_("Welcome to {0}!").format(site_name | e)}}</p>
 	<p>{{_("Click on the link below to complete your sign up and set a new password")}}</p>
 	<p style="margin: 15px 0px;">
 		<a href="{{ site_url }}{{ signup_form_link }}" style="display: inline-block; padding: 10px 20px; background-color: #e5461f; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 600;">{{ _("Complete Sign Up") }}</a>

@@ -1,10 +1,10 @@
 <div>
-    <p>{{ _('Hi') }} {{ first_name }},</p>
+    <p>{{ _('Hi') }} {{ first_name | e }},</p>
     <br>
     <p>{{ message }}</p>
     <br>
     <p>
-        <a href="{{ link }}">👉 {{ action }}</a>
+        <a href="{{ link }}">👉 {{ action | e }}</a>
     </p>
     <br>
     <p>{{ _("If you get stuck, just reply to this email and I will help you.") }}</p>

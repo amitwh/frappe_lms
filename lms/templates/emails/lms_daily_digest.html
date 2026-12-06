@@ -1,5 +1,5 @@
 {% for batch in batches %}
-<h3> {{ batch }}</h3>
+<h3> {{ batch | e }}</h3>
 <div>
 	{% for message in batches[batch] %}
 	<div style="border: 1px solid #DBDBDB;padding: 10px; margin: 10px;">

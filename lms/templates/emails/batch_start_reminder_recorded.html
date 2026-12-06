@@ -1,5 +1,5 @@
 <p>
-    {{ _("Dear ") }} {{ student_name }},
+    {{ _("Dear ") }} {{ student_name | e }},
 </p>
 <br>
 <p>
@@ -16,7 +16,7 @@
 {% endif %}
 <br>
 <p>
-    <b>{{ _("Batch:") }}</b> {{ title }}
+    <b>{{ _("Batch:") }}</b> {{ title | e }}
 </p>
 <p>
     <b>{{ _("Medium:") }}</b> {{ medium }}

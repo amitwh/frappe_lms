@@ -344,3 +344,55 @@ class TestWordmarkPublication(BaseTestUtils):
 	def test_the_migrate_hook_publishes_it(self):
 		hooks = read(HOOKS_FILE)
 		self.assertIn("lms.lms.branded_mail.publish_wordmark", hooks)
+
+
+class TestTemplateEscaping(unittest.TestCase):
+	"""Frappe's Jinja does not escape what it renders.
+
+	A name or a title that a user wrote would otherwise reach the mail as live
+	markup, so the templates escape the plain-text fields themselves.
+	"""
+
+	# The fields that are plain text by nature: a person's name, a course title,
+	# a status. The rich-text fields are markup by design and are left alone.
+	PLAIN_FIELDS = [
+		"action",
+		"author",
+		"batch",
+		"billing_name",
+		"course",
+		"evaluator",
+		"first_name",
+		"instructor.full_name",
+		"full_name",
+		"job_title",
+		"member_name",
+		"message.author",
+		"reason",
+		"sender",
+		"sender_name",
+		"site_name",
+		"status",
+		"student_name",
+		"timezone",
+		"title",
+		"type",
+		"up_next",
+		"user",
+	]
+
+	def test_no_template_leaves_a_plain_field_unescaped(self):
+		for name in sorted(os.listdir(TEMPLATES_DIR)):
+			if not name.endswith(".html"):
+				continue
+			source = read(os.path.join(TEMPLATES_DIR, name))
+			for field in self.PLAIN_FIELDS:
+				# A bare interpolation of the field, and a format argument that is
+				# the field on its own, both have to be escaped.
+				self.assertNotIn(f"{{{{ {field} }}}}", source, f"{name} leaves {field} unescaped")
+				self.assertNotIn(f".format({field})", source, f"{name} leaves {field} unescaped")
+
+	def test_the_rich_fields_are_left_as_they_are(self):
+		"""The markup fields are markup on purpose."""
+		source = read(os.path.join(TEMPLATES_DIR, "lms_message.html"))
+		self.assertIn("{{ message }}", source)

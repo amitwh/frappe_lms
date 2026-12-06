@@ -1,7 +1,7 @@
 <div>
-  <p>{{ _("Dear") }} {{ member_name }},</p>
+  <p>{{ _("Dear") }} {{ member_name | e }},</p>
   <br>
-  <p>{{ _("Your request to join us as a mentor for the course") }} {{ course }} {{ _("has been") }} {{ status }}.</p>
+  <p>{{ _("Your request to join us as a mentor for the course") }} {{ course | e }} {{ _("has been") }} {{ status | e }}.</p>
   <br>
   <p>{{ _("Thanks and Regards") }},</p>
   <p>{{ _("ConcreteInfo") }}.</p>

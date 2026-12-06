@@ -1,14 +1,14 @@
 <p>
-    {{ _("Hi {0},").format(student_name) }}
+    {{ _("Hi {0},").format(student_name | e) }}
 </p>
 <br>
 <p>
-    {{ _("A quick nudge from {0}: pick up where you left off in {1}.").format(sender_name, title) }}
+    {{ _("A quick nudge from {0}: pick up where you left off in {1}.").format(sender_name | e, title | e) }}
 </p>
 {% if up_next %}
 <br>
 <p>
-    <b>{{ _("Up next:") }}</b> {{ up_next }}
+    <b>{{ _("Up next:") }}</b> {{ up_next | e }}
 </p>
 {% endif %}
 <br>

@@ -7,7 +7,7 @@
     </p>
     <div style="background-color: #F8F8F8; border-radius: 12px; padding: 12px; margin-bottom: 6px;">
         <div style="font-weight: 600; margin-bottom: 6px;">
-            {{ title }}
+            {{ title | e }}
         </div>
         <div>
             {{ short_introduction }}
@@ -25,7 +25,7 @@
                     </div>
                     {% endif %}
                     <div>
-                        {{ instructor.full_name }}
+                        {{ instructor.full_name | e }}
                     </div>
                 </div>
             {% endfor %}
