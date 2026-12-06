@@ -105,23 +105,28 @@ class PointsFixtures(BaseTestUtils):
 			}
 		).insert(ignore_permissions=True)
 
-	def _insert_quiz_submission(self, member, marks, marks_out_of=100):
-		"""percentage is recomputed by the submission controller from the
-		result rows, so the pass outcome is driven by marks alone."""
+	def _insert_quiz_submission(self, member, marks):
+		"""A submission scoring `marks` of the quiz's 15.
+
+		The percentage is the submission controller's own: the score is the
+		sum of the result rows and score_out_of is fetched from the quiz
+		(total_marks), so a score_out_of set here would be ignored. marks is
+		therefore marks earned out of the quiz's 15, spread over its three
+		questions of five.
+		"""
+		rows = []
+		remaining = marks
+		for question in self.questions:
+			earned = min(5, remaining)
+			remaining -= earned
+			rows.append({"question_name": question.name, "marks": earned, "marks_out_of": 5})
 		return frappe.get_doc(
 			{
 				"doctype": "LMS Quiz Submission",
 				"quiz": self.quiz.name,
 				"member": member,
-				"score_out_of": marks_out_of,
 				"passing_percentage": PASSING_PERCENTAGE,
-				"result": [
-					{
-						"question_name": self.questions[0].name,
-						"marks": marks,
-						"marks_out_of": marks_out_of,
-					}
-				],
+				"result": rows,
 			}
 		).insert(ignore_permissions=True)
 
@@ -207,10 +212,10 @@ class TestPointsAwarding(PointsFixtures):
 		self.assertEqual(rows[0].ref_name, progress.name)
 
 	def test_hook_awards_quiz_first_pass_once(self):
-		self._insert_quiz_submission(self.student.email, marks=50)  # below passing
+		self._insert_quiz_submission(self.student.email, marks=5)  # below passing
 		self.assertEqual(self._ledger_rows(self.student.email), [])
 
-		self._insert_quiz_submission(self.student.email, marks=90)
+		self._insert_quiz_submission(self.student.email, marks=12)  # 80%
 		rows = self._ledger_rows(self.student.email)
 		self.assertEqual(len(rows), 1)
 		self.assertEqual(rows[0].event, "quiz_first_pass")
@@ -219,7 +224,7 @@ class TestPointsAwarding(PointsFixtures):
 		self.assertEqual(rows[0].ref_name, self.quiz.name)
 
 		# A second pass of the same quiz is still the first award.
-		self._insert_quiz_submission(self.student.email, marks=100)
+		self._insert_quiz_submission(self.student.email, marks=15)
 		self.assertEqual(len(self._ledger_rows(self.student.email)), 1)
 
 	def test_hook_awards_assignment_on_pass_and_survives_regrades(self):
@@ -265,7 +270,7 @@ class TestPointsAwarding(PointsFixtures):
 
 		self.assertIsNone(award(self.student.email, "lesson_complete", "LMS Course Progress", "anywhere"))
 		self._insert_progress(self.student.email, self.lesson_a.name)
-		self._insert_quiz_submission(self.student.email, marks=100)
+		self._insert_quiz_submission(self.student.email, marks=15)
 		self.assertEqual(self._ledger_rows(self.student.email), [])
 
 	def test_a_saved_zero_is_a_price_not_dormancy(self):
@@ -282,7 +287,7 @@ class TestPointsAwarding(PointsFixtures):
 		self.assertEqual(rows[0].event, "lesson_complete")
 		self.assertEqual(rows[0].points, 0)
 
-		self._insert_quiz_submission(self.student.email, marks=90)
+		self._insert_quiz_submission(self.student.email, marks=12)
 		rows = self._ledger_rows(self.student.email)
 		self.assertEqual(len(rows), 2)
 		quiz_row = next(row for row in rows if row.event == "quiz_first_pass")
@@ -332,7 +337,7 @@ class TestLedgerDoesNotBlockDeletes(PointsFixtures):
 class TestPointsLeaderboards(PointsFixtures):
 	def test_course_leaderboard_sums_each_event_per_member(self):
 		self._insert_progress(self.student.email, self.lesson_a.name)  # 10
-		self._insert_quiz_submission(self.student.email, marks=90)  # 25
+		self._insert_quiz_submission(self.student.email, marks=12)  # 25
 		self._create_certificate(self.course.name, self.student.email)  # 100
 		self._insert_progress(self.peer.email, self.lesson_a.name)  # 10
 

@@ -34,13 +34,21 @@ class LMSPointEvent(Document):
 		self.refuse_update_of_existing_row()
 		self.refuse_duplicate()
 
+	def before_insert(self):
+		# The insert marks itself: by the time on_update runs, frappe has
+		# already cleared __islocal (db_insert does it), so is_new() no
+		# longer tells an insert from a save of a stored row.
+		self.flags.inserted_now = True
+
 	def before_save(self):
 		self.refuse_update_of_existing_row()
 
 	def on_update(self):
-		# on_update also runs while a new row is being inserted -- frappe
-		# executes the post-save methods before __islocal is cleared -- so
-		# the gate is is_new(), not the event itself.
+		# on_update runs on the insert path as well, after the row is in the
+		# database, so the gate cannot be is_new() there -- an insert that
+		# refused itself would mean no award could ever be written.
+		if self.flags.inserted_now:
+			return
 		self.refuse_update_of_existing_row()
 
 	def db_update(self):
@@ -51,8 +59,8 @@ class LMSPointEvent(Document):
 		super().db_update()
 
 	def refuse_update_of_existing_row(self):
-		"""Inserts pass (is_new() holds from before_insert until on_update on
-		the insert path); a loaded row being saved again does not."""
+		"""Inserts pass (is_new() holds until db_insert clears __islocal); a
+		loaded row being saved again does not."""
 		if self.is_new():
 			return
 		frappe.throw(
