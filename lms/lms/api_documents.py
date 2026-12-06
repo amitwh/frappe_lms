@@ -317,6 +317,13 @@ def create_document_asset(file_url: str, allow_download: int | str = 0) -> str:
 
 	new_url = original_url(asset.name, suffix)
 	frappe.db.set_value("LMS Document Asset", asset.name, "source_file", new_url)
+	# content_hash is cleared with the re-point. The pinned tree is not one of
+	# the directories frappe's file machinery may read back (is_safe_path
+	# refuses it), and a row that keeps its hash poisons frappe's upload
+	# deduplication: a later upload of the same bytes hash-matches this row,
+	# adopts the pinned url into the new File doc, and upload_file dies with
+	# "Cannot access file path" before create_document_asset can speak. A
+	# url-only row is exactly the class Frappe itself keeps hash-free.
 	frappe.db.set_value(
 		"File",
 		file_doc.name,
@@ -325,6 +332,7 @@ def create_document_asset(file_url: str, allow_download: int | str = 0) -> str:
 			"is_private": 1,
 			"attached_to_doctype": "LMS Document Asset",
 			"attached_to_name": asset.name,
+			"content_hash": None,
 		},
 	)
 	if kind == "office":

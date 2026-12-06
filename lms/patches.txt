@@ -154,6 +154,7 @@ lms.patches.v16_0.lms_settings_gst_fields
 lms.patches.v16_0.lms_document_asset_html_kind
 lms.patches.v16_0.lms_certificate_verification_code
 lms.patches.v16_0.course_lesson_release_at
+lms.patches.v16_0.clear_document_file_hashes #06-12-2026
 lms.patches.v2_0.add_user_lms_organisation_field #06-12-2026
 lms.patches.v2_0.add_organisation_tenant_fields #06-12-2026
 lms.patches.v2_0.mark_batch_announcements

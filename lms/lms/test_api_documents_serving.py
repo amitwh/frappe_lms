@@ -774,6 +774,34 @@ class TestCreateDocumentAsset(DocumentServingTestUtils):
 		return f"{stem}-{frappe.generate_hash(length=8)}.bin"
 
 	@patch("frappe.enqueue")
+	def test_reuploading_wrapped_bytes_is_not_poisoned_by_the_dedup(self, enqueue):
+		"""create_document_asset re-points the upload's File row into the pinned
+		documents tree. A later upload of the SAME bytes hash-matches that row,
+		frappe's duplicate check adopts the pinned url into the new File doc,
+		and frappe's own get_full_path refuses that tree — upload_file dies with
+		"Cannot access file path" before this app ever runs. The re-point
+		therefore clears the row's content_hash: the dedup never matches the
+		pinned tree, and a re-upload writes a fresh file of its own."""
+		data = b"<html><body>Module 2 manual</body></html>"
+		first = self._uploaded_file(data, self._unique("manual") + ".html")
+		frappe.set_user(self.author.email)
+		asset = create_document_asset(file_url=first.file_url, allow_download=0)
+		self.assets.append(asset)
+
+		# The wrapped row carries no content hash any more.
+		wrapped = frappe.db.get_value("File", {"file_url": original_url(asset, ".html")}, "content_hash")
+		self.assertIsNone(wrapped)
+
+		# A second author uploads the same manual again: a real File doc with
+		# the same bytes runs frappe's duplicate check at save.
+		second = frappe.new_doc("File")
+		second.file_name = self._unique("manual") + ".html"
+		second.is_private = 1
+		second.content = data
+		second.insert(ignore_permissions=True)  # must not adopt the pinned url
+		self.assertTrue(second.file_url.startswith("/private/files/"), second.file_url)
+
+	@patch("frappe.enqueue")
 	def test_pdf_upload_wraps_moves_and_repoints(self, enqueue):
 		filename = self._unique("spec") + ".pdf"
 		file_doc = self._uploaded_file(make_source_pdf(), filename)
