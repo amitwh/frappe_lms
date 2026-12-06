@@ -126,6 +126,11 @@ user_invitation = {
 after_migrate = [
 	"lms.lms.doctype.lms_payment.lms_payment.add_unique_payment_id_constraint",
 	"lms.lms.docperm_shadow.warn_about_shadowed_permlevels",
+	# The app's roles have no desk access, and Frappe creates a Role named in a
+	# DocType's permissions with desk access on. `after_sync` - the only place
+	# the roles used to be put right - runs on install, not on migrate, so a site
+	# that took a new doctype through a migrate kept the desk access on.
+	"lms.install.create_lms_roles",
 	# The mail templates and the `default_mail_footer` hook both point at the wordmark
 	# in the site's public files. Publishing it here means it is there before the
 	# first mail goes out - the framework's own mails carry the footer too, and

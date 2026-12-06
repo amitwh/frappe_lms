@@ -69,96 +69,55 @@ def create_lms_roles():
 	create_organisation_supervisor_role()
 
 
+def ensure_role(role_name: str) -> None:
+	"""The role exists, and it has no desk access.
+
+	Frappe creates a Role named in a DocType's permissions with desk access on,
+	and `after_sync` - the only place the app used to create its roles - runs on
+	install, not on migrate. A site that took a new doctype through a migrate
+	therefore got the role with desk access on and nobody ever turned it off, so
+	the roles are put right from `after_migrate` as well.
+	"""
+	if frappe.db.exists("Role", role_name):
+		if frappe.db.get_value("Role", role_name, "desk_access"):
+			frappe.db.set_value("Role", role_name, "desk_access", 0)
+		return
+
+	role = frappe.new_doc("Role")
+	role.update(
+		{
+			"role_name": role_name,
+			"home_page": "",
+			"desk_access": 0,
+		}
+	)
+	role.save()
+
+
 def create_course_creator_role():
-	if frappe.db.exists("Role", "Course Creator"):
-		frappe.db.set_value("Role", "Course Creator", "desk_access", 0)
-	else:
-		role = frappe.get_doc(
-			{
-				"doctype": "Role",
-				"role_name": "Course Creator",
-				"home_page": "",
-				"desk_access": 0,
-			}
-		)
-		role.save()
+	ensure_role("Course Creator")
 
 
 def create_moderator_role():
-	if frappe.db.exists("Role", "Moderator"):
-		frappe.db.set_value("Role", "Moderator", "desk_access", 0)
-	else:
-		role = frappe.get_doc(
-			{
-				"doctype": "Role",
-				"role_name": "Moderator",
-				"home_page": "",
-				"desk_access": 0,
-			}
-		)
-		role.save()
+	ensure_role("Moderator")
 
 
 def create_evaluator_role():
-	if frappe.db.exists("Role", "Batch Evaluator"):
-		frappe.db.set_value("Role", "Batch Evaluator", "desk_access", 0)
-	else:
-		role = frappe.new_doc("Role")
-		role.update(
-			{
-				"role_name": "Batch Evaluator",
-				"home_page": "",
-				"desk_access": 0,
-			}
-		)
-		role.save()
+	ensure_role("Batch Evaluator")
 
 
 def create_lms_student_role():
-	if frappe.db.exists("Role", "LMS Student"):
-		frappe.db.set_value("Role", "LMS Student", "desk_access", 0)
-	else:
-		role = frappe.new_doc("Role")
-		role.update(
-			{
-				"role_name": "LMS Student",
-				"home_page": "",
-				"desk_access": 0,
-			}
-		)
-		role.save()
+	ensure_role("LMS Student")
 
 
 def create_organisation_admin_role():
 	# The names match lms.lms.permissions.ORGANISATION_ADMIN_ROLE and
 	# ORGANISATION_SUPERVISOR_ROLE, which carry the access primitives.
-	if frappe.db.exists("Role", "LMS Organisation Admin"):
-		frappe.db.set_value("Role", "LMS Organisation Admin", "desk_access", 0)
-	else:
-		role = frappe.get_doc(
-			{
-				"doctype": "Role",
-				"role_name": "LMS Organisation Admin",
-				"home_page": "",
-				"desk_access": 0,
-			}
-		)
-		role.save()
+	ensure_role("LMS Organisation Admin")
 
 
 def create_organisation_supervisor_role():
-	if frappe.db.exists("Role", "LMS Organisation Supervisor"):
-		frappe.db.set_value("Role", "LMS Organisation Supervisor", "desk_access", 0)
-	else:
-		role = frappe.get_doc(
-			{
-				"doctype": "Role",
-				"role_name": "LMS Organisation Supervisor",
-				"home_page": "",
-				"desk_access": 0,
-			}
-		)
-		role.save()
+	ensure_role("LMS Organisation Supervisor")
 
 
 def set_default_certificate_print_format():
