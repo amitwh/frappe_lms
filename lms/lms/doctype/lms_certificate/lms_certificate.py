@@ -12,10 +12,12 @@ from pypika import Case
 
 from lms.lms.branded_mail import send_branded_mail
 from lms.lms.permissions import (
+	batch_offers_course,
 	can_author_batch,
 	can_author_course,
 	can_issue_organisation_certificate,
 	can_view_learner,
+	is_organisation_record,
 	is_site_administrator,
 	organisation_learners,
 	organisation_of_batch,
@@ -115,6 +117,13 @@ class LMSCertificate(Document):
 			)
 			if not is_enrolled:
 				frappe.throw(_("Certification cannot be issued as the member is not enrolled in this batch."))
+			# A certificate that names a batch names one of the batch's own courses,
+			# so it describes an enrolment the learner really holds.
+			if self.course and not batch_offers_course(self.batch_name, self.course):
+				frappe.throw(
+					_("Certification cannot be issued for a course this batch does not run."),
+					frappe.ValidationError,
+				)
 
 	def validate_course_enrollment(self):
 		if self.course:
@@ -421,6 +430,10 @@ def has_permission(doc, ptype="read", user=None):
 		return doc.member == user or bool(doc.published)
 	if ptype == "create" and can_issue_organisation_certificate(doc, user=user):
 		return True
+	# Issuing a certificate is not one-shot: an expiry or a publication change is
+	# a correction of the certificate the Admin already holds.
+	if ptype == "write" and is_organisation_record(doc, ptype, user=user):
+		return True
 	if "Course Creator" in roles and is_course_or_batch_author(doc, ptype, user):
 		return True
 	return "Batch Evaluator" in roles and is_assigned_evaluator(doc, ptype, user)
@@ -449,12 +462,6 @@ def authors_certificate(course, batch_name, user):
 	if course and not batch_offers_course(batch_name, course):
 		return False
 	return can_author_batch(batch_name, user=user)
-
-
-def batch_offers_course(batch_name, course):
-	return bool(
-		frappe.db.exists("Batch Course", {"parent": batch_name, "parenttype": "LMS Batch", "course": course})
-	)
 
 
 def is_assigned_evaluator(doc, ptype, user):

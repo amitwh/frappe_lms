@@ -78,6 +78,10 @@ def can_access_course(course: str, *, user: str | None = None) -> bool:
 		return True
 	if can_author_course(course, user=user):
 		return True
+	# The course belongs to an organisation the caller is part of, so they read it
+	# whether or not it is published.
+	if organisation_of_course(course) in user_organisations(user):
+		return True
 	membership = get_membership(course, user or frappe.session.user)
 	# get_membership projects fixed fields and carries no access_until, so judge
 	# by the row's name and let enrollment_is_current read the window itself.
@@ -1819,12 +1823,17 @@ def assessment_submission_has_permission(doc, ptype: str | None = None, user: st
 
 def can_view_member_activity(member: str | None, *, user: str | None = None) -> bool:
 	"""Whether `user` may read `member`'s learning activity: the member themselves,
-	a site administrator or Moderator, or staff of a course or batch the member is
-	enrolled in. The same reach the list API gives them over the member's records."""
+	a site administrator or Moderator, a learner of one of the caller's organisations,
+	or staff of a course or batch the member is enrolled in. The same reach the list
+	API gives them over the member's records."""
 	if not member:
 		return False
 	user = user or frappe.session.user
 	if user == member or _is_unrestricted(user):
+		return True
+	# A learner of one of the caller's organisations: their learning activity is
+	# the caller's to observe.
+	if can_view_learner(member, user=user):
 		return True
 	return _member_in_a_taught_course(member, user) or _member_in_a_staffed_batch(member, user)
 
@@ -2362,6 +2371,38 @@ def can_view_organisation(organisation: str | None, *, user: str | None = None) 
 	return bool(organisation) and organisation in user_organisations(user)
 
 
+def can_view_course(course: str | None, *, user: str | None = None) -> bool:
+	"""The caller belongs to the organisation that owns this course, so they may read it.
+
+	A course that names no organisation belongs to ConcreteInfo and is not any
+	organisation's to see.
+	"""
+	user = user or frappe.session.user
+	organisation = organisation_of_course(course)
+	if not organisation:
+		return False
+	return can_view_organisation(organisation, user=user)
+
+
+def can_read_course_records(
+	course: str | None, member: str | None = None, *, user: str | None = None
+) -> bool:
+	"""Whether the caller may read the learner records of a course.
+
+	Without a member it answers whether the caller may read the course's learner
+	records at all: the course's own instructors, or the organisation that owns it.
+
+	With a member it also asks that the learner is one of the caller's own people,
+	which is what the organisation's staff may read and no further.
+	"""
+	user = user or frappe.session.user
+	if can_author_course(course, user=user):
+		return True
+	if not can_view_course(course, user=user):
+		return False
+	return member is None or can_view_learner(member, user=user)
+
+
 def organisation_of_course(course: str | None) -> str | None:
 	"""The organisation that owns a course, or None for a ConcreteInfo-owned course."""
 	if not isinstance(course, str) or not course:
@@ -2400,13 +2441,13 @@ def can_manage_organisation(batch_or_course, *, user: str | None = None) -> bool
 	organisation -- a ConcreteInfo-owned one -- is nobody's to manage.
 	"""
 	user = user or frappe.session.user
-	organisation = _organisation_of(batch_or_course)
+	organisation = organisation_of(batch_or_course)
 	if not organisation:
 		return False
 	return organisation_role_of(user, organisation) == ORGANISATION_ADMIN
 
 
-def _organisation_of(batch_or_course) -> str | None:
+def organisation_of(batch_or_course) -> str | None:
 	"""The organisation of a course or a batch, named or passed as a document."""
 	if batch_or_course is None:
 		return None
@@ -2457,7 +2498,8 @@ def organisation_batch_names(user=None) -> list[str]:
 		return []
 	batch = frappe.qb.DocType("LMS Batch")
 	condition = organisation_batch_condition(batch.name, user, organisations=organisations)
-	return frappe.qb.from_(batch).select(batch.name).where(condition).run()
+	rows = frappe.qb.from_(batch).select(batch.name).where(condition).run(as_dict=True)
+	return [row["name"] for row in rows]
 
 
 def organisation_of_enrollment(enrollment: str | None) -> str | None:
@@ -2492,6 +2534,50 @@ def can_view_batch_roster(batch: str | None, *, user: str | None = None) -> bool
 	return can_view_batch(batch, user=user)
 
 
+def can_view_batch_dashboard(batch: str | None, *, user: str | None = None) -> bool:
+	"""Whether the caller may read the batch's dashboard: the batch's own staff, or
+	one of the organisation that owns it.
+
+	A Supervisor observes the dashboard of their own organisation and changes
+	nothing in it, which is why this is a read rule and
+	:func:`can_manage_batch_dashboard` is the write one.
+	"""
+	user = user or frappe.session.user
+	if evaluator_role_reads_batch(batch, user=user) or can_author_batch(batch, user=user):
+		return True
+	return can_view_batch(batch, user=user)
+
+
+def can_manage_batch_dashboard(batch: str | None, *, user: str | None = None) -> bool:
+	"""Whether the caller may run the batch's dashboard: its own staff, or the Admin
+	of the organisation that owns it."""
+	user = user or frappe.session.user
+	if can_author_batch(batch, user=user):
+		return True
+	return can_manage_batch(batch, user=user)
+
+
+def can_manage_course_dashboard(course: str | None, *, user: str | None = None) -> bool:
+	"""Whether the caller may run the course's dashboard: its own instructors, or the
+	Admin of the organisation that owns it."""
+	user = user or frappe.session.user
+	if can_author_course(course, user=user):
+		return True
+	return can_manage_organisation(course, user=user)
+
+
+def can_certify_course_learner(course: str | None, member: str | None, *, user: str | None = None) -> bool:
+	"""Whether the caller may certify this learner of this course: the course's own
+	authors, or the Admin of the organisation that owns it, and the learner is one
+	of the caller's own people."""
+	user = user or frappe.session.user
+	if can_author_course(course, user=user):
+		return True
+	if not can_manage_organisation(course, user=user):
+		return False
+	return can_manage_learner(member, user=user)
+
+
 def can_manage_learner_enrollment(doc, *, user: str | None = None) -> bool:
 	"""The caller may enrol this person in this course, or take them out again: they
 	administer the organisation that owns the course, and the person is one of
@@ -2520,23 +2606,106 @@ def can_manage_learner_enrollment(doc, *, user: str | None = None) -> bool:
 	return bool(organisation) and organisation in administered_organisations(user)
 
 
+def is_own_organisation_target(batch_or_course, *, user: str | None = None) -> bool:
+	"""The course or batch belongs to one of the organisations the caller administers.
+
+	So the caller's reach over it is their own organisation's and not the site's.
+	"""
+	user = user or frappe.session.user
+	organisation = organisation_of(batch_or_course)
+	if not organisation:
+		return False
+	return organisation in administered_organisations(user)
+
+
+def can_enrol_member(batch_or_course, member: str | None, *, user: str | None = None) -> bool:
+	"""Whether the caller may put this person into this course or batch.
+
+	An organisation Admin enrols only the people of their own organisation, and
+	only into their own organisation's course or batch. Everybody else keeps the
+	right they had: the site's staff and the author of a course or a batch may
+	enrol anyone.
+	"""
+	user = user or frappe.session.user
+	if not is_own_organisation_target(batch_or_course, user=user):
+		return True
+	return can_manage_learner(member, user=user)
+
+
 def can_issue_organisation_certificate(doc, *, user: str | None = None) -> bool:
 	"""The caller may issue this certificate: they administer the organisation that
-	owns the batch it comes from, and the person it certifies is one of their
-	people.
+	owns the batch or the course it comes from, and the person it certifies is one
+	of their people.
+
+	A certificate names one enrolment. When it names a batch and a course, the
+	course has to be one of the batch's own courses - the rule the course's
+	authors and the batch's evaluator already live under - or the certificate
+	would certify a learner of a course nobody in that batch ever took.
 
 	A Supervisor observes the certificates and issues none.
+	"""
+	return can_manage_organisation_record(doc, user=user)
+
+
+def can_manage_organisation_record(doc, *, user: str | None = None) -> bool:
+	"""The caller may act on this learner record: they administer the organisation
+	that owns the batch or the course it comes from, and the person it concerns is
+	one of their people.
+
+	Used for the certificate and for the evaluation behind it, which share the
+	reach: the Admin who may issue the certificate may record the evaluation.
 	"""
 	user = user or frappe.session.user
 	if not administered_organisations(user):
 		return False
 	member = doc.get("member")
-	batch = doc.get("batch_name")
-	if not member or not batch:
+	if not member:
 		return False
 	if not can_manage_learner(member, user=user):
 		return False
-	return can_manage_batch(batch, user=user)
+	batch = doc.get("batch_name")
+	course = doc.get("course")
+	if batch:
+		if not can_manage_batch(batch, user=user):
+			return False
+		# A record that names a batch names one of the batch's own courses.
+		return not course or batch_offers_course(batch, course)
+	organisation = organisation_of_course(course)
+	return bool(organisation) and organisation in administered_organisations(user)
+
+
+def is_organisation_record(doc, ptype: str, *, user: str | None = None) -> bool:
+	"""The caller may act on this learner record, judged by the row as it is stored.
+
+	The scope comes from the stored row, so a record cannot be re-homed onto
+	somebody the caller does not manage, or onto a course or batch they do not
+	reach.
+	"""
+	user = user or frappe.session.user
+	if ptype == "create":
+		return can_manage_organisation_record(doc, user=user)
+
+	stored = frappe.db.get_value(doc.doctype, doc.name, ["member", "course", "batch_name"], as_dict=True)
+	if not stored:
+		return False
+	if doc.get("member") != stored.member:
+		return False
+	if not can_manage_organisation_record(stored, user=user):
+		return False
+	return (doc.get("course"), doc.get("batch_name")) == (stored.course, stored.batch_name)
+
+
+def batch_offers_course(batch_name: str | None, course: str | None) -> bool:
+	"""Whether the batch runs the course.
+
+	The certificate's rule: a certificate that names a batch and a course names
+	one of the batch's own courses.
+	"""
+	if not batch_name or not course:
+		return False
+	return bool(
+		frappe.db.exists("Batch Course", {"parent": batch_name, "parenttype": "LMS Batch", "course": course})
+	)
 
 
 def is_concreteinfo_staff(user=None) -> bool:
@@ -2614,7 +2783,7 @@ def validate_organisation_field(doc, *, user=None) -> None:
 			frappe.PermissionError,
 		)
 
-	if stored and stored != organisation:
+	if not doc.is_new() and stored != organisation:
 		frappe.throw(
 			_("You cannot move this {0} to another organisation.").format(_(doc.doctype)),
 			frappe.PermissionError,

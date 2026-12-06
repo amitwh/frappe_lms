@@ -71,7 +71,18 @@ from lms.lms.doctype.course_lesson.course_lesson import save_progress
 from lms.lms.doctype.lms_certificate.lms_certificate import evaluates_certificate, get_latest_certificate
 from lms.lms.doctype.lms_certificate_evaluation.lms_certificate_evaluation import can_evaluate
 from lms.lms.html_sanitizer import sanitize_rich_text
-from lms.lms.permissions import is_site_administrator
+from lms.lms.permissions import (
+	administered_organisations,
+	can_enrol_member,
+	can_issue_organisation_certificate,
+	can_manage_batch,
+	can_read_course_records,
+	can_view_batch,
+	is_concreteinfo_staff,
+	is_site_administrator,
+	organisation_batch_names,
+	organisation_learners,
+)
 from lms.lms.utils import (
 	LMS_ROLES,
 	_latest_exercise_submissions,
@@ -1809,11 +1820,15 @@ def save_evaluation_details(
 	"""
 	Save evaluation details for a member against a course.
 	"""
-	frappe.only_for(["Batch Evaluator", "Moderator"])
+	frappe.only_for(["Batch Evaluator", "Moderator", "LMS Organisation Admin"])
 	user = frappe.session.user
 	if has_moderator_role():
 		evaluator = get_evaluator(course, batch_name)
 	elif can_evaluate(user, member, course, batch_name):
+		evaluator = user
+	elif can_issue_organisation_certificate({"member": member, "course": course, "batch_name": batch_name}):
+		# The Admin of the organisation that owns the batch or the course grades
+		# their own people, the same reach that lets them issue the certificate.
 		evaluator = user
 	else:
 		frappe.throw(
@@ -1881,14 +1896,19 @@ def save_certificate_details(
 	"""
 	Save certificate details for a member against a course.
 	"""
-	frappe.only_for(["Batch Evaluator", "Moderator"])
+	frappe.only_for(["Batch Evaluator", "Moderator", "LMS Organisation Admin"])
 	if not has_moderator_role() and not evaluates_certificate(
 		course, batch_name, member, frappe.session.user
 	):
-		frappe.throw(
-			_("You are not the assigned evaluator for this course and batch."),
-			frappe.PermissionError,
-		)
+		# The Admin of the organisation that owns the batch or the course certifies
+		# their own people.
+		if not can_issue_organisation_certificate(
+			{"member": member, "course": course, "batch_name": batch_name}
+		):
+			frappe.throw(
+				_("You are not the assigned evaluator for this course and batch."),
+				frappe.PermissionError,
+			)
 	evaluator = get_evaluator(course, batch_name) or frappe.session.user
 
 	frappe.db.get_value("User", member, "name", for_update=True)
@@ -2027,7 +2047,7 @@ def get_announcements(batch: str):
 	is_batch_student = frappe.db.exists(
 		"LMS Batch Enrollment", {"batch": batch, "member": frappe.session.user}
 	)
-	if not (is_batch_student or can_author_batch(batch)):
+	if not (is_batch_student or can_author_batch(batch) or can_view_batch(batch)):
 		frappe.throw(
 			_("You do not have permission to access announcements for this batch."), frappe.PermissionError
 		)
@@ -2065,8 +2085,21 @@ def get_announcements(batch: str):
 	return hide_user_emails(communications, "sender", "recipients", "cc")
 
 
-def get_batch_members(batch: str) -> list[str]:
-	return frappe.get_all("LMS Batch Enrollment", {"batch": batch}, pluck="member")
+def get_batch_members(batch: str, *, user: str | None = None) -> list[str]:
+	"""The batch's roster.
+
+	An organisation's staff reach only the people of their own organisation, so a
+	roster that names somebody else's learner is not theirs to write to or to mail.
+	The site's staff reach everybody.
+	"""
+	user = user or frappe.session.user
+	members = frappe.get_all("LMS Batch Enrollment", {"batch": batch}, pluck="member")
+	if is_concreteinfo_staff(user):
+		return members
+	learners = {member.lower() for member in organisation_learners(user)}
+	if not learners:
+		return members
+	return [member for member in members if member.lower() in learners]
 
 
 @frappe.whitelist(methods=["POST"])
@@ -3332,7 +3365,7 @@ def track_new_watch_time(lesson: str, video: dict):
 
 @frappe.whitelist()
 def get_course_progress_distribution(course: str):
-	if not can_modify_course(course):
+	if not can_read_course_records(course):
 		frappe.throw(
 			_("You do not have permission to access this course's progress data."), frappe.PermissionError
 		)
@@ -3590,7 +3623,7 @@ def can_start_live_class(batch: str) -> bool:
 	"""Who sees a class's start link: the staff the Start button is shown to."""
 	from lms.lms.permissions import can_author_batch
 
-	return "Batch Evaluator" in frappe.get_roles() or can_author_batch(batch)
+	return "Batch Evaluator" in frappe.get_roles() or can_author_batch(batch) or can_manage_batch(batch)
 
 
 @frappe.whitelist()
@@ -3631,6 +3664,7 @@ def add_students_to_batch(
 	existing ones and `member_payment_details` overrides payment values for named members."""
 	if not isinstance(batch, str) or not frappe.db.exists("LMS Batch", batch):
 		frappe.throw(_("Invalid batch."))
+	require_enroll_target("LMS Batch", batch)
 	if not isinstance(members, list | str):
 		frappe.throw(_("Members must be a list of users."))
 	if not all(
@@ -3654,6 +3688,12 @@ def add_students_to_batch(
 	def enroll_one(member: str) -> str:
 		user = require_user(member)
 		member = user.name
+		# An organisation Admin enrols their own people only.
+		if not can_enrol_member(batch, member):
+			frappe.throw(
+				_("You cannot enroll {0} in this batch.").format(member),
+				frappe.PermissionError,
+			)
 		payment = resolve_payment(user, "LMS Batch", batch, False, details, linked, member_details)
 		if has_payments and not payment:
 			frappe.throw(_("No payment was given for {0}. Add a payment for this student.").format(member))
@@ -3729,6 +3769,12 @@ def enroll_students_in_course(
 	def enroll_one(member: str) -> str:
 		user = require_user(member)
 		member = user.name
+		# An organisation Admin enrols their own people only.
+		if not can_enrol_member(course, member):
+			frappe.throw(
+				_("You cannot enroll {0} in this course.").format(member),
+				frappe.PermissionError,
+			)
 		# Same lock order as LMSEnrollment.validate_duplicate_enrollment: course first.
 		frappe.db.get_value("LMS Course", course, "name", for_update=True)
 		existing = frappe.db.get_value(
@@ -3872,40 +3918,73 @@ def get_my_live_classes():
 
 @frappe.whitelist()
 def get_created_courses(start: int = 0, limit_page_length: int | str = None):
-	"""Courses the user instructs, newest published first. A Moderator who instructs none gets
-	every course. Three at a time unless `limit_page_length` asks for more."""
+	"""Courses the user instructs, and the courses of the organisations they run, newest
+	published first. A Moderator who instructs none gets every course. Three at a time unless
+	`limit_page_length` asks for more."""
 	created_courses = []
 	roles = frappe.get_roles()
 
 	CourseInstructor = frappe.qb.DocType("Course Instructor")
 	Course = frappe.qb.DocType("LMS Course")
 
-	base_query = (
-		frappe.qb.from_(CourseInstructor)
-		.join(Course)
-		.on(CourseInstructor.parent == Course.name)
+	instructs_any = frappe.db.exists(
+		"Course Instructor", {"parenttype": "LMS Course", "instructor": frappe.session.user}
+	)
+	if instructs_any or "Moderator" not in roles:
+		names = {
+			row["parent"]
+			for row in frappe.qb.from_(CourseInstructor)
+			.select(CourseInstructor.parent)
+			.where(
+				(CourseInstructor.instructor == frappe.session.user)
+				& (CourseInstructor.parenttype == "LMS Course")
+			)
+			.run(as_dict=True)
+		}
+	else:
+		# A Moderator who instructs none gets every course.
+		names = {
+			row["name"]
+			for row in frappe.qb.from_(CourseInstructor)
+			.join(Course)
+			.on(CourseInstructor.parent == Course.name)
+			.select(Course.name)
+			.distinct()
+			.where(CourseInstructor.parenttype == "LMS Course")
+			.run(as_dict=True)
+		}
+	names.update(_organisation_courses_the_caller_runs())
+
+	if not names:
+		return created_courses
+
+	query = (
+		frappe.qb.from_(Course)
 		.select(Course.name)
-		.distinct()
-		.where(CourseInstructor.parenttype == "LMS Course")
+		.where(Course.name.isin(list(names)))
 		.orderby(Course.published_on, order=frappe.qb.desc)
 		.orderby(Course.name)
 		.limit(resolve_page_length(limit_page_length, default=3))
 		.offset(cint(start))
 	)
 
-	instructs_any = frappe.db.exists(
-		"Course Instructor", {"parenttype": "LMS Course", "instructor": frappe.session.user}
-	)
-	if instructs_any or "Moderator" not in roles:
-		base_query = base_query.where(CourseInstructor.instructor == frappe.session.user)
-	results = base_query.run(as_dict=True)
-
-	courses = [row["name"] for row in results]
-	for course in courses:
-		course_details = get_course_details(course)
+	for row in query.run(as_dict=True):
+		course_details = get_course_details(row["name"])
 		created_courses.append(course_details)
 
 	return created_courses
+
+
+def _organisation_courses_the_caller_runs() -> list[str]:
+	"""The courses of the organisations the caller administers.
+
+	An organisation Admin runs their organisation's courses, so they reach the
+	enrolment picker of those courses and not of anybody else's.
+	"""
+	organisations = administered_organisations()
+	if not organisations:
+		return []
+	return frappe.get_all("LMS Course", filters={"organisation": ["in", organisations]}, pluck="name")
 
 
 @frappe.whitelist()
@@ -4029,50 +4108,64 @@ def block_has_data(block: dict) -> bool:
 
 @frappe.whitelist()
 def get_created_batches(start: int = 0, limit_page_length: int | str = None, upcoming: bool = True):
-	"""Batches the user instructs. Upcoming ones, soonest first, unless `upcoming` is 0. Four at a
-	time unless `limit_page_length` asks for more."""
+	"""Batches the user instructs, and the batches of the organisations they run. Upcoming ones,
+	soonest first, unless `upcoming` is 0. Four at a time unless `limit_page_length` asks for
+	more."""
 	created_batches = []
 
-	CourseInstructor = frappe.qb.DocType("Course Instructor")
-	Batch = frappe.qb.DocType("LMS Batch")
-
-	query = (
-		frappe.qb.from_(CourseInstructor)
-		.join(Batch)
-		.on(CourseInstructor.parent == Batch.name)
-		.select(Batch.name)
-		.distinct()
-		.where(CourseInstructor.instructor == frappe.session.user)
-		.where(CourseInstructor.parenttype == "LMS Batch")
-		.orderby(Batch.start_date, order=frappe.qb.asc if cint(upcoming) else frappe.qb.desc)
-		.orderby(Batch.name)
-		.limit(resolve_page_length(limit_page_length, default=4))
-		.offset(cint(start))
-	)
-	if cint(upcoming):
-		query = query.where(Batch.start_date >= getdate())
-
-	results = query.run(as_dict=True)
-	batches = [row["name"] for row in results]
-
-	for batch in batches:
-		batch_details = get_batch_details(batch)
-		created_batches.append(batch_details)
+	rows = _batches_the_caller_runs(upcoming)
+	limit = resolve_page_length(limit_page_length, default=4)
+	for row in rows[cint(start) : cint(start) + limit]:
+		created_batches.append(get_batch_details(row["name"]))
 
 	return created_batches
 
 
+def _batches_the_caller_runs(upcoming: bool) -> list[dict]:
+	"""The batches the caller runs: the ones they are tagged as the instructor of, and
+	the ones of the organisations they administer.
+
+	An organisation Admin runs their organisation's batches, so they reach the
+	roster and enrol people into them, even though nobody tagged them as its
+	instructor.
+	"""
+	Batch = frappe.qb.DocType("LMS Batch")
+	CourseInstructor = frappe.qb.DocType("Course Instructor")
+
+	names = set(organisation_batch_names())
+	names.update(
+		row["parent"]
+		for row in frappe.qb.from_(CourseInstructor)
+		.select(CourseInstructor.parent)
+		.where(
+			(CourseInstructor.instructor == frappe.session.user)
+			& (CourseInstructor.parenttype == "LMS Batch")
+		)
+		.run(as_dict=True)
+	)
+	if not names:
+		return []
+
+	query = frappe.qb.from_(Batch).select(Batch.name).where(Batch.name.isin(list(names)))
+	if cint(upcoming):
+		query = query.where(Batch.start_date >= getdate())
+	query = query.orderby(Batch.start_date, order=frappe.qb.asc if cint(upcoming) else frappe.qb.desc)
+	query = query.orderby(Batch.name)
+	return query.run(as_dict=True)
+
+
 @frappe.whitelist()
 def get_admin_live_classes(start: int = 0, limit_page_length: int | str = None):
-	"""Upcoming live classes in batches the user instructs, soonest first. Four at a time unless
+	"""Upcoming live classes in batches the user runs, soonest first. Four at a time unless
 	`limit_page_length` asks for more."""
-	CourseInstructor = frappe.qb.DocType("Course Instructor")
+	batches = [row["name"] for row in _batches_the_caller_runs(upcoming=True)]
+	if not batches:
+		return []
+
 	LMSLiveClass = frappe.qb.DocType("LMS Live Class")
 
 	query = (
-		frappe.qb.from_(CourseInstructor)
-		.join(LMSLiveClass)
-		.on(CourseInstructor.parent == LMSLiveClass.batch_name)
+		frappe.qb.from_(LMSLiveClass)
 		.select(
 			LMSLiveClass.name,
 			LMSLiveClass.title,
@@ -4088,8 +4181,7 @@ def get_admin_live_classes(start: int = 0, limit_page_length: int | str = None):
 			LMSLiveClass.timezone,
 			LMSLiveClass.conferencing_provider,
 		)
-		.where(CourseInstructor.instructor == frappe.session.user)
-		.where(CourseInstructor.parenttype == "LMS Batch")
+		.where(LMSLiveClass.batch_name.isin(batches))
 		.where(LMSLiveClass.date >= getdate())
 		.orderby(LMSLiveClass.date, order=frappe.qb.asc)
 		.orderby(LMSLiveClass.name)
@@ -4101,12 +4193,21 @@ def get_admin_live_classes(start: int = 0, limit_page_length: int | str = None):
 
 @frappe.whitelist()
 def get_admin_evals(start: int = 0, limit_page_length: int | str = None):
-	"""The user's upcoming evaluations, soonest first. Four at a time unless `limit_page_length`
-	asks for more."""
+	"""The user's upcoming evaluations, and the ones of the organisations they run, soonest
+	first. Four at a time unless `limit_page_length` asks for more."""
+	or_filters = [["evaluator", "=", frappe.session.user]]
+	organisations = administered_organisations()
+	if organisations:
+		courses = frappe.get_all("LMS Course", filters={"organisation": ["in", organisations]}, pluck="name")
+		batches = organisation_batch_names()
+		if courses:
+			or_filters.append(["course", "in", courses])
+		if batches:
+			or_filters.append(["batch_name", "in", batches])
+
 	evals = frappe.get_all(
 		"LMS Certificate Request",
 		{
-			"evaluator": frappe.session.user,
 			"date": [">=", getdate()],
 			"status": "Upcoming",
 		},
@@ -4121,6 +4222,7 @@ def get_admin_evals(start: int = 0, limit_page_length: int | str = None):
 			"member",
 			"member_name",
 		],
+		or_filters=or_filters,
 		start=cint(start),
 		limit=resolve_page_length(limit_page_length, default=4),
 		order_by="date asc, name asc",
@@ -4343,7 +4445,7 @@ def delete_programming_exercise(exercise: str):
 
 @frappe.whitelist()
 def get_lesson_completion_stats(course: str):
-	if not can_modify_course(course):
+	if not can_read_course_records(course):
 		frappe.throw(
 			_("You do not have permission to access lesson completion stats."), frappe.PermissionError
 		)
@@ -4413,9 +4515,13 @@ def _average_watch_seconds(course: str) -> dict:
 def get_course_assessment_progress(course: str, member: str):
 	# The member must be this course's student: the course's assessments may be
 	# placed in other courses too, and their students' work is not this course's.
-	if not can_modify_course(course) or not frappe.db.exists(
-		"LMS Enrollment", {"course": course, "member": member}
-	):
+	if not frappe.db.exists("LMS Enrollment", {"course": course, "member": member}):
+		frappe.throw(
+			_("You do not have permission to access this course's assessment data."), frappe.PermissionError
+		)
+	# The course's own instructors, or the organisation that owns it: an Admin runs
+	# it, a Supervisor observes it.
+	if not can_read_course_records(course, member):
 		frappe.throw(
 			_("You do not have permission to access this course's assessment data."), frappe.PermissionError
 		)

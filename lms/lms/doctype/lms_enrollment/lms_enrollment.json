@@ -12,6 +12,7 @@
   "current_lesson",
   "enrollment_from_batch",
   "access_until",
+  "organisation",
   "column_break_3",
   "member",
   "member_name",
@@ -146,6 +147,14 @@
    "fieldname": "access_until",
    "fieldtype": "Datetime",
    "label": "Access Until"
+  },
+  {
+   "description": "The organisation this enrolment belongs to. Set by the server from the batch or the course.",
+   "fieldname": "organisation",
+   "fieldtype": "Link",
+   "label": "Organisation",
+   "options": "LMS Organisation",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
@@ -206,6 +215,17 @@
    "role": "Course Creator",
    "share": 1,
    "write": 1
+  },
+  {
+   "role": "LMS Organisation Admin",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "LMS Organisation Supervisor",
+   "read": 1
   }
  ],
  "quick_entry": 1,

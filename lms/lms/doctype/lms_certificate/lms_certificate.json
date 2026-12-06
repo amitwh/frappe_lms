@@ -21,7 +21,8 @@
   "course_title",
   "column_break_ywee",
   "batch_name",
-  "batch_title"
+  "batch_title",
+  "organisation"
  ],
  "fields": [
   {
@@ -128,6 +129,14 @@
    "fieldtype": "Data",
    "label": "Batch Title",
    "read_only": 1
+  },
+  {
+   "description": "The organisation this certificate belongs to. Set by the server from the batch or the course.",
+   "fieldname": "organisation",
+   "fieldtype": "Link",
+   "label": "Organisation",
+   "options": "LMS Organisation",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
@@ -195,6 +204,16 @@
    "report": 1,
    "role": "LMS Student",
    "share": 1
+  },
+  {
+   "role": "LMS Organisation Admin",
+   "create": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "LMS Organisation Supervisor",
+   "read": 1
   }
  ],
  "row_format": "Dynamic",

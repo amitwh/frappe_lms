@@ -11,7 +11,14 @@ from frappe import _
 from frappe.utils import cint, flt
 from pypika.terms import ExistsCriterion
 
-from lms.lms.permissions import can_author_batch, can_author_course
+from lms.lms.permissions import (
+	administered_learners,
+	can_author_batch,
+	can_author_course,
+	can_manage_batch,
+	can_manage_organisation,
+	is_own_organisation_target,
+)
 
 MAX_BULK_ENROLL_MEMBERS: int = 50
 
@@ -408,9 +415,26 @@ def require_enroll_target(doctype: str, docname: str) -> None:
 		frappe.throw(_("You cannot enroll students in this {0}.").format(_(doctype)), frappe.PermissionError)
 
 
+def restrict_members_to_organisation(docname: str, members: list[str]) -> list[str]:
+	"""The members the caller may name for this course or batch.
+
+	An organisation Admin reaches only the people of their own organisation;
+	everybody else keeps the whole list, because they are the site's staff or the
+	author of the course or batch and may enrol anyone.
+	"""
+	if not is_own_organisation_target(docname):
+		return members
+	learners = {member.lower() for member in administered_learners()}
+	return [member for member in members if member.lower() in learners]
+
+
 def get_preview(doctype: str, docname: str, members: list[str], purchased_certificate: bool) -> dict:
 	if not members:
 		return {"rows": [], **get_target_summary(doctype, docname)}
+
+	# An organisation Admin sees only their own people: a preview that resolved
+	# somebody else's name, avatar or payments would hand them another tenant's.
+	members = restrict_members_to_organisation(docname, members)
 
 	enrollment_doctype, link_field = ENROLL_TARGETS[doctype]
 	is_course = doctype == "LMS Course"
@@ -534,6 +558,13 @@ def search_users(
 	)
 	if not {"Moderator", "System Manager"} & set(frappe.get_roles()):
 		query = query.where(User.user_type != "System User")
+	# An organisation Admin picks from their own people only: the picker is a
+	# directory, and a directory of every account on the site is every client's.
+	if is_own_organisation_target(docname):
+		learners = administered_learners()
+		if not learners:
+			return []
+		query = query.where(User.name.isin(learners))
 	query = query.where(~ExistsCriterion(_blocking_enrollment(doctype, docname, include_enrolled)))
 	if names is not None:
 		query = query.where(User.name.isin(names)).orderby(User.name)

@@ -24,6 +24,7 @@ from lms.lms.permissions import (
 	can_view_batch_roster,
 	can_view_learner,
 	is_site_administrator,
+	organisation_learners,
 	organisation_of_batch,
 )
 from lms.lms.utils import has_moderator_role
@@ -288,6 +289,9 @@ def has_permission(doc, ptype="read", user=None):
 	if ptype in ("read", "select", "print"):
 		if stored.member == user and doc.get("member") == user:
 			return True
+		# The batch's own instructors read its roster.
+		if can_author_batch(stored.batch, user=user):
+			return True
 		# The roster of a batch of one of the caller's organisations, and the rows
 		# of the caller's own learners.
 		if can_view_batch_roster(stored.batch, user=user):
@@ -325,4 +329,8 @@ def get_permission_query_conditions(user=None):
 	enrollment = frappe.qb.DocType("LMS Batch Enrollment")
 	member = LiteralValue(frappe.db.escape(user))
 	condition = Bracket((enrollment.member == member) | authored_batch_condition(enrollment.batch, user))
+	learners = organisation_learners(user)
+	if learners:
+		# The rows of the learners of the caller's organisations.
+		condition = condition | enrollment.member.isin(learners)
 	return condition.get_sql(with_namespace=True, quote_char="`" if frappe.db.db_type == "mariadb" else '"')

@@ -9,12 +9,28 @@ from frappe.query_builder import Bracket
 from pypika.terms import LiteralValue
 
 from lms.lms.doctype.lms_certificate.lms_certificate import issue_certificate_if_eligible
+from lms.lms.permissions import can_view_learner, is_organisation_record
 from lms.lms.utils import get_evaluator, has_moderator_role
 
 
 class LMSCertificateEvaluation(Document):
 	def validate(self):
 		self.validate_rating()
+		self.set_organisation()
+
+	def set_organisation(self):
+		"""The organisation this evaluation belongs to: the batch it comes from,
+		else its course.
+
+		Server-set, so a caller cannot point an evaluation at another organisation.
+		It is the tenant the audit trail chains the row on.
+		"""
+		from lms.lms.permissions import organisation_of_batch, organisation_of_course
+
+		if self.batch_name:
+			self.organisation = organisation_of_batch(self.batch_name)
+		else:
+			self.organisation = organisation_of_course(self.course)
 
 	def validate_rating(self):
 		if self.status not in ["Pending", "In Progress"] and self.rating == 0:
@@ -57,7 +73,9 @@ def has_permission(doc, ptype="read", user=None):
 		return True
 
 	if ptype in ("read", "select", "print"):
-		return doc.evaluator == user or doc.member == user
+		# The evaluations of the learners of the caller's organisation are theirs
+		# to observe.
+		return doc.evaluator == user or doc.member == user or can_view_learner(doc.member, user=user)
 
 	if ptype == "create":
 		# The caller picks `evaluator` on a new row, so trusting that field alone
@@ -65,7 +83,9 @@ def has_permission(doc, ptype="read", user=None):
 		# same question save_evaluation_details asks: who is assigned to this
 		# course/batch? Members never create their own evaluation -- they book an
 		# LMS Certificate Request that an evaluator or Moderator converts.
-		return is_assigned_evaluator(doc, user)
+		# The Admin of the organisation that owns the course or batch grades their
+		# own people.
+		return is_assigned_evaluator(doc, user) or is_organisation_record(doc, ptype, user=user)
 
 	if ptype in ("write", "delete"):
 		# The write check sees the caller's in-memory values, so ask the create
@@ -84,7 +104,8 @@ def has_permission(doc, ptype="read", user=None):
 		# A write may come from whoever evaluates the stored row's course/batch now,
 		# not only its previous grader, so a reassigned evaluator can regrade it.
 		if not can_evaluate(user, stored.member, stored.course, stored.batch_name):
-			return False
+			# An organisation Admin re-grades their own people's evaluations.
+			return is_organisation_record(doc, ptype, user=user)
 		return is_assigned_evaluator(doc, user)
 
 	return False

@@ -772,6 +772,20 @@
 			"export"
 		]
 	},
+	"LMS Organisation": {
+		"Moderator#0": [
+			"read",
+			"report",
+			"export"
+		]
+	},
+	"LMS Organisation Member": {
+		"Moderator#0": [
+			"read",
+			"report",
+			"export"
+		]
+	},
 	"LMS Payment": {
 		"Moderator#0": [
 			"read",

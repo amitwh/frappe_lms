@@ -22,7 +22,8 @@
   "rating",
   "status",
   "column_break_10",
-  "summary"
+  "summary",
+  "organisation"
  ],
  "fields": [
   {
@@ -130,6 +131,14 @@
    "fieldtype": "Data",
    "label": "Evaluator Name",
    "read_only": 1
+  },
+  {
+   "description": "The organisation this evaluation belongs to. Set by the server from the batch or the course.",
+   "fieldname": "organisation",
+   "fieldtype": "Link",
+   "label": "Organisation",
+   "options": "LMS Organisation",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
@@ -176,6 +185,16 @@
    "role": "Moderator",
    "share": 1,
    "write": 1
+  },
+  {
+   "role": "LMS Organisation Admin",
+   "create": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "LMS Organisation Supervisor",
+   "read": 1
   }
  ],
  "row_format": "Dynamic",

@@ -14,7 +14,8 @@
   "batch",
   "payment",
   "source",
-  "confirmation_email_sent"
+  "confirmation_email_sent",
+  "organisation"
  ],
  "fields": [
   {
@@ -80,6 +81,14 @@
    "fieldname": "member_image",
    "fieldtype": "Attach Image",
    "label": "Member Image"
+  },
+  {
+   "description": "The organisation this enrolment belongs to. Set by the server from the batch.",
+   "fieldname": "organisation",
+   "fieldtype": "Link",
+   "label": "Organisation",
+   "options": "LMS Organisation",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
@@ -146,6 +155,17 @@
    "role": "Course Creator",
    "share": 1,
    "write": 1
+  },
+  {
+   "role": "LMS Organisation Admin",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "LMS Organisation Supervisor",
+   "read": 1
   }
  ],
  "row_format": "Dynamic",

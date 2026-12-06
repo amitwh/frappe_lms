@@ -60,8 +60,10 @@ from lms.lms.doctype.lms_certificate.lms_certificate import (
 )
 from lms.lms.doctype.lms_course_review.lms_course_review import course_review_rows, course_review_summary
 from lms.lms.feedback import validate_feedback_page
-from lms.lms.utils import (
-	can_modify_course,
+from lms.lms.permissions import (
+	can_certify_course_learner,
+	can_manage_course_dashboard,
+	can_read_course_records,
 )
 
 ACTIVE_WINDOW_DAYS = 7
@@ -552,7 +554,9 @@ def _course_sheet_row(row: dict, total_lessons: int) -> list:
 def _check_dashboard_access(course) -> None:
 	if not isinstance(course, str) or not course:
 		frappe.throw(_("Pass the course name as text."), title=_("Invalid course"))
-	if not can_modify_course(course):
+	# The course's own instructors, and the organisation that owns it: an Admin runs
+	# it, a Supervisor observes it.
+	if not can_read_course_records(course):
 		frappe.throw(
 			_("Only this course's instructors and Moderators can see its dashboard."),
 			frappe.PermissionError,
@@ -857,7 +861,12 @@ def _student_row(row: frappe._dict, total_lessons: int) -> dict:
 @frappe.whitelist(methods=["POST"])
 def send_course_reminder(course: str, enrollment: str) -> dict:
 	"""Email one student of the course a nudge back to the lesson up next."""
-	_check_dashboard_access(course)
+	if not can_manage_course_dashboard(course):
+		frappe.throw(
+			_("Only this course's instructors and Moderators can send reminders."),
+			frappe.PermissionError,
+			title=_("Not permitted"),
+		)
 	member = _reminder_member(
 		"LMS Enrollment", enrollment, "course", course, _("This student is not enrolled in this course.")
 	)
@@ -877,12 +886,24 @@ def send_course_reminder(course: str, enrollment: str) -> dict:
 @frappe.whitelist(methods=["POST"])
 def issue_course_certificate(course: str, enrollment: str) -> dict:
 	"""Certify a student of the course who has completed every lesson."""
-	_check_dashboard_access(course)
+	if not can_manage_course_dashboard(course):
+		frappe.throw(
+			_("Only this course's instructors and Moderators can issue certificates."),
+			frappe.PermissionError,
+			title=_("Not permitted"),
+		)
 	if not isinstance(enrollment, str) or not enrollment:
 		frappe.throw(_("Pass the enrollment name as text."), title=_("Invalid enrollment"))
 	member = frappe.db.get_value("LMS Enrollment", {"name": enrollment, "course": course}, "member")
 	if not member:
 		frappe.throw(_("This student is not enrolled in this course."), frappe.DoesNotExistError)
+	# An organisation Admin certifies their own people only.
+	if not can_certify_course_learner(course, member):
+		frappe.throw(
+			_("You cannot certify this student of this course."),
+			frappe.PermissionError,
+			title=_("Not permitted"),
+		)
 	# Same course lock as the student's create_certificate, so a staff issue and a
 	# self-claim (or two quick clicks) serialize and the second sees the first.
 	frappe.db.get_value("LMS Course", course, "name", for_update=True)
@@ -914,6 +935,6 @@ def issue_course_certificate(course: str, enrollment: str) -> dict:
 			"template": get_default_certificate_template(),
 		}
 	)
-	# nosemgrep: lms-unjustified-ignore-permissions - _check_dashboard_access above is the authorization
+	# nosemgrep: lms-unjustified-ignore-permissions - the dashboard's own access check above is the authorization
 	certificate.save(ignore_permissions=True)
 	return {"name": certificate.name, "course": course}

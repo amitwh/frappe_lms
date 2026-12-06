@@ -1764,9 +1764,8 @@ def get_course_details(course: str):
 	if not guest_access_allowed():
 		return {}
 
-	is_course_published = frappe.db.get_value("LMS Course", course, "published")
 	membership = get_membership(course)
-	if not is_course_published and not can_modify_course(course) and not membership:
+	if not can_read_course(course):
 		return {}
 
 	fields = get_course_fields()
@@ -1852,7 +1851,7 @@ def get_course_outline(course: str, progress: bool = False) -> list:
 	if not guest_access_allowed():
 		return []
 
-	if not can_view_course(course):
+	if not can_read_course(course):
 		return []
 
 	chapters = get_outline_chapter(course)
@@ -1880,13 +1879,17 @@ def get_course_outline(course: str, progress: bool = False) -> list:
 	return build_outline(chapters, lesson_rows, files_by_name, completed, progress, enforce, release_locked)
 
 
-def can_view_course(course: str) -> bool:
+def can_read_course(course: str) -> bool:
 	"""Whether the caller may read an individual course's structure.
 
 	A published course is public. A draft is readable by a moderator, by its own
-	instructors, and by a member already enrolled in it: unpublishing a course
-	must not lock out the people who were already inside, which is the stance
-	`resolve_lesson_access` takes for lessons.
+	instructors, by a member already enrolled in it, and by the organisation that
+	owns it: unpublishing a course must not lock out the people who were already
+	inside, which is the stance `resolve_lesson_access` takes for lessons.
+
+	Not to be confused with `lms.lms.permissions.can_view_course`, which is the
+	tenant rule: the organisation that owns the course, and nobody else. This one
+	also serves the published courses every visitor may read.
 	"""
 	published = frappe.db.get_value("LMS Course", course, "published")
 	if published is None:
@@ -1895,7 +1898,12 @@ def can_view_course(course: str) -> bool:
 		return True
 	if frappe.session.user == "Guest":
 		return False
-	return bool(can_modify_course(course) or get_membership(course))
+	if can_modify_course(course) or get_membership(course):
+		return True
+
+	from lms.lms.permissions import can_view_course as can_view_organisation_course
+
+	return can_view_organisation_course(course)
 
 
 def get_outline_chapter(course: str) -> list:
@@ -2341,15 +2349,28 @@ def get_neighbour_lesson(course: str, chapter: int, lesson: int) -> dict:
 	}
 
 
-def can_view_batch(batch: str) -> bool:
-	"""Who reads a batch: anyone once it is published, its students, and its staff."""
-	from lms.lms.permissions import can_author_batch
+def can_read_batch(batch: str) -> bool:
+	"""Who reads a batch on the site: anyone once it is published, its students, its
+	staff, and the organisation that owns it.
+
+	Not to be confused with `lms.lms.permissions.can_view_batch`, which is the
+	tenant rule: the organisation that owns the batch, and nobody else. This one
+	also serves the published batches every visitor may read.
+	"""
+	from lms.lms.permissions import (
+		can_author_batch,
+		can_view_organisation,
+		organisation_of_batch,
+	)
 
 	if frappe.db.get_value("LMS Batch", batch, "published"):
 		return True
 	if frappe.db.exists("LMS Batch Enrollment", {"batch": batch, "member": frappe.session.user}):
 		return True
-	return can_author_batch(batch)
+	if can_author_batch(batch):
+		return True
+	organisation = organisation_of_batch(batch)
+	return bool(organisation) and can_view_organisation(organisation)
 
 
 @frappe.whitelist(allow_guest=True)  # nosemgrep: frappe-semgrep-rules.rules.security.guest-whitelisted-method
@@ -2360,7 +2381,7 @@ def get_batch_details(batch: str):
 
 	from lms.lms.permissions import can_instruct_batch, evaluates_batch
 
-	if not can_view_batch(batch):
+	if not can_read_batch(batch):
 		return {}
 
 	batch_students = frappe.get_all("LMS Batch Enrollment", {"batch": batch}, pluck="member")
@@ -2614,7 +2635,7 @@ def get_assignment(name: str) -> dict:
 @frappe.whitelist(allow_guest=True)
 @rate_limit(limit=500, seconds=60 * 60)
 def get_batch_courses(batch: str) -> list:
-	if not guest_access_allowed() or not can_view_batch(batch):
+	if not guest_access_allowed() or not can_read_batch(batch):
 		return []
 
 	courses = []
@@ -2631,12 +2652,13 @@ def get_batch_courses(batch: str) -> list:
 
 @frappe.whitelist()
 def get_assessments(batch: str) -> list:
-	from lms.lms.permissions import can_author_batch, evaluator_role_reads_batch
+	from lms.lms.permissions import can_author_batch, can_view_batch, evaluator_role_reads_batch
 
 	member = frappe.session.user
 	is_enrolled = frappe.db.exists("LMS Batch Enrollment", {"batch": batch, "member": member})
 	is_admin = evaluator_role_reads_batch(batch, user=member) or can_author_batch(batch, user=member)
-	if not is_enrolled and not is_admin:
+	# The organisation that owns the batch reads its assessments too.
+	if not is_enrolled and not is_admin and not can_view_batch(batch, user=member):
 		frappe.throw(_("You are not authorized to view the assessments of this batch."))
 
 	assessments = frappe.get_all(
@@ -2752,10 +2774,11 @@ def get_exercise_details(assessment: dict, member: str) -> dict:
 @frappe.whitelist()
 def get_batch_student_progress(member: str, batch: str) -> dict:
 	"""`member` is the student's enrollment in this batch, a username or a User name."""
-	from lms.lms.permissions import can_author_batch
+	from lms.lms.permissions import can_author_batch, can_view_batch
 
 	# Staff of this batch only: a role alone says nothing about which batch.
-	if not can_author_batch(batch):
+	# The organisation that owns the batch reads its students too.
+	if not (can_author_batch(batch) or can_view_batch(batch)):
 		frappe.throw(_("You are not authorized to view the students of this batch."), frappe.PermissionError)
 	if not isinstance(member, str):
 		frappe.throw(_("Member must be a string."))
@@ -2858,9 +2881,9 @@ def get_quiz_pass_stats(batch: str) -> list:
 @frappe.whitelist()
 def get_batch_chart_data(batch: str) -> list:
 	"""Get completion counts per course and assessment"""
-	from lms.lms.permissions import can_author_batch, evaluator_role_reads_batch
+	from lms.lms.permissions import can_author_batch, can_view_batch, evaluator_role_reads_batch
 
-	if not evaluator_role_reads_batch(batch) and not can_author_batch(batch):
+	if not evaluator_role_reads_batch(batch) and not can_author_batch(batch) and not can_view_batch(batch):
 		frappe.throw(_("You are not authorized to view the chart data of this batch."))
 	if not frappe.db.exists("LMS Batch", batch):
 		frappe.throw(_("The specified batch does not exist."))

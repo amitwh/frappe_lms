@@ -68,11 +68,17 @@ class LMSEnrollment(Document):
 	def managed_by_caller(self) -> bool:
 		"""A Moderator, a site administrator or an author of this course. A site-wide
 		role alone (Course Creator, Batch Evaluator) does not make someone staff of
-		every course, and neither does naming a batch: anyone may create one."""
-		from lms.lms.permissions import can_author_course
+		every course, and neither does naming a batch: anyone may create one.
+
+		An organisation Admin is staff of the courses of their own organisation, so
+		they enrol their own people into them.
+		"""
+		from lms.lms.permissions import can_author_course, can_manage_organisation
 
 		if self.flags.managed_by_caller is None:
-			self.flags.managed_by_caller = can_author_course(self.course, user=frappe.session.user)
+			self.flags.managed_by_caller = can_author_course(
+				self.course, user=frappe.session.user
+			) or can_manage_organisation(self.course, user=frappe.session.user)
 		return self.flags.managed_by_caller
 
 	def validate_owner(self):

@@ -54,7 +54,10 @@ from lms.lms.dashboard.common import (
 )
 from lms.lms.doctype.lms_batch_feedback.lms_batch_feedback import feedback_rows, feedback_summary
 from lms.lms.feedback import validate_feedback_page
-from lms.lms.permissions import can_author_batch, evaluator_role_reads_batch
+from lms.lms.permissions import (
+	can_manage_batch_dashboard,
+	can_view_batch_dashboard,
+)
 
 BATCH_FILTERS = (
 	"on_track",
@@ -269,7 +272,7 @@ def send_batch_reminder(batch: str, enrollment: str) -> dict:
 	"""Email one student of the batch a nudge back to their batch."""
 	if not isinstance(batch, str) or not batch:
 		frappe.throw(_("Pass the batch name as text."), title=_("Invalid batch"))
-	if not can_author_batch(batch):
+	if not can_manage_batch_dashboard(batch):
 		frappe.throw(
 			_("Only this batch's instructors, evaluators and Moderators can send reminders."),
 			frappe.PermissionError,
@@ -943,7 +946,7 @@ def _batch_dashboard_context(batch) -> frappe._dict:
 def _check_batch_dashboard_access(batch) -> None:
 	if not isinstance(batch, str) or not batch:
 		frappe.throw(_("Pass the batch name as text."), title=_("Invalid batch"))
-	if not (evaluator_role_reads_batch(batch) or can_author_batch(batch)):
+	if not can_view_batch_dashboard(batch):
 		frappe.throw(
 			_("Only this batch's instructors, evaluators and Moderators can see its dashboard."),
 			frappe.PermissionError,

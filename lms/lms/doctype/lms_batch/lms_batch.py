@@ -586,7 +586,9 @@ def create_google_meet_live_class(
 
 
 def check_can_schedule_live_class(batch_name):
-	if not can_instruct_batch(batch_name):
+	# The batch's own instructors schedule its classes, and so does the Admin of
+	# the organisation that owns the batch: they run it.
+	if not (can_instruct_batch(batch_name) or can_manage_batch(batch_name)):
 		frappe.throw(_("Only the batch's instructors can schedule live classes."), frappe.PermissionError)
 	if not frappe.has_permission("LMS Live Class", "create"):
 		frappe.throw(
