@@ -14,6 +14,7 @@ from frappe.query_builder import Bracket
 from frappe.utils import add_days, cint, format_datetime, get_time, getdate, nowdate
 from pypika.terms import LiteralValue
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.permissions import (
 	CONFERENCING_ACCOUNT_FIELDS,
 	administrable_assessment_names,
@@ -340,14 +341,12 @@ def send_notification_for_published_batch(batch):
 
 def send_email_notification_for_published_batch(batch):
 	brand_name = frappe.db.get_single_value("Website Settings", "app_name")
-	brand_logo = frappe.db.get_single_value("Website Settings", "banner_image")
 	subject = _("A new course has been published on {0}").format(brand_name)
 	template = "published_batch_notification"
 	students = frappe.get_all("User", {"enabled": 1}, pluck="name")
 	instructors = get_instructors("LMS Batch", batch.name)
 
 	args = {
-		"brand_logo": brand_logo,
 		"brand_name": brand_name,
 		"title": batch.title,
 		"short_introduction": batch.description,
@@ -360,7 +359,7 @@ def send_email_notification_for_published_batch(batch):
 		"batch_url": frappe.utils.get_url(get_lms_route(f"batches/{batch.name}")),
 	}
 
-	frappe.sendmail(
+	send_branded_mail(
 		recipients=instructors,
 		bcc=students,
 		subject=subject,
@@ -706,12 +705,11 @@ def send_mail(batch, student):
 		"evaluation_end_date": batch.evaluation_end_date,
 	}
 
-	frappe.sendmail(
+	send_branded_mail(
 		recipients=student.member,
 		subject=subject,
 		template=template,
 		args=args,
-		header=[_(f"Batch Start Reminder: {batch.title}"), "orange"],
 	)
 
 

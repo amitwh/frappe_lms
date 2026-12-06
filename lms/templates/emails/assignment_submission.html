@@ -3,7 +3,7 @@
 </p>
 <br>
 <p> {{ _(" Please evaluate and grade it.") }} </p>
-<br>`
-<a href="{{ get_lms_route('assignment-submission/' ~ assignment_name ~ '/' ~ submission_name) }}">
+<br>
+<a href="{{ site_url }}{{ get_lms_route('assignment-submission/' ~ assignment_name ~ '/' ~ submission_name) }}">
     {{ _("Open Assignment") }}
 </a>

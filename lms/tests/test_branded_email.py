@@ -1,0 +1,243 @@
+"""Every mail the LMS sends carries the ConcreteInfo branding.
+
+The wrapper, the helper and the `default_mail_footer` hook are checked here,
+together with a sweep of the app's send sites: a bare `frappe.sendmail(` outside
+the helper, or a green title bar, means an unbranded mail can still go out.
+"""
+
+import ast
+import os
+import re
+import unittest
+from unittest.mock import patch
+
+import frappe
+
+from lms.lms.branded_mail import (
+	BRAND_COLOUR,
+	DEFAULT_SUPPORT_EMAIL,
+	PREBUILT_WRAPPER,
+	WORDMARK_PATH,
+	WRAPPER,
+	branded_body,
+	branded_footer_lines,
+	branding,
+	send_branded_mail,
+)
+from lms.lms.test_helpers import BaseTestUtils
+
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+# The app's python package, which is where its templates and hooks live.
+PACKAGE_DIR = os.path.dirname(TESTS_DIR)
+TEMPLATES_DIR = os.path.join(PACKAGE_DIR, "templates", "emails")
+HOOKS_FILE = os.path.join(PACKAGE_DIR, "hooks.py")
+HELPER_FILE = os.path.join(PACKAGE_DIR, "lms", "branded_mail.py")
+
+
+def read(path: str) -> str:
+	with open(path) as handle:
+		return handle.read()
+
+
+class TestBrandedWrapper(unittest.TestCase):
+	"""The wrapper is a plain file, so it can be checked without a site."""
+
+	def setUp(self):
+		self.source = read(os.path.join(TEMPLATES_DIR, os.path.basename(WRAPPER)))
+
+	def test_the_wrapper_exists(self):
+		self.assertTrue(os.path.exists(os.path.join(TEMPLATES_DIR, os.path.basename(WRAPPER))))
+
+	def test_the_wrapper_carries_the_brand_colour(self):
+		self.assertIn(BRAND_COLOUR, self.source)
+
+	def test_the_wrapper_embeds_the_wordmark(self):
+		"""`embed=` is what Frappe turns into a `cid:` reference."""
+		self.assertIn(f'embed="{WORDMARK_PATH}"', self.source)
+
+	def test_the_wrapper_has_the_content_and_the_footer(self):
+		self.assertIn("{{ content }}", self.source)
+		self.assertIn("{{ footer }}", self.source)
+
+	def test_the_wrapper_uses_no_external_stylesheet(self):
+		self.assertNotIn("<link", self.source)
+		self.assertNotIn("@media", self.source)
+
+
+class TestDefaultMailFooterHook(unittest.TestCase):
+	"""The hook is what the framework's own mails carry, so it has to stand
+	on its own: a literal list of HTML strings."""
+
+	def setUp(self):
+		self.footer = self._hook_value()
+
+	def _hook_value(self):
+		"""Read the value out of `hooks.py` without importing it."""
+		for node in ast.parse(read(HOOKS_FILE)).body:
+			if isinstance(node, ast.Assign) and any(
+				getattr(target, "id", None) == "default_mail_footer" for target in node.targets
+			):
+				return ast.literal_eval(node.value)
+		return None
+
+	def test_the_hook_is_a_non_empty_list_of_strings(self):
+		self.assertIsInstance(self.footer, list)
+		self.assertTrue(self.footer)
+		for line in self.footer:
+			self.assertIsInstance(line, str)
+
+	def test_the_hook_names_the_brand_and_the_support_address(self):
+		joined = " ".join(self.footer)
+		self.assertIn("ConcreteInfo", joined)
+		self.assertIn(DEFAULT_SUPPORT_EMAIL, joined)
+
+	def test_the_hook_embeds_the_wordmark(self):
+		self.assertIn(f'embed="{WORDMARK_PATH}"', " ".join(self.footer))
+
+
+class TestSendSiteSweep(unittest.TestCase):
+	"""A send site that reaches for `frappe.sendmail` itself, or asks for the
+	green title bar, sends an unbranded mail."""
+
+	def _sources(self):
+		for root, dirs, files in os.walk(PACKAGE_DIR):
+			dirs[:] = [name for name in dirs if name not in ("tests", "__pycache__")]
+			for name in files:
+				if name.endswith(".py"):
+					path = os.path.join(root, name)
+					yield path, read(path)
+
+	def test_no_bare_sendmail_outside_the_helper(self):
+		offenders = [
+			os.path.relpath(path, PACKAGE_DIR)
+			for path, source in self._sources()
+			if "frappe.sendmail(" in source and path != HELPER_FILE
+		]
+		self.assertEqual(offenders, [])
+
+	def test_no_send_site_asks_for_a_green_title_bar(self):
+		offenders = [
+			os.path.relpath(path, PACKAGE_DIR)
+			for path, source in self._sources()
+			if re.search(r"(?<![A-Za-z0-9_])header\s*=\s*\[", source)
+		]
+		self.assertEqual(offenders, [])
+
+	def test_no_email_template_carries_the_upstream_logo(self):
+		offenders = []
+		for name in os.listdir(TEMPLATES_DIR):
+			if not name.endswith(".html"):
+				continue
+			source = read(os.path.join(TEMPLATES_DIR, name))
+			if "lms-logo.png" in source or "frappe-framework-logo" in source:
+				offenders.append(name)
+		self.assertEqual(offenders, [])
+
+	def test_the_notification_messages_carry_the_masthead(self):
+		"""The framework sends these itself, so they cannot lean on the wrapper."""
+		for folder, name in (
+			(os.path.join(PACKAGE_DIR, "lms", "notification"), "certificate_request_reminder"),
+			(os.path.join(PACKAGE_DIR, "job", "notification"), "new_job_alert"),
+		):
+			with self.subTest(notification=name):
+				source = read(os.path.join(folder, name, name + ".html"))
+				self.assertIn(f'embed="{WORDMARK_PATH}"', source)
+				self.assertIn(BRAND_COLOUR, source)
+
+
+class TestBrandedMail(BaseTestUtils):
+	def test_the_wrapper_renders_the_wordmark_the_content_and_the_footer(self):
+		html = frappe.render_template(
+			WRAPPER,
+			{
+				"subject": "A branded subject",
+				"content": "<p>The message body.</p>",
+				"footer": "<div>The branded footer.</div>",
+			},
+		)
+		self.assertIn(f'embed="{WORDMARK_PATH}"', html)
+		self.assertIn("The message body.", html)
+		self.assertIn("The branded footer.", html)
+
+	def test_the_mail_goes_out_through_the_branded_wrapper(self):
+		with patch("frappe.sendmail") as sendmail:
+			send_branded_mail(
+				recipients=["learner@example.com"],
+				subject="A branded subject",
+				template="progress_reminder",
+				args={"student_name": "Asha", "title": "Concrete technology", "route": "courses/x"},
+			)
+
+		kwargs = sendmail.call_args.kwargs
+		self.assertEqual(kwargs["wrapper"], WRAPPER)
+		self.assertIsNone(kwargs["header"])
+		self.assertIn("Concrete technology", kwargs["content"])
+		self.assertEqual(kwargs["reply_to"], branding()["support_email"])
+
+	def test_the_mail_carries_the_brand_in_the_template_context(self):
+		with patch("frappe.sendmail") as sendmail:
+			send_branded_mail(
+				recipients=["learner@example.com"],
+				subject="A branded subject",
+				template="progress_reminder",
+				args={"student_name": "Asha", "title": "Concrete technology", "route": "courses/x"},
+			)
+
+		content = sendmail.call_args.kwargs["content"]
+		self.assertIn(branding()["site_url"], content)
+
+	def test_the_course_interest_mail_names_the_app(self):
+		"""`System Settings` has no `app_name`, so the old context was empty
+		and the mail said the course was available on nothing."""
+		with patch("frappe.sendmail") as sendmail:
+			send_branded_mail(
+				recipients=["learner@example.com"],
+				subject="A course is available",
+				template="lms_course_interest",
+				args={
+					"title": "Concrete technology",
+					"course_link": "/lms/courses/x",
+					"first_name": "Asha",
+				},
+			)
+
+		content = sendmail.call_args.kwargs["content"]
+		self.assertIn(branding()["app_name"], content)
+		self.assertNotIn("available on .", content)
+
+	def test_a_prebuilt_body_goes_out_as_it_is(self):
+		"""A body that is already a complete branded document must not be
+		wrapped a second time."""
+		with patch("frappe.sendmail") as sendmail:
+			send_branded_mail(
+				recipients=["learner@example.com"],
+				subject="A branded subject",
+				content=branded_body("<p>The message body.</p>"),
+				wrapper=PREBUILT_WRAPPER,
+			)
+
+		kwargs = sendmail.call_args.kwargs
+		self.assertEqual(kwargs["wrapper"], PREBUILT_WRAPPER)
+		self.assertIn("The message body.", kwargs["content"])
+		self.assertIn(f'embed="{WORDMARK_PATH}"', kwargs["content"])
+
+	def test_the_site_url_is_absolute(self):
+		self.assertTrue(
+			branding()["site_url"].startswith("http://") or branding()["site_url"].startswith("https://")
+		)
+
+	def test_the_footer_names_the_brand_the_site_and_the_support_address(self):
+		footer = " ".join(branded_footer_lines())
+		self.assertIn("ConcreteInfo", footer)
+		self.assertIn(branding()["site_url"], footer)
+		self.assertIn(branding()["support_email"], footer)
+		self.assertIn(f'embed="{WORDMARK_PATH}"', footer)
+
+	def test_the_branded_body_carries_the_masthead_and_the_footer(self):
+		html = branded_body("<p>The message body.</p>")
+		self.assertIn(f'embed="{WORDMARK_PATH}"', html)
+		self.assertIn("The message body.", html)
+		self.assertIn(branding()["site_url"], html)
+
+	def test_the_wordmark_path_matches_the_brand(self):
+		self.assertEqual(branding()["logo_path"], WORDMARK_PATH)

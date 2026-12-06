@@ -9,6 +9,7 @@ from frappe.desk.doctype.notification_log.notification_log import make_notificat
 from frappe.model.document import Document
 from frappe.utils import cint, comma_and, escape_html, flt, today
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.doctype.course_lesson.course_lesson import get_valid_question_count
 
 from ...utils import (
@@ -195,18 +196,15 @@ class LMSCourse(Document):
 		args = {
 			"title": self.title,
 			"course_link": get_lms_route(f"courses/{self.name}"),
-			"app_name": frappe.db.get_single_value("System Settings", "app_name"),
-			"site_url": frappe.utils.get_url(),
 		}
 
 		for user in interested_users:
 			# sendmail only writes the Email Queue row, so the email commits or rolls
 			# back together with email_sent below.
 			try:
-				frappe.sendmail(
+				send_branded_mail(
 					recipients=user.user,
 					subject=subject,
-					header=[subject, "green"],
 					template="lms_course_interest",
 					args={**args, "first_name": frappe.db.get_value("User", user.user, "first_name")},
 				)
@@ -277,7 +275,6 @@ def send_notification_for_published_courses():
 
 def send_email_notification_for_published_courses(courses):
 	brand_name = frappe.db.get_single_value("Website Settings", "app_name")
-	brand_logo = frappe.db.get_single_value("Website Settings", "banner_image")
 	subject = _("A new course has been published on {0}").format(brand_name)
 	template = "published_course_notification"
 	students = frappe.get_all("User", {"enabled": 1}, pluck="name")
@@ -286,7 +283,6 @@ def send_email_notification_for_published_courses(courses):
 		instructors = get_instructors("LMS Course", course.name)
 
 		args = {
-			"brand_logo": brand_logo,
 			"brand_name": brand_name,
 			"title": course.title,
 			"short_introduction": course.short_introduction,
@@ -294,7 +290,7 @@ def send_email_notification_for_published_courses(courses):
 			"course_url": frappe.utils.get_url(get_lms_route(f"courses/{course.name}")),
 		}
 
-		frappe.sendmail(
+		send_branded_mail(
 			recipients=instructors,
 			bcc=students,
 			subject=subject,

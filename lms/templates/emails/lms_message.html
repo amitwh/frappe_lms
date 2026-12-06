@@ -10,4 +10,4 @@
 <p> {{ message }} </p>
 <p class="text-right">{{ _("By") }} {{author}}</p>
 <div class="small text-muted text-right">{{ creation }}</div>
-<a href="courses/course?course={{course}}">{{ _("Open Course") }}</a>
+<a href="{{ site_url }}{{ get_lms_route('courses/' ~ (course or '')) }}">{{ _("Open Course") }}</a>

@@ -11,6 +11,7 @@ from frappe.query_builder import Bracket
 from frappe.utils import cint, format_date, format_time, get_datetime, now_datetime, nowdate
 from pypika.terms import LiteralValue
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.doctype.lms_batch.lms_batch import ZOOM_REQUEST_TIMEOUT_SECONDS, authenticate
 from lms.lms.permissions import (
 	CONFERENCING_ACCOUNT_FIELDS,
@@ -508,12 +509,11 @@ def send_mail(live_class, student):
 		"batch_name": live_class.batch_name,
 	}
 
-	frappe.sendmail(
+	send_branded_mail(
 		recipients=student.member,
 		subject=subject,
 		template=template,
 		args=args,
-		header=[_(f"Class Reminder: {live_class.title}"), "orange"],
 	)
 
 

@@ -1,0 +1,39 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+	<meta name="viewport" content="width=device-width" />
+	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+	<title>{{ subject or "" }}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f5f5f5; -webkit-text-size-adjust: 100%;">
+	<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color: #f5f5f5;">
+		<tr>
+			<td align="center" style="padding: 24px 12px;">
+				<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" style="width: 600px; max-width: 600px; background-color: #ffffff;">
+					<tr>
+						<td style="padding: 20px 28px; border-bottom: 3px solid #e5461f;">
+							<a href="{{ frappe.utils.get_url() }}" style="text-decoration: none;">
+								<img embed="files/concreteinfo-wordmark.png" alt="ConcreteInfo" height="30" style="display: block; border: 0; height: 30px; width: auto;" />
+							</a>
+						</td>
+					</tr>
+					<tr>
+						<td style="padding: 24px 28px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 15px; line-height: 1.6; color: #1f2937;">
+							{{ content }}
+						</td>
+					</tr>
+					<tr>
+						<td style="padding: 20px 28px 28px 28px; border-top: 1px solid #e5e7eb; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.5; color: #6b7280;">
+							{{ footer }}
+							<div style="margin-top: 10px;">
+								<a href="{{ frappe.utils.get_url() }}" style="color: #e5461f; text-decoration: none;">{{ frappe.utils.get_url() }}</a>
+							</div>
+							{{ print_html or "" }}
+						</td>
+					</tr>
+				</table>
+			</td>
+		</tr>
+	</table>
+</body>
+</html>

@@ -1,5 +1,10 @@
-"""The day-1 email reaches a new Frappe Cloud trial admin once, with the one next step
-for where they stopped, and stays away from everyone else."""
+"""The day-1 email is off on this site.
+
+It was a Frappe Cloud trial nudge, carrying Frappe's own sign-off and reply-to,
+so it must never be able to send here. The helpers it used are kept, because
+they still say which next step an admin is looking at, but the entry point
+returns at once.
+"""
 
 from datetime import timedelta
 from unittest.mock import patch
@@ -7,6 +12,7 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import now_datetime
 
+import lms.lms.day1_email as day1_email
 from lms.lms.day1_email import SENT_KEY, Day1Email, first_admin, send_day1_email
 from lms.lms.test_helpers import BaseTestUtils
 
@@ -24,87 +30,39 @@ def admin_row(hours_old=24, quiet_hours=None, email="day1-admin@example.com"):
 	)
 
 
-def trial(is_trial=True):
-	return {"plan": {"is_trial_plan": is_trial}}
-
-
 class TestSendDay1Email(BaseTestUtils):
 	def setUp(self):
 		super().setUp()
 		frappe.db.set_default(SENT_KEY, None)
 
-	def run_job(self, admin=None, site_info=None, conf=ON_FC, step=None):
+	def run_job(self, admin=None, conf=ON_FC, step=None):
 		admin = admin or admin_row()
 		step = step or {"key": "create_course", "subject": "s", "message": "m", "action": "a", "link": "l"}
 		with (
 			patch.dict(frappe.conf, conf),
 			patch(f"{MODULE}.first_admin", return_value=admin),
-			patch(
-				"frappe.integrations.frappe_providers.frappecloud_billing.current_site_info",
-				return_value=site_info if site_info is not None else trial(),
-			),
 			patch.object(Day1Email, "next_step", return_value=step),
 			patch("frappe.sendmail") as sendmail,
 		):
 			send_day1_email()
 		return sendmail
 
-	def test_new_trial_admin_gets_the_email_once(self):
-		sendmail = self.run_job()
-		sendmail.assert_called_once()
-		self.assertEqual(sendmail.call_args.kwargs["reply_to"], "jannat@frappe.io")
-		self.assertEqual(sendmail.call_args.kwargs["recipients"], "day1-admin@example.com")
+	def test_the_job_never_sends(self):
 		self.run_job().assert_not_called()
 
-	def test_self_hosted_site_is_skipped(self):
-		self.run_job(conf={"fc_communication_secret": None}).assert_not_called()
+	def test_the_job_never_sends_even_with_the_cloud_secret_set(self):
+		"""The guard used to be the secret alone, which a site could set."""
+		self.run_job(conf=ON_FC).assert_not_called()
 
-	def test_paying_site_is_skipped_and_checked_again_later(self):
-		self.run_job(site_info=trial(False)).assert_not_called()
+	def test_the_site_is_not_marked_as_sent(self):
+		send_day1_email()
 		self.assertFalse(frappe.db.get_default(SENT_KEY))
 
-	def test_unanswered_frappe_cloud_call_waits_for_the_next_hour(self):
-		self.run_job(site_info={}).assert_not_called()
-		self.assertFalse(frappe.db.get_default(SENT_KEY))
-
-	def test_failing_frappe_cloud_call_never_sends(self):
-		with (
-			patch.dict(frappe.conf, ON_FC),
-			patch(f"{MODULE}.first_admin", return_value=admin_row()),
-			patch(
-				"frappe.integrations.frappe_providers.frappecloud_billing.current_site_info",
-				side_effect=Exception("timeout"),
-			),
-			patch("frappe.sendmail") as sendmail,
-		):
-			send_day1_email()
-		sendmail.assert_not_called()
-
-	def test_admin_active_in_the_last_12_hours_is_left_alone(self):
-		self.run_job(admin=admin_row(quiet_hours=2)).assert_not_called()
-
-	def test_admin_quiet_for_12_hours_gets_it(self):
-		self.run_job(admin=admin_row(quiet_hours=13)).assert_called_once()
-
-	def test_too_early_waits(self):
-		self.run_job(admin=admin_row(hours_old=5)).assert_not_called()
-		self.assertFalse(frappe.db.get_default(SENT_KEY))
-
-	def test_after_two_days_it_stops_checking(self):
-		self.run_job(admin=admin_row(hours_old=60)).assert_not_called()
-		self.assertEqual(frappe.db.get_default(SENT_KEY), "skipped")
-
-	def test_site_with_learners_gets_no_email_and_is_marked_done(self):
-		with (
-			patch.dict(frappe.conf, ON_FC),
-			patch(f"{MODULE}.first_admin", return_value=admin_row()),
-			patch(f"{MODULE}.on_trial", return_value=True),
-			patch.object(Day1Email, "next_step", return_value=None),
-			patch("frappe.sendmail") as sendmail,
-		):
-			send_day1_email()
-		sendmail.assert_not_called()
-		self.assertTrue(frappe.db.get_default(SENT_KEY))
+	def test_the_mail_carries_no_frappe_identity(self):
+		"""No reply-to and no sign-off from the upstream product."""
+		source = open(day1_email.__file__, encoding="utf-8").read()
+		self.assertNotIn("frappe.io", source)
+		self.assertNotIn("Jannat", source)
 
 
 class TestNextStep(BaseTestUtils):

@@ -5,6 +5,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.locking import locked_count
 from lms.lms.permissions import validate_filed_for_self
 from lms.lms.utils import get_attachable_file, read_file_bytes, validate_attachable_file
@@ -71,7 +72,7 @@ class LMSJobApplication(Document):
 			if not resume:
 				return
 			resume_file = frappe.get_doc("File", resume.name)
-			frappe.sendmail(
+			send_branded_mail(
 				recipients=company_email,
 				subject=subject,
 				template="job_application",
@@ -82,6 +83,5 @@ class LMSJobApplication(Document):
 						"fcontent": read_file_bytes(resume_file),
 					}
 				],
-				header=[subject, "green"],
 				retry=3,
 			)

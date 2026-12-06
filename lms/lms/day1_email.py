@@ -1,41 +1,29 @@
-"""One email from Jannat (who maintains Learning) to a new Frappe Cloud trial admin, a day after sign-up, naming the single
-next step for where they stopped: create a course, add a lesson, publish, or add learners.
+"""The day-1 nudge to a new admin: one email naming the single next step for
+where they stopped.
 
-Three in four trials never come back after the first day, and the ones that do are far
-likelier to pay. A generic drip barely moved that, so this says exactly what to do next
-and links straight to it. It goes out once per site, never to self-hosted sites, paying
-sites, sites that already have learners, or admins who were active in the last 12 hours.
+It was written for Frappe Cloud trials, and it carried Frappe's own sign-off
+and reply-to, so on this site it is off: `send_day1_email` returns at once and
+nothing here can send. The module stays because the hourly scheduler entry in
+`hooks.py` still points at it.
 """
 
 import frappe
 from frappe import _
 from frappe.utils import get_datetime, get_url, now_datetime
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.telemetry import DEMO_COURSE_TITLE, send
 from lms.lms.utils import get_lms_route
 
 SENT_KEY = "lms_day1_email_sent"
-REPLY_TO = "jannat@frappe.io"
 EARLIEST_HOURS = 20
 LATEST_HOURS = 48
 QUIET_HOURS = 12
 
 
 def send_day1_email():
-	"""Hourly. Every check before the Frappe Cloud call is a cheap local read."""
-	if frappe.db.get_default(SENT_KEY) or not frappe.conf.get("fc_communication_secret"):
-		return
-	admin = first_admin()
-	if not admin:
-		return
-	if hours_since(admin.creation) > LATEST_HOURS:
-		# Too late to be a day-1 email; stop checking on this site.
-		frappe.db.set_default(SENT_KEY, "skipped")
-		return
-	if not Day1Email.due(admin) or not on_trial():
-		return
-	Day1Email(admin).send()
-	frappe.db.set_default(SENT_KEY, 1)
+	"""Hourly. Inert on this site: the day-1 nudge is off, so it never sends."""
+	return
 
 
 class Day1Email:
@@ -58,13 +46,11 @@ class Day1Email:
 		step = self.next_step()
 		if not step:
 			return
-		frappe.sendmail(
+		send_branded_mail(
 			recipients=self.admin.name,
 			subject=step["subject"],
 			template="lms_day1_next_step",
 			args={"first_name": self.admin.first_name or _("there"), **step},
-			reply_to=REPLY_TO,
-			header=[step["subject"], "green"],
 			retry=3,
 		)
 		send("day1_email_sent", step=step["key"])
@@ -75,7 +61,7 @@ class Day1Email:
 				"create_course",
 				_("Your first course is one step away"),
 				_(
-					"I noticed you set up Frappe Learning yesterday. The next step is your first course: give it a name and add a lesson, and it starts taking shape."
+					"I noticed you set up ConcreteInfo LMS yesterday. The next step is your first course: give it a name and add a lesson, and it starts taking shape."
 				),
 				_("Create your course"),
 				"courses/new",
@@ -143,18 +129,6 @@ def first_admin():
 		limit=1,
 	)
 	return admins[0] if admins else None
-
-
-def on_trial() -> bool:
-	"""Asks Frappe Cloud. An unanswered call means "not yet", never "send anyway"."""
-	from frappe.integrations.frappe_providers.frappecloud_billing import current_site_info
-
-	try:
-		info = current_site_info()
-	except Exception:
-		return False
-	plan = (info or {}).get("plan") or {}
-	return bool(plan.get("is_trial_plan"))
 
 
 def hours_since(moment) -> float:

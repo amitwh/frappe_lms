@@ -23,6 +23,7 @@ from frappe.utils import (
 	nowtime,
 )
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.locking import locked_count
 from lms.lms.permissions import enrollment_is_current
 from lms.lms.utils import (
@@ -224,13 +225,12 @@ class LMSCertificateRequest(Document):
 				"evaluator": self.evaluator_name,
 			}
 
-			frappe.sendmail(
+			send_branded_mail(
 				recipients=[self.member],
 				cc=[self.evaluator],
 				subject=subject,
 				template=template,
 				args=args,
-				header=[subject, "green"],
 				retry=3,
 			)
 

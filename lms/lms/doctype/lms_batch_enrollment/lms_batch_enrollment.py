@@ -5,11 +5,11 @@ import json
 
 import frappe
 from frappe import _
-from frappe.email.doctype.email_template.email_template import get_email_template
 from frappe.model.document import Document
 from frappe.query_builder import Bracket
 from pypika.terms import LiteralValue
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.doctype.lms_enrollment.lms_enrollment import (
 	AlreadyEnrolledError,
 	save_unless_enrolled,
@@ -229,18 +229,12 @@ def send_mail(doc):
 		"name": batch.name,
 	}
 
-	if custom_template:
-		email_template = get_email_template(custom_template, args)
-		subject = email_template.get("subject")
-		content = email_template.get("message")
-
-	frappe.sendmail(
+	send_branded_mail(
 		recipients=doc.member,
 		subject=subject,
 		template=template if not custom_template else None,
-		content=content if custom_template else None,
+		email_template=custom_template or None,
 		args=args,
-		header=[_(batch.title), "green"],
 		retry=3,
 	)
 

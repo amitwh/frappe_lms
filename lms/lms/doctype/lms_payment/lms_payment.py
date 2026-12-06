@@ -3,11 +3,11 @@
 
 import frappe
 from frappe import _
-from frappe.email.doctype.email_template.email_template import get_email_template
 from frappe.model.document import Document
 from frappe.utils import add_days, flt, nowdate
 from pypika import functions as fn
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.utils import get_lms_route
 
 
@@ -166,15 +166,13 @@ def send_mail(payment):
 		"title": frappe.db.get_value(
 			payment.payment_for_document_type, payment.payment_for_document, "title"
 		),
-		"link": get_lms_route(
-			f"billing/{payment.payment_for_document_type.split(' ')[-1].lower()}/{payment.payment_for_document}"
+		# Absolute: a relative route does not open from a mail client.
+		"link": frappe.utils.get_url(
+			get_lms_route(
+				f"billing/{payment.payment_for_document_type.split(' ')[-1].lower()}/{payment.payment_for_document}"
+			)
 		),
 	}
-
-	if custom_template:
-		email_template = get_email_template(custom_template, args)
-		subject = email_template.get("subject")
-		content = email_template.get("message")
 
 	instructors = frappe.get_all(
 		"Course Instructor",
@@ -185,13 +183,12 @@ def send_mail(payment):
 		pluck="instructor",
 	)
 
-	frappe.sendmail(
+	send_branded_mail(
 		recipients=payment.member,
 		cc=instructors,
 		subject=subject,
 		template=template if not custom_template else None,
-		content=content if custom_template else None,
+		email_template=custom_template or None,
 		args=args,
-		header=[subject, "green"],
 		retry=3,
 	)

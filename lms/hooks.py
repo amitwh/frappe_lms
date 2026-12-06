@@ -451,3 +451,15 @@ raven_membership_providers = ["lms.raven_provider.get_provider"]
 # on System Manager plus whatever this hook names, and grants the named roles the
 # permissions its own doctypes need on install/migrate.
 raven_integration_manager_roles = ["Moderator"]
+
+# The branded footer for every mail the framework sends on the site's behalf: the
+# Notification doctypes, and anything else Frappe mails for the site. It has to be
+# a literal list of HTML strings, because `frappe.get_hooks` hands the value to the
+# footer template as it is. The site's own link is added by `lms.lms.branded_mail`,
+# which knows the site's domain; a static value cannot.
+default_mail_footer = [
+	'<div style="margin: 0 0 10px 0;"><img embed="files/concreteinfo-wordmark.png" alt="ConcreteInfo" height="26" style="display: block; border: 0; height: 26px; width: auto;" /></div>',
+	'<div style="border-top: 1px solid #e5e7eb; margin: 12px 0; font-size: 0; line-height: 0;">&nbsp;</div>',
+	'<div style="color: #6b7280;">ConcreteInfo — technical training in concrete technology, QA/QC and site practice</div>',
+	'<div style="color: #6b7280;"><a href="mailto:services@concreteinfo.in" style="color: #e5461f;">services@concreteinfo.in</a> &nbsp;&middot;&nbsp; +91 99309 54848</div>',
+]

@@ -8,6 +8,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import add_months, get_link_to_form, getdate, validate_url
 from frappe.utils.user import get_system_managers
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.utils import generate_slug, validate_attachable_file, validate_image
 
 
@@ -50,10 +51,9 @@ def report(job: str, reason: str):
 		"user": user,
 		"reason": reason,
 	}
-	frappe.sendmail(
+	send_branded_mail(
 		recipients=system_managers,
 		subject=subject,
-		header=[subject, "green"],
 		template="job_report",
 		args=args,
 		now=True,

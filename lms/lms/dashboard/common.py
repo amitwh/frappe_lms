@@ -19,6 +19,7 @@ from frappe.utils import (
 )
 from pypika import functions as fn
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.utils import _latest_exercise_submissions
 
 DASHBOARD_STAGES = ("not_started", "in_progress", "completed", "certified")
@@ -530,7 +531,7 @@ def _send_reminder(
 		)
 	student_name = frappe.db.get_value("User", member, "full_name") or member
 	try:
-		frappe.sendmail(
+		send_branded_mail(
 			recipients=member,
 			subject=_("Pick up where you left off in {0}").format(title),
 			template="progress_reminder",
@@ -541,7 +542,6 @@ def _send_reminder(
 				"route": route,
 				"up_next": up_next,
 			},
-			header=[_("Keep going: {0}").format(title), "blue"],
 		)
 	except Exception:
 		# No reminder went out, so the day's claim is not spent.

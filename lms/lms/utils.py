@@ -826,6 +826,8 @@ def notify_mentions_on_portal(doc: Document, topic: dict):
 
 
 def notify_mentions_via_email(doc: Document, topic: dict):
+	from lms.lms.branded_mail import send_branded_mail
+
 	outgoing_email_account = frappe.get_cached_value(
 		"Email Account", {"default_outgoing": 1, "enable_outgoing": 1}, "name"
 	)
@@ -858,16 +860,16 @@ def notify_mentions_via_email(doc: Document, topic: dict):
 	args = {
 		"sender": sender_fullname,
 		"content": doc.reply,
-		"link": link,
+		# Absolute: a relative route does not open from a mail client.
+		"link": frappe.utils.get_url(link),
 	}
 
 	for recipient in recipients:
-		frappe.sendmail(
+		send_branded_mail(
 			recipients=recipient,
 			subject=subject,
 			template=template,
 			args=args,
-			header=[subject, "green"],
 			retry=3,
 		)
 

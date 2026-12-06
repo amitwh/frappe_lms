@@ -12,7 +12,7 @@
  "event": "Days Before",
  "idx": 0,
  "is_standard": 1,
- "message": "<p> {{ _(\"Hey {0}\").format(doc.member_name) }} </p>\n<br>\n<p> {{ _('Your evaluation for the course {0} has been scheduled on {1} at {2} {3}.').format(doc.course_title, frappe.utils.format_date(doc.date, \"medium\"), frappe.utils.format_time(doc.start_time, \"short\"), doc.timezone) }}</p>\n<br>\n<p> {{ _(\"{0} is your evaluator\").format(doc.evaluator_name) }} </p>\n<br>\n<p> {{ _(\"Please prepare well and be on time for the evaluations.\") }} </p>\n",
+ "message": "<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1f2937; font-size: 15px; line-height: 1.6;\">\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\">\n<tr>\n<td style=\"padding-bottom: 12px; border-bottom: 3px solid #e5461f;\">\n<img embed=\"files/concreteinfo-wordmark.png\" alt=\"ConcreteInfo\" height=\"28\" style=\"display: block; border: 0; height: 28px; width: auto;\" />\n</td>\n</tr>\n<tr>\n<td style=\"padding-top: 16px;\">\n<p>{{ _(\"Hey {0}\").format(doc.member_name) }}</p>\n<br>\n<p>{{ _('Your evaluation for the course {0} has been scheduled on {1} at {2} {3}.').format(doc.course_title, frappe.utils.format_date(doc.date, \"medium\"), frappe.utils.format_time(doc.start_time, \"short\"), doc.timezone) }}</p>\n<br>\n<p>{{ _(\"{0} is your evaluator\").format(doc.evaluator_name) }}</p>\n<br>\n<p>{{ _(\"Please prepare well and be on time for the evaluations.\") }}</p>\n</td>\n</tr>\n</table>\n</div>\n",
  "message_type": "HTML",
  "minutes_offset": 0,
  "modified": "2025-07-04 10:47:58.448814",

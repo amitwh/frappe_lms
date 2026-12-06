@@ -42,6 +42,12 @@ from frappe.utils.password import get_decrypted_password, remove_encrypted_passw
 from frappe.utils.response import Response
 from pypika import functions as fn
 
+from lms.lms.branded_mail import (
+	PREBUILT_WRAPPER,
+	branded_body,
+	publish_wordmark,
+	send_branded_mail,
+)
 from lms.lms.bulk_enrollment import (
 	can_enroll_others,
 	can_record_payments,
@@ -445,16 +451,32 @@ def send_job_application_email(application: str, subject: str, message: str):
 	if not row or not posted_job(row.job):
 		frappe.throw(_("Only the job's poster can email an applicant."), frappe.PermissionError)
 	frappe.has_permission("LMS Job Application", "email", doc=application, throw=True)
-	return _make(
+	communication = _make(
 		doctype="LMS Job Application",
 		name=application,
 		recipients=row.user,
 		subject=subject,
 		content=message,
-		send_email=1,
+		send_email=0,
 		now=True,
 		add_signature=False,
 	)
+
+	# The Communication keeps the message as written. The mail carries the
+	# branded body, because `Communication`'s own mailer cannot pick a wrapper.
+	send_branded_mail(
+		recipients=[row.user],
+		sender=frappe.session.user,
+		subject=subject,
+		content=branded_body(message),
+		communication=communication["name"],
+		expose_recipients="header",
+		# The applicant's reply belongs to the employer, not to our support desk.
+		reply_to=frappe.session.user,
+		now=True,
+		wrapper=PREBUILT_WRAPPER,
+	)
+	return communication
 
 
 def posted_job(job: str) -> bool:
@@ -595,6 +617,10 @@ def get_file_info(file_url):
 @frappe.whitelist(allow_guest=True)
 def get_branding():
 	"""Get branding details."""
+	# The mail templates embed the wordmark from the site's public files, so
+	# it has to be there before the first mail goes out.
+	publish_wordmark()
+
 	fields = ["app_name"]
 	image_fields = ["banner_image", "footer_logo", "favicon", "app_logo"]
 	fields = fields + image_fields
@@ -2073,15 +2099,33 @@ def send_batch_announcement(batch: str, subject: str, content: str, reply_to: st
 def _send_batch_announcement(batch: str, subject: str, content: str, reply_to: str):
 	from frappe.core.doctype.communication.email import _make
 
-	_make(
+	members = get_batch_members(batch)
+
+	# The Communication keeps the announcement as written, because the batch's
+	# announcements tab reads it back. The mail carries the branded body,
+	# because `Communication`'s own mailer cannot pick a wrapper.
+	communication = _make(
 		doctype="LMS Batch",
 		name=batch,
 		recipients=reply_to,
-		bcc=", ".join(get_batch_members(batch)),
+		bcc=", ".join(members),
 		subject=subject,
 		content=content,
-		send_email=1,
+		send_email=0,
 		add_signature=False,
+	)
+
+	send_branded_mail(
+		recipients=[reply_to],
+		bcc=members,
+		subject=subject,
+		content=branded_body(content),
+		communication=communication["name"],
+		expose_recipients="header",
+		# The author chose this address for replies, so a learner's reply
+		# reaches the batch's author rather than our support desk.
+		reply_to=reply_to,
+		wrapper=PREBUILT_WRAPPER,
 	)
 
 
@@ -2776,14 +2820,15 @@ def send_contact_us_email(subject: str, content: str) -> str:
 	for image in inline_images:
 		attach_file_to_doc(image["filename"], "Communication", communication.name)
 
-	frappe.sendmail(
+	send_branded_mail(
 		recipients=[recipient],
 		sender=frappe.session.user,
 		subject=subject,
-		content=body,
+		content=branded_body(body),
 		inline_images=inline_images,
 		communication=communication.name,
 		message_id=message_id,
+		wrapper=PREBUILT_WRAPPER,
 	)
 	return communication.name
 

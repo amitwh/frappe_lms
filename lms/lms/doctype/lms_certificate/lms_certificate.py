@@ -5,12 +5,12 @@ import secrets
 
 import frappe
 from frappe import _
-from frappe.email.doctype.email_template.email_template import get_email_template
 from frappe.model.document import Document
 from frappe.model.naming import make_autoname
 from frappe.utils import flt, nowdate
 from pypika import Case
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.permissions import can_author_batch, can_author_course, is_site_administrator
 from lms.lms.utils import get_course_progress, get_evaluator
 
@@ -63,17 +63,12 @@ class LMSCertificate(Document):
 			"template": self.template,
 		}
 
-		if custom_template:
-			email_template = get_email_template(custom_template, args)
-			subject = email_template.get("subject")
-			content = email_template.get("message")
-		frappe.sendmail(
+		send_branded_mail(
 			recipients=self.member,
 			subject=subject,
 			template=template if not custom_template else None,
-			content=content if custom_template else None,
+			email_template=custom_template or None,
 			args=args,
-			header=[subject, "green"],
 		)
 
 	def validate_criteria(self):
