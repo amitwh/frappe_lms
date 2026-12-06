@@ -396,6 +396,12 @@ class TestOrganisationScoping(BaseTestUtils):
 		self.assertIn(self.org_a, names)
 		self.assertIn(self.org_b, names)
 
+	def test_the_organisation_record_is_read_only_for_its_staff(self):
+		"""The record is ours to keep, not the organisation's to edit."""
+		frappe.set_user(self.admin)
+		self.assertFalse(frappe.has_permission("LMS Organisation", "write", doc=self.org_a))
+		self.assertFalse(frappe.has_permission("LMS Organisation", "delete", doc=self.org_a))
+
 	def test_a_user_with_no_organisation_sees_none(self):
 		frappe.set_user("Guest")
 		self.assertEqual(frappe.get_all("LMS Organisation", pluck="name"), [])

@@ -2390,6 +2390,10 @@ def _organisation_batch_condition(field, user):
 	return field.isin(owned) | field.isin(inherited)
 
 
+# The permission types that only read a document. Everything else changes it.
+READ_PERMISSION_TYPES = frozenset({"read", "select", "print", "email", "export", "report"})
+
+
 def organisation_query_conditions(user=None) -> str:
 	"""An organisation list shows the caller their own organisations only.
 
@@ -2413,10 +2417,19 @@ def organisation_has_permission(doc, ptype="read", user=None) -> bool:
 	The counterpart of :func:`organisation_query_conditions`, so a direct read of
 	another organisation's record is refused even though the role carries the
 	read permission.
+
+	An organisation's own record is read-only for its staff: who they are and
+	what they are studying is theirs to keep, but the record itself is ours -
+	our client, our address, our notes. The two roles carry no write permission
+	on the doctype, and this hook refuses the mutating operations as well, so
+	that a permission granted later cannot open the record up by accident.
 	"""
 	user = user or frappe.session.user
 	if is_site_administrator(user) or "Moderator" in frappe.get_roles(user):
 		return True
+
+	if ptype not in READ_PERMISSION_TYPES:
+		return False
 
 	name = doc.get("organisation_name") or doc.get("name")
 	return bool(name) and name in user_organisations(user)
