@@ -173,3 +173,91 @@ def _question_html(text: str) -> str:
 	if _ANY_TAG.search(text):
 		return text
 	return f"<p>{escape(text, quote=False)}</p>"
+
+
+ASSIGNMENT_TYPES = {"Document", "PDF", "URL", "Image", "Text", "Audio", "Video"}
+
+
+@frappe.whitelist(methods=["POST"])
+def create_course(
+	title: str,
+	short_introduction: str | None = None,
+	description: str | None = None,
+	category: str | None = None,
+	image: str | None = None,
+	video_link: str | None = None,
+	instructor: str | None = None,
+	published: int | str = 0,
+) -> str:
+	"""Create an LMS Course. Moderator-only: the content bot authors courses on
+	behalf of the named `instructor`, whose name the learners see — the bot
+	account itself never appears on a course page."""
+	if not has_moderator_role():
+		frappe.throw(_("You do not have permission to create a course."), frappe.PermissionError)
+	if not isinstance(title, str) or not title.strip():
+		frappe.throw(_("title must be a non-empty string."), frappe.ValidationError)
+	if instructor and not frappe.db.exists("User", instructor):
+		frappe.throw(_("User {0} does not exist.").format(instructor), frappe.DoesNotExistError)
+
+	course = frappe.new_doc("LMS Course")
+	course.update(
+		{
+			"title": title,
+			"short_introduction": short_introduction,
+			"description": description,
+			"category": category,
+			"image": image,
+			"video_link": video_link,
+			"published": cint(published),
+		}
+	)
+	if instructor:
+		course.append("instructors", {"instructor": instructor})
+	course.insert()
+	return course.name
+
+
+@frappe.whitelist(methods=["POST"])
+def create_assignment_from_source(
+	title: str,
+	source_format: str,
+	source: str,
+	type: str = "Document",
+	course: str | None = None,
+	show_answer: int | str = 0,
+	answer: str | None = None,
+) -> str:
+	"""Create an LMS Assignment whose body is the given HTML source.
+
+	Assignments are Rich Text, not EditorJS documents, so markdown has no
+	converter here: `source_format` is html only, and the app's save-time
+	cleaning runs on the field as usual.
+	"""
+	if source_format != "html":
+		frappe.throw(_('source_format must be "html" for assignments.'), frappe.ValidationError)
+	if type not in ASSIGNMENT_TYPES:
+		frappe.throw(
+			_("type must be one of {0}.").format(", ".join(sorted(ASSIGNMENT_TYPES))),
+			frappe.ValidationError,
+		)
+	if course:
+		if not frappe.db.exists("LMS Course", course):
+			frappe.throw(_("Course {0} does not exist.").format(course), frappe.DoesNotExistError)
+		if not can_modify_course(course):
+			frappe.throw(_("You do not have permission to add an assignment."), frappe.PermissionError)
+	elif not has_moderator_role():
+		frappe.throw(_("You do not have permission to create an assignment."), frappe.PermissionError)
+
+	assignment = frappe.new_doc("LMS Assignment")
+	assignment.update(
+		{
+			"title": title,
+			"question": source,
+			"type": type,
+			"course": course or None,
+			"show_answer": cint(show_answer),
+			"answer": answer,
+		}
+	)
+	assignment.insert()
+	return assignment.name

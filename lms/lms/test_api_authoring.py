@@ -12,7 +12,13 @@ import json
 
 import frappe
 
-from lms.lms.api_authoring import create_quiz_from_paper, upsert_lesson_from_source
+from lms.lms.api import upsert_chapter
+from lms.lms.api_authoring import (
+	create_assignment_from_source,
+	create_course,
+	create_quiz_from_paper,
+	upsert_lesson_from_source,
+)
 from lms.lms.test_helpers import BaseTestUtils
 
 MARKDOWN_SOURCE = "\n".join(
@@ -69,6 +75,10 @@ BAD_PAPER = """# Quiz: Atomic Paper
 
 def _lesson_refs(chapter):
 	return frappe.get_all("Lesson Reference", {"parent": chapter}, pluck="lesson", order_by="idx")
+
+
+def _chapter_refs(course):
+	return frappe.get_all("Chapter Reference", {"parent": course}, pluck="chapter", order_by="idx")
 
 
 class TestUpsertLessonFromSource(BaseTestUtils):
@@ -282,3 +292,144 @@ class TestCreateQuizFromPaper(BaseTestUtils):
 		)
 		with self.assertRaises(frappe.ValidationError):
 			create_quiz_from_paper(paper=mixed)
+
+
+class TestCreateCourse(BaseTestUtils):
+	def setUp(self):
+		super().setUp()
+		self.author = self._create_user("author-cc@example.com", "Ada", "Author", ["Course Creator"])
+		self.learner = self._create_user("learner-cc@example.com", "Lee", "Learner", ["LMS Student"])
+		self.moderator = self._create_user("moderator-cc@example.com", "Mona", "Moderator", ["Moderator"])
+		self.instructor = self._create_user(
+			"instructor-cc@example.com", "Ivy", "Instructor", ["Course Creator"]
+		)
+		self._require_no_moderators(self.author.email, self.learner.email)
+
+	def test_course_creator_cannot_create_a_course(self):
+		frappe.set_user(self.author.email)
+		with self.assertRaises(frappe.PermissionError):
+			create_course(title="Nope", instructor=self.author.email)
+
+	def test_moderator_creates_course_with_fields_and_instructor(self):
+		frappe.set_user(self.moderator.email)
+		name = create_course(
+			title="Foundations of Concrete",
+			short_introduction="An introduction.",
+			description="<p>Full description.</p>",
+			instructor=self.instructor.email,
+			published=1,
+		)
+
+		course = frappe.get_doc("LMS Course", name)
+		self.assertEqual(course.title, "Foundations of Concrete")
+		self.assertEqual(course.short_introduction, "An introduction.")
+		self.assertEqual(course.description, "<p>Full description.</p>")
+		self.assertEqual(course.published, 1)
+		# The course is authored on behalf of the named instructor, never the
+		# content bot: users see the instructor, not the bot account.
+		self.assertEqual([row.instructor for row in course.instructors], [self.instructor.email])
+
+	def test_rejects_unknown_instructor(self):
+		frappe.set_user(self.moderator.email)
+		with self.assertRaises(frappe.DoesNotExistError):
+			create_course(title="Ghost Instructor", instructor="ghost-cc@example.com")
+
+
+class TestUpsertChapter(BaseTestUtils):
+	def setUp(self):
+		super().setUp()
+		self.author = self._create_user("author-ch@example.com", "Ada", "Author", ["Course Creator"])
+		self.learner = self._create_user("learner-ch@example.com", "Lee", "Learner", ["LMS Student"])
+		self.moderator = self._create_user("moderator-ch@example.com", "Mona", "Moderator", ["Moderator"])
+		self._require_no_moderators(self.author.email, self.learner.email)
+		self.course = self._create_course(title="Chapter Course", instructor=self.author.email)
+
+	def test_moderator_creates_chapter_in_course(self):
+		frappe.set_user(self.moderator.email)
+		# upsert_chapter returns the chapter doc.
+		chapter = upsert_chapter(course=self.course.name, title="Getting Set Up")
+
+		self.assertEqual(chapter.course, self.course.name)
+		self.assertEqual(chapter.title, "Getting Set Up")
+		self.assertIn(chapter.name, _chapter_refs(self.course.name))
+
+	def test_author_updates_own_course_chapter(self):
+		frappe.set_user(self.author.email)
+		chapter = self._create_chapter("Old Title", self.course.name)
+		updated = upsert_chapter(course=self.course.name, title="New Title", name=chapter.name)
+
+		self.assertEqual(updated.name, chapter.name)
+		self.assertEqual(frappe.db.get_value("Course Chapter", chapter.name, "title"), "New Title")
+
+	def test_learner_is_refused(self):
+		frappe.set_user(self.learner.email)
+		with self.assertRaises(frappe.PermissionError):
+			upsert_chapter(course=self.course.name, title="Nope")
+
+	def test_update_chapter_of_another_course_is_refused(self):
+		other_author = self._create_user("author-2-ch@example.com", "Bo", "Author", ["Course Creator"])
+		other = self._create_course(title="Other Course", instructor=other_author.email)
+		frappe.set_user(self.author.email)
+		chapter = self._create_chapter("Mine", self.course.name)
+		with self.assertRaises(frappe.PermissionError):
+			upsert_chapter(course=other.name, title="Hijack", name=chapter.name)
+
+	def test_unknown_chapter_is_reported(self):
+		frappe.set_user(self.moderator.email)
+		with self.assertRaises(frappe.DoesNotExistError):
+			upsert_chapter(course=self.course.name, title="X", name="Ghost Chapter 0001")
+
+
+class TestUpsertAssignmentFromSource(BaseTestUtils):
+	def setUp(self):
+		super().setUp()
+		self.author = self._create_user("author-as@example.com", "Ada", "Author", ["Course Creator"])
+		self.learner = self._create_user("learner-as@example.com", "Lee", "Learner", ["LMS Student"])
+		self.moderator = self._create_user("moderator-as@example.com", "Mona", "Moderator", ["Moderator"])
+		self._require_no_moderators(self.author.email, self.learner.email)
+		self.course = self._create_course(title="Assignment Course", instructor=self.author.email)
+
+	def test_moderator_creates_document_assignment(self):
+		frappe.set_user(self.moderator.email)
+		name = create_assignment_from_source(
+			title="Cube Report",
+			source_format="html",
+			source="<p>Write a <b>cube test report</b> for the given batch.</p>",
+			type="Document",
+			course=self.course.name,
+		)
+
+		assignment = frappe.get_doc("LMS Assignment", name)
+		self.assertEqual(assignment.title, "Cube Report")
+		self.assertEqual(assignment.type, "Document")
+		self.assertEqual(assignment.course, self.course.name)
+		self.assertIn("cube test report", assignment.question)
+
+	def test_rejects_markdown_source(self):
+		frappe.set_user(self.moderator.email)
+		with self.assertRaises(frappe.ValidationError):
+			create_assignment_from_source(title="No Markdown", source_format="markdown", source="# Nope")
+
+	def test_author_of_the_course_creates_assignment(self):
+		frappe.set_user(self.author.email)
+		name = create_assignment_from_source(
+			title="Author Assignment",
+			source_format="html",
+			source="<p>Author the answer.</p>",
+			course=self.course.name,
+		)
+		self.assertEqual(frappe.db.get_value("LMS Assignment", name, "course"), self.course.name)
+
+	def test_learner_is_refused(self):
+		frappe.set_user(self.learner.email)
+		with self.assertRaises(frappe.PermissionError):
+			create_assignment_from_source(
+				title="Nope", source_format="html", source="<p>x</p>", course=self.course.name
+			)
+
+	def test_rejects_bad_assignment_type(self):
+		frappe.set_user(self.moderator.email)
+		with self.assertRaises(frappe.ValidationError):
+			create_assignment_from_source(
+				title="Bad Type", source_format="html", source="<p>x</p>", type="Poetry"
+			)
