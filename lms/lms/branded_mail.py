@@ -19,7 +19,7 @@ BRAND_NAME = "ConcreteInfo"
 BRAND_COLOUR = "#e5461f"
 BRAND_GREY = "#6b7280"
 
-DEFAULT_SUPPORT_EMAIL = "services@concreteinfo.in"
+DEFAULT_SUPPORT_EMAIL = "amit@concreteinfo.in"
 DEFAULT_PHONE = "+91 99309 54848"
 
 # The wrapper every mail the app sends goes through.

@@ -10,7 +10,7 @@ app_icon_url = "/assets/lms/homepage/assets/round-icon-192.png"
 app_icon_title = "ConcreteInfo LMS"
 app_icon_route = "/lms"
 app_color = "grey"
-app_email = "services@concreteinfo.in"
+app_email = "amit@concreteinfo.in"
 app_license = "AGPL"
 required_apps = ["frappe/payments"]
 
@@ -493,7 +493,7 @@ default_mail_footer = [
 	'<div style="margin: 0 0 10px 0;"><img embed="files/concreteinfo-wordmark.png" alt="ConcreteInfo" height="26" style="display: block; border: 0; height: 26px; width: auto;" /></div>',
 	'<div style="border-top: 1px solid #e5e7eb; margin: 12px 0; font-size: 0; line-height: 0;">&nbsp;</div>',
 	'<div style="color: #6b7280;">ConcreteInfo — technical training in concrete technology, QA/QC and site practice</div>',
-	'<div style="color: #6b7280;"><a href="mailto:services@concreteinfo.in" style="color: #e5461f;">services@concreteinfo.in</a> &nbsp;&middot;&nbsp; +91 99309 54848</div>',
+	'<div style="color: #6b7280;"><a href="mailto:amit@concreteinfo.in" style="color: #e5461f;">amit@concreteinfo.in</a> &nbsp;&middot;&nbsp; +91 99309 54848</div>',
 ]
 
 # The sidebar's built-in rows, and their default order — which reproduces what
