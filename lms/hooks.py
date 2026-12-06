@@ -120,6 +120,11 @@ user_invitation = {
 after_migrate = [
 	"lms.lms.doctype.lms_payment.lms_payment.add_unique_payment_id_constraint",
 	"lms.lms.docperm_shadow.warn_about_shadowed_permlevels",
+	# The mail templates and the `default_mail_footer` hook both point at the wordmark
+	# in the site's public files. Publishing it here means it is there before the
+	# first mail goes out - the framework's own mails carry the footer too, and
+	# they do not go through the app's send sites.
+	"lms.lms.branded_mail.publish_wordmark",
 ]
 
 # Desk Notifications

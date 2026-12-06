@@ -316,3 +316,31 @@ class TestUntrustedContent(BaseTestUtils):
 
 		self.assertNotIn("<script>", sanitize_html_text("<p>ok</p><script>alert('x')</script>"))
 		self.assertIn("<p>ok</p>", sanitize_html_text("<p>ok</p><script>alert('x')</script>"))
+
+
+class TestWordmarkPublication(BaseTestUtils):
+	"""The wordmark has to be on disk before the first mail goes out.
+
+	The `default_mail_footer` hook points at it, and the framework's own mails
+	carry that footer without going through the app's send sites.
+	"""
+
+	def test_the_wordmark_is_published_into_the_site(self):
+		import os
+
+		from lms.lms.branded_mail import publish_wordmark
+
+		path = publish_wordmark()
+		self.assertEqual(path, WORDMARK_PATH)
+		on_disk = os.path.join(frappe.get_site_path("public", "files"), os.path.basename(WORDMARK_PATH))
+		self.assertTrue(os.path.exists(on_disk))
+		self.assertGreater(os.path.getsize(on_disk), 0)
+
+	def test_publishing_twice_is_harmless(self):
+		from lms.lms.branded_mail import publish_wordmark
+
+		self.assertEqual(publish_wordmark(), publish_wordmark())
+
+	def test_the_migrate_hook_publishes_it(self):
+		hooks = read(HOOKS_FILE)
+		self.assertIn("lms.lms.branded_mail.publish_wordmark", hooks)

@@ -28,3 +28,6 @@ playwright/.auth
 # The first can hold a conversation, so it must never be committed.
 /logs/
 /.playwright-mcp/
+
+# The agent worktrees this tool creates are not part of the app.
+.claude/
