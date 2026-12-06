@@ -429,6 +429,41 @@ class TestGetProtectedDocument(DocumentServingTestUtils):
 		self.assertTrue(response.headers["Content-Disposition"].startswith("attachment"))
 		self.assertIn("spec.pdf", response.headers["Content-Disposition"])
 
+	def test_a_non_ascii_filename_yields_a_wire_safe_header(self):
+		"""An em-dash in the uploaded name must not sink the serve: gunicorn
+		refuses a header value carrying non-latin1 characters, the connection
+		dies with a 502, and the learner sees no attachment at all. The plain
+		fallback name is ASCII-only and the real name travels percent-encoded
+		in ``filename*`` (RFC 6266/8187), which modern browsers prefer."""
+		asset = self._make_asset(kind="pdf", data=make_source_pdf("ORIGINAL"))
+		frappe.db.set_value("LMS Document Asset", asset, "original_name", "QA — handbook.pdf")
+		self._referencing_lesson(asset)
+		self._enroll_learner()
+
+		response = self._serve(self.learner.email, asset)
+		header = response.headers["Content-Disposition"]
+		self.assertEqual(response.status_code, 200)
+		self.assertTrue(header.startswith("inline"), header)
+		self.assertTrue(header.isascii(), f"header is not wire-safe: {header!r}")
+		self.assertIn("filename*=utf-8''QA%20%E2%80%94%20handbook.pdf", header)
+		# The ascii fallback still names a pdf for a client that ignores
+		# filename*.
+		self.assertIn(".pdf", header)
+
+	def test_a_quote_or_newline_in_the_filename_is_still_defused(self):
+		asset = self._make_asset(kind="pdf", data=make_source_pdf("ORIGINAL"))
+		frappe.db.set_value("LMS Document Asset", asset, "original_name", 'we"ird\r\nna*me.pdf')
+		self._referencing_lesson(asset)
+		self._enroll_learner()
+
+		header = self._serve(self.learner.email, asset).headers["Content-Disposition"]
+		# The only quotes left are the delimiters around the fallback name.
+		self.assertEqual(header.count('"'), 2, header)
+		self.assertNotIn("\r", header)
+		self.assertNotIn("\n", header)
+		self.assertIn("we'ird", header)
+		self.assertTrue(header.isascii(), f"header is not wire-safe: {header!r}")
+
 	def test_revoked_enrollment_blocks_view_and_download(self):
 		asset = self._make_asset(allow_download=1)
 		self._referencing_lesson(asset)
