@@ -116,10 +116,18 @@ class TestSendSiteSweep(unittest.TestCase):
 		self.assertEqual(offenders, [])
 
 	def test_no_send_site_asks_for_a_green_title_bar(self):
+		"""Frappe's own mails carry a coloured title bar when the sender asks for one.
+
+		The argument is a `[title, colour]` pair, so the colour is what marks it out.
+		A report's own column-header list is a different thing and is not matched.
+		"""
 		offenders = [
 			os.path.relpath(path, PACKAGE_DIR)
 			for path, source in self._sources()
-			if re.search(r"(?<![A-Za-z0-9_])header\s*=\s*\[", source)
+			if re.search(
+				r"(?<![A-Za-z0-9_])header\s*=\s*\[[^\]]*[\"'](?:green|orange|red|blue)[\"']",
+				source,
+			)
 		]
 		self.assertEqual(offenders, [])
 
@@ -254,11 +262,16 @@ class TestUntrustedContent(BaseTestUtils):
 	HOSTILE = '<script>alert("x")</script><img src=x onerror="alert(1)">'
 
 	def test_a_plain_text_body_is_escaped(self):
-		"""The default is plain text, so the markup cannot run."""
+		"""The default is plain text, so the markup cannot run.
+
+		The text of the tag survives as text - it is the angle brackets and the
+		quotes that are escaped, so nothing can open a tag or an attribute.
+		"""
 		html = branded_body(self.HOSTILE)
 		self.assertNotIn("<script>", html)
-		self.assertNotIn("onerror=", html)
+		self.assertNotIn('onerror="', html)
 		self.assertIn("&lt;script&gt;", html)
+		self.assertIn("&quot;", html)
 
 	def test_rich_text_is_reduced_to_an_allowlist(self):
 		html = branded_body(
@@ -301,21 +314,28 @@ class TestUntrustedContent(BaseTestUtils):
 				)
 			},
 		)
+		# The plain-text field is escaped, so what is left is text: the tag
+		# cannot open. The rich-text field's script is taken out altogether.
 		self.assertNotIn("<script>", rendered)
-		self.assertNotIn("alert(", rendered)
+		self.assertIn("&lt;script&gt;", rendered)
+		self.assertNotIn("alert('y')", rendered)
 		self.assertIn("A description", rendered)
 
 	def test_the_sanitising_filter_is_registered(self):
-		"""The Notification template needs the filter to exist."""
+		"""The Notification template needs the filter to exist.
+
+		Frappe reads the `jinja` hook, not a hook of its own name, so the filter
+		has to sit in that dictionary.
+		"""
 		hooks = read(HOOKS_FILE)
-		self.assertIn("jinja_hooks", hooks)
-		self.assertIn("lms.lms.branded_mail.sanitize_html_text", hooks)
+		self.assertIn("jinja = {", hooks)
+		self.assertIn('"lms.lms.branded_mail.sanitize_html"', hooks)
 
 	def test_the_filter_reduces_markup_to_an_allowlist(self):
-		from lms.lms.branded_mail import sanitize_html_text
+		from lms.lms.branded_mail import sanitize_html
 
-		self.assertNotIn("<script>", sanitize_html_text("<p>ok</p><script>alert('x')</script>"))
-		self.assertIn("<p>ok</p>", sanitize_html_text("<p>ok</p><script>alert('x')</script>"))
+		self.assertNotIn("<script>", sanitize_html("<p>ok</p><script>alert('x')</script>"))
+		self.assertIn("<p>ok</p>", sanitize_html("<p>ok</p><script>alert('x')</script>"))
 
 
 class TestWordmarkPublication(BaseTestUtils):

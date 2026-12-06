@@ -397,7 +397,11 @@ jinja = {
 		"lms.lms.utils.is_instructor",
 		"lms.lms.utils.get_palette",
 	],
-	"filters": [],
+	# A Notification template puts a document's fields into a mail body, and Frappe's
+	# Jinja does not escape them. The `sanitize_html` filter is for the rich-text
+	# field: it reduces the markup to an allowlist. Plain-text fields use Jinja's
+	# own `| e`.
+	"filters": ["lms.lms.branded_mail.sanitize_html"],
 }
 
 extend_bootinfo = [
@@ -478,12 +482,3 @@ default_mail_footer = [
 	'<div style="color: #6b7280;">ConcreteInfo — technical training in concrete technology, QA/QC and site practice</div>',
 	'<div style="color: #6b7280;"><a href="mailto:services@concreteinfo.in" style="color: #e5461f;">services@concreteinfo.in</a> &nbsp;&middot;&nbsp; +91 99309 54848</div>',
 ]
-
-# A Notification template puts a document's fields into a mail body, and Frappe's Jinja does
-# not escape them. The `sanitize_html` filter is for the rich-text field: it reduces the
-# markup to an allowlist. Plain-text fields use Jinja's own `| e`.
-jinja_hooks = {
-	"filters": {
-		"sanitize_html": "lms.lms.branded_mail.sanitize_html_text",
-	}
-}

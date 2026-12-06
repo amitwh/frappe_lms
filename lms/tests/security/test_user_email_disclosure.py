@@ -374,13 +374,19 @@ class TestUserEmailDisclosure(BaseTestUtils):
 			self._as(self.student, lambda: unwrapped(["like", "%"]))
 
 	def test_job_poster_emails_an_applicant_without_their_address(self):
-		with patch("frappe.core.doctype.communication.email._make") as make:
+		# The Communication records the message; the mail that goes out is the
+		# branded one, so both ends are checked.
+		with patch("frappe.core.doctype.communication.email._make") as make, patch("frappe.sendmail") as send:
 			self._as(self.other, lambda: api.send_job_application_email(self.application, "Hi", "Body"))
 		self.assertEqual(make.call_args.kwargs["recipients"], self.student)
 		self.assertEqual(make.call_args.kwargs["name"], self.application)
 		# Nobody is copied in: the poster's address is the sender's own.
 		self.assertNotIn("cc", make.call_args.kwargs)
 		self.assertNotIn("bcc", make.call_args.kwargs)
+		# And the mail reaches the applicant alone.
+		self.assertEqual(send.call_args.kwargs["recipients"], [self.student])
+		self.assertNotIn("cc", send.call_args.kwargs)
+		self.assertNotIn("bcc", send.call_args.kwargs)
 
 	def test_only_the_jobs_poster_can_email_the_applicant(self):
 		outsider = self._create_user(
@@ -461,7 +467,9 @@ class TestUserEmailDisclosure(BaseTestUtils):
 					self._as(caller, lambda: api.get_all_users(doctype, docname))
 
 	def test_announcement_bccs_the_students_on_the_server(self):
-		with patch("frappe.core.doctype.communication.email._make") as make:
+		# The Communication records the announcement; the mail that goes out is
+		# the branded one, so both ends are checked.
+		with patch("frappe.core.doctype.communication.email._make") as make, patch("frappe.sendmail") as send:
 			self._as(
 				self.moderator,
 				lambda: api.send_batch_announcement(self.batch, "Hi", "Body", "reply@example.com"),
@@ -469,6 +477,9 @@ class TestUserEmailDisclosure(BaseTestUtils):
 		bcc = set(make.call_args.kwargs["bcc"].split(", "))
 		self.assertEqual(bcc, {self.student, self.other})
 		self.assertEqual(make.call_args.kwargs["recipients"], "reply@example.com")
+		# The mail carries the same bcc, so the students stay anonymous to one another.
+		self.assertEqual(set(send.call_args.kwargs["bcc"]), {self.student, self.other})
+		self.assertEqual(send.call_args.kwargs["recipients"], ["reply@example.com"])
 
 	def test_announcement_is_queued_once_while_pending(self):
 		"""Sent in the background, so a big batch cannot time the request out, and

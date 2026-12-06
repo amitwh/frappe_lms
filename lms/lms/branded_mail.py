@@ -13,7 +13,7 @@ import os
 import frappe
 from frappe import _
 from frappe.utils import get_url
-from frappe.utils.html_utils import sanitize_html
+from frappe.utils.html_utils import sanitize_html as _framework_sanitize_html
 
 BRAND_NAME = "ConcreteInfo"
 BRAND_COLOUR = "#e5461f"
@@ -200,7 +200,7 @@ def branded_body(content: str, *, is_html: bool = False) -> str:
 	brand = branding()
 	publish_wordmark()
 	footer = "".join(branded_footer_lines())
-	body = sanitize_html(content) if is_html else html.escape(content)
+	body = _framework_sanitize_html(content) if is_html else html.escape(content)
 	title = html.escape(brand["app_name"])
 	site_url = html.escape(brand["site_url"], quote=True)
 
@@ -241,14 +241,15 @@ def branded_body(content: str, *, is_html: bool = False) -> str:
 </html>"""
 
 
-def sanitize_html_text(value: str) -> str:
+def sanitize_html(value: str) -> str:
 	"""Reduce untrusted markup to an allowlist.
 
 	Used before a rich-text field is put into a mail body, and registered as the
-	`sanitize_html` Jinja filter (see `jinja_hooks` in `lms/hooks.py`), so a
-	Notification template can do the same.
+	`sanitize_html` Jinja filter (see the `jinja` hook in `lms/hooks.py`), so a
+	Notification template can do the same. Frappe takes the filter's *name* from
+	the function it points at, so the two have to agree.
 	"""
-	return sanitize_html(value) if isinstance(value, str) else value
+	return _framework_sanitize_html(value) if isinstance(value, str) else value
 
 
 def send_branded_mail(
