@@ -116,6 +116,7 @@ setup_wizard_success = "lms.demo.demo_data.create_demo_data"
 _invitable_roles = [
 	"Moderator",
 	"Course Creator",
+	"Batch Evaluator",
 	"LMS Student",
 	"LMS Organisation Admin",
 	"LMS Organisation Supervisor",
@@ -125,6 +126,11 @@ user_invitation = {
 }
 after_migrate = [
 	"lms.lms.doctype.lms_payment.lms_payment.add_unique_payment_id_constraint",
+	# Also on migrate, not only after_sync. Both seeders are create-if-absent, and
+	# running the sidebar one on fresh installs alone means a fourteenth built-in
+	# added to `standard_sidebar_items` later never reaches a site that has
+	# already run the v2_0 patch -- which is what its own docstring promises.
+	"lms.lms.sidebar.seed_sidebar_items",
 	"lms.lms.docperm_shadow.warn_about_shadowed_permlevels",
 	# The app's roles have no desk access, and Frappe creates a Role named in a
 	# DocType's permissions with desk access on. `after_sync` - the only place
@@ -488,4 +494,24 @@ default_mail_footer = [
 	'<div style="border-top: 1px solid #e5e7eb; margin: 12px 0; font-size: 0; line-height: 0;">&nbsp;</div>',
 	'<div style="color: #6b7280;">ConcreteInfo — technical training in concrete technology, QA/QC and site practice</div>',
 	'<div style="color: #6b7280;"><a href="mailto:services@concreteinfo.in" style="color: #e5461f;">services@concreteinfo.in</a> &nbsp;&middot;&nbsp; +91 99309 54848</div>',
+]
+
+# The sidebar's built-in rows, and their default order — which reproduces what
+# getSidebarItems() renders today, exactly. An app that wants a fourteenth adds
+# it here; the row says where it sits and whether it shows, and the JavaScript
+# entry of the same name1 says what it is.
+standard_sidebar_items = [
+	{"name1": "home", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "search", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "notifications", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "courses", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "programs", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "batches", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "certifications", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "jobs", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "statistics", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "contact_us", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "quizzes", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "assignments", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "programming_exercises", "is_standard": 1, "item_type": "Built-in"},
 ]

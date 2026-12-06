@@ -469,7 +469,12 @@ class TestUserEmailDisclosure(BaseTestUtils):
 	def test_announcement_bccs_the_students_on_the_server(self):
 		# The Communication records the announcement; the mail that goes out is
 		# the branded one, so both ends are checked.
-		with patch("frappe.core.doctype.communication.email._make") as make, patch("frappe.sendmail") as send:
+		with (
+			patch(
+				"frappe.core.doctype.communication.email._make", return_value={"name": "not-saved"}
+			) as make,
+			patch("frappe.sendmail") as send,
+		):
 			self._as(
 				self.moderator,
 				lambda: api.send_batch_announcement(self.batch, "Hi", "Body", "reply@example.com"),

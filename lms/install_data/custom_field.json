@@ -262,5 +262,16 @@
 			"options": "LMS Organisation",
 			"permlevel": 0
 		}
+	],
+	"Communication": [
+		{
+			"fieldname": "lms_batch_announcement",
+			"fieldtype": "Check",
+			"hidden": 1,
+			"insert_after": "reference_name",
+			"label": "LMS Batch Announcement",
+			"no_copy": 1,
+			"read_only": 1
+		}
 	]
 }

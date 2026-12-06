@@ -77,7 +77,7 @@ import { convertToTitleCase } from '@/utils'
 import { setThemePreference, themePreference } from '@/utils/theme'
 import { usersStore } from '@/stores/user'
 import { useSettings } from '@/stores/settings'
-import { h, computed, watch } from 'vue'
+import { h, computed } from 'vue'
 import { createDialog } from '@/utils/dialogs'
 import FrappeCloudIcon from '@/components/Icons/FrappeCloudIcon.vue'
 import LMSLogo from '@/components/Icons/LMSLogo.vue'
@@ -88,6 +88,7 @@ import { pushSettingsHash } from '@/composables/useSettingsHash'
 import { isV1CloudAdmin } from '@/composables/cloudSettings'
 import { safeUrl } from '@/utils/safeUrl'
 import { openExternal } from '@/utils/openExternal'
+import { redirectToLogin } from '@/utils/login'
 
 const router = useRouter()
 const { logout, branding } = sessionStore()
@@ -104,23 +105,22 @@ const props = defineProps({
 	},
 })
 
+function isSystemUser() {
+	const cookies = new URLSearchParams(document.cookie.split('; ').join('&'))
+	return cookies.get('system_user') === 'yes'
+}
+
 const apps = createResource({
 	url: 'frappe.apps.get_apps',
 	cache: 'apps',
-	// frappe.apps.get_apps is not a guest method: a signed-out visitor gets
-	// a 403 from it, and the app list means nothing to one anyway. The
-	// fetch waits for a session that names a user.
-	auto: false,
+	// frappe.apps.get_apps is not a guest method: a signed-out visitor gets a
+	// 403 from it, and with `block_endpoints` on, so does a signed-in website
+	// user. The app list is only meaningful behind the system_user cookie, so
+	// the resource fetches for nobody else — no eager fetch, no refusal in the
+	// console of a public page.
+	auto: isSystemUser(),
 	transform: (data) => [deskApp(), ...siblingApps(data)],
 })
-
-watch(
-	() => sessionStore().isLoggedIn,
-	(loggedIn) => {
-		if (loggedIn) apps.reload()
-	},
-	{ immediate: true }
-)
 
 function deskApp() {
 	return {
@@ -205,14 +205,7 @@ const userDropdownOptions = computed(() => {
 					icon: 'lucide-layout-grid',
 					label: __('Apps'),
 					submenu: appMenuItems.value,
-					condition: () => {
-						let cookies = new URLSearchParams(
-							document.cookie.split('; ').join('&')
-						)
-						let system_user = cookies.get('system_user')
-						if (system_user === 'yes') return true
-						else return false
-					},
+					condition: isSystemUser,
 				},
 				{
 					icon: 'lucide-settings',
@@ -230,10 +223,7 @@ const userDropdownOptions = computed(() => {
 							icon: 'lucide-arrow-down-to-line',
 							label: __('Import'),
 							onClick: () => {
-								router.push({
-									name: 'DataImportList',
-									query: { step: 'list' },
-								})
+								router.push({ name: 'DataImportList' })
 							},
 						},
 					],
@@ -293,7 +283,7 @@ const userDropdownOptions = computed(() => {
 					icon: 'lucide-log-in',
 					label: __('Log in'),
 					onClick: () => {
-						window.location.href = '/login'
+						redirectToLogin()
 					},
 					condition: () => {
 						return !isLoggedIn

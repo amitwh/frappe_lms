@@ -1,11 +1,8 @@
 /**
  * frappe.apps.get_apps is not a guest method: a signed-out visitor gets a
- * 403 from it. The sidebar's user dropdown built that resource with auto, so
- * every public page - the landing page, a course page - asked for the app
- * list on load and carried the refusal in the browser console. The list is
- * only meaningful to a signed-in user anyway (the Apps menu itself is gated
- * behind the system_user cookie), so the fetch waits for a session that
- * names one.
+ * 403 from it, and with `block_endpoints` on, so does a signed-in website
+ * user. The resource therefore fetches only for a system user, which the
+ * system_user cookie names — the same gate the Apps menu sits behind.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
@@ -93,6 +90,7 @@ beforeEach(() => {
 	setActivePinia(createPinia())
 	mocks.sessionUser = null
 	mocks.resources = {}
+	document.cookie = 'system_user=; max-age=0'
 })
 
 afterEach(() => {
@@ -111,12 +109,26 @@ describe('the apps list behind the user dropdown', () => {
 		expect(apps.reload).not.toHaveBeenCalled()
 	})
 
-	it('fetches the list once a session names a user', () => {
+	it('asks for nothing from a signed-in website user either', () => {
+		// block_endpoints refuses the endpoint to a website user, and the app
+		// list is only rendered behind the system_user cookie — so the fetch
+		// waits for one, and a website user never pays the 403.
 		mocks.sessionUser = 'amith@example.com'
+		document.cookie = 'system_user=no'
 
 		wrapper = mount(UserDropdown, { props: { isCollapsed: false } })
 
 		const apps = mocks.resources['frappe.apps.get_apps']
-		expect(apps.reload).toHaveBeenCalled()
+		expect(apps.fetched).toBe(false)
+	})
+
+	it('fetches the list once the session names a system user', () => {
+		mocks.sessionUser = 'amith@example.com'
+		document.cookie = 'system_user=yes'
+
+		wrapper = mount(UserDropdown, { props: { isCollapsed: false } })
+
+		const apps = mocks.resources['frappe.apps.get_apps']
+		expect(apps.fetched).toBe(true)
 	})
 })
