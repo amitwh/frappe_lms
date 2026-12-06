@@ -306,3 +306,96 @@ class TestOrganisation(BaseTestUtils):
 			with self.subTest(role=role):
 				self.assertIn(role, hooks.user_invitation["allowed_roles"]["System Manager"])
 				self.assertIn(role, hooks.user_invitation["allowed_roles"]["Moderator"])
+
+
+class TestOrganisationScoping(BaseTestUtils):
+	"""An organisation is a client of ConcreteInfo.
+
+	Its contact details and its notes are not every other client's business, so
+	an organisation staff member reads their own organisation only.
+	"""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		hash = frappe.generate_hash(length=6)
+		cls.hash = hash
+
+		cls.admin = cls._create_user(
+			f"org-scope-admin-{hash}@example.com", "Scope", "Admin", ["LMS Organisation Admin"]
+		).name
+		cls.other_admin = cls._create_user(
+			f"org-scope-other-{hash}@example.com", "Scope", "Other", ["LMS Organisation Admin"]
+		).name
+		cls.moderator = cls._create_user(
+			f"org-scope-mod-{hash}@example.com", "Scope", "Mod", ["Moderator"]
+		).name
+
+		cls.org_a = cls._create_organisation(f"ScopeA-{hash}")
+		cls.org_b = cls._create_organisation(f"ScopeB-{hash}")
+
+		frappe.get_doc(
+			{
+				"doctype": "LMS Organisation Member",
+				"organisation": cls.org_a,
+				"member": cls.admin,
+				"role": "Admin",
+				"active": 1,
+			}
+		).insert()
+
+	@classmethod
+	def _create_user(cls, email, first, last, roles):
+		user = frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": first,
+				"last_name": last,
+				"roles": [{"role": role} for role in roles],
+			}
+		).insert()
+		return user
+
+	@classmethod
+	def _create_organisation(cls, name):
+		doc = frappe.get_doc(
+			{
+				"doctype": "LMS Organisation",
+				"organisation_name": name,
+				"contact_email": f"{name.lower()}@example.com",
+				"active": 1,
+			}
+		)
+		doc.insert()
+		return doc.name
+
+	def test_the_organisation_list_is_scoped(self):
+		"""An organisation Admin sees their own organisation and no other."""
+		frappe.set_user(self.admin)
+		names = frappe.get_all("LMS Organisation", pluck="name")
+		self.assertIn(self.org_a, names)
+		self.assertNotIn(self.org_b, names)
+
+	def test_another_organisation_is_not_readable(self):
+		frappe.set_user(self.admin)
+		self.assertFalse(frappe.has_permission("LMS Organisation", "read", doc=self.org_b))
+
+	def test_their_own_organisation_is_readable(self):
+		frappe.set_user(self.admin)
+		self.assertTrue(frappe.has_permission("LMS Organisation", "read", doc=self.org_a))
+
+	def test_another_admins_organisation_is_not_readable(self):
+		frappe.set_user(self.other_admin)
+		self.assertFalse(frappe.has_permission("LMS Organisation", "read", doc=self.org_a))
+
+	def test_a_moderator_sees_every_organisation(self):
+		"""The staff who run the site see all of them."""
+		frappe.set_user(self.moderator)
+		names = frappe.get_all("LMS Organisation", pluck="name")
+		self.assertIn(self.org_a, names)
+		self.assertIn(self.org_b, names)
+
+	def test_a_user_with_no_organisation_sees_none(self):
+		frappe.set_user("Guest")
+		self.assertEqual(frappe.get_all("LMS Organisation", pluck="name"), [])

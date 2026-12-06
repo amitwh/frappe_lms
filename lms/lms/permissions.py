@@ -2390,6 +2390,38 @@ def _organisation_batch_condition(field, user):
 	return field.isin(owned) | field.isin(inherited)
 
 
+def organisation_query_conditions(user=None) -> str:
+	"""An organisation list shows the caller their own organisations only.
+
+	An organisation is a client of ours: its contact details and its notes are
+	not every other client's business. The staff who run the site - a site
+	administrator, a Moderator - see all of them.
+	"""
+	user = user or frappe.session.user
+	if is_site_administrator(user) or "Moderator" in frappe.get_roles(user):
+		return ""
+	organisations = user_organisations(user)
+	if not organisations:
+		return "1 = 0"
+	organisation = frappe.qb.DocType("LMS Organisation")
+	return _render(organisation.name.isin(organisations))
+
+
+def organisation_has_permission(doc, ptype="read", user=None) -> bool:
+	"""An organisation belongs to a client: the people of that organisation read it.
+
+	The counterpart of :func:`organisation_query_conditions`, so a direct read of
+	another organisation's record is refused even though the role carries the
+	read permission.
+	"""
+	user = user or frappe.session.user
+	if is_site_administrator(user) or "Moderator" in frappe.get_roles(user):
+		return True
+
+	name = doc.get("organisation_name") or doc.get("name")
+	return bool(name) and name in user_organisations(user)
+
+
 def organisation_member_query_conditions(user=None) -> str:
 	"""A member list shows the caller the members of their own organisations only."""
 	user = user or frappe.session.user

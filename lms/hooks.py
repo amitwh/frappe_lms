@@ -169,6 +169,7 @@ permission_query_conditions = {
 	"LMS Lesson Answer": "lms.lms.permissions.lesson_answer_query_conditions",
 	"LMS Media Asset": "lms.lms.permissions.asset_query_conditions",
 	"LMS Document Asset": "lms.lms.permissions.asset_query_conditions",
+	"LMS Organisation": "lms.lms.permissions.organisation_query_conditions",
 	"LMS Organisation Member": "lms.lms.permissions.organisation_member_query_conditions",
 }
 
@@ -200,6 +201,7 @@ has_permission = {
 	"LMS Lesson Answer": "lms.lms.permissions.lesson_qa_has_permission",
 	"LMS Media Asset": "lms.lms.permissions.asset_has_permission",
 	"LMS Document Asset": "lms.lms.permissions.asset_has_permission",
+	"LMS Organisation": "lms.lms.permissions.organisation_has_permission",
 	"LMS Organisation Member": "lms.lms.permissions.organisation_member_has_permission",
 }
 
