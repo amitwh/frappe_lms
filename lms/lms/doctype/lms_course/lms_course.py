@@ -11,6 +11,7 @@ from frappe.utils import cint, comma_and, escape_html, flt, today
 
 from lms.lms.branded_mail import send_branded_mail
 from lms.lms.doctype.course_lesson.course_lesson import get_valid_question_count
+from lms.lms.permissions import validate_organisation_field
 
 from ...utils import (
 	generate_slug,
@@ -53,6 +54,16 @@ class LMSCourse(Document):
 		validate_attachable_file(self, "image")
 		self.image = validate_image(self.image)
 		self.validate_card_gradient()
+		self.validate_organisation()
+
+	def validate_organisation(self):
+		"""The organisation of a course may only be set by someone entitled to it, and
+		only onto an organisation that exists and is active.
+
+		A course belongs to an organisation because ConcreteInfo authored it for that
+		client, so only the ConcreteInfo staff may place one there.
+		"""
+		validate_organisation_field(self)
 
 	def validate_published(self):
 		if not self.published:

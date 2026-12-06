@@ -18,7 +18,9 @@ from lms.lms.permissions import (
 	authored_batch_condition,
 	can_author_batch,
 	can_instruct_batch,
+	can_manage_batch,
 	can_use_conferencing_account,
+	can_view_batch,
 	is_site_administrator,
 )
 
@@ -587,16 +589,22 @@ def has_permission(doc, ptype="read", user=None):
 
 	if ptype not in ("read", "select", "print"):
 		# Only the batch's instructors schedule and change its classes; a tagged
-		# evaluator keeps read access below.
-		if not can_instruct_batch(doc.batch_name, user=user):
-			return False
-		# Authorise the stored batch too, or a submitted batch_name moves the class.
+		# evaluator keeps read access below. An organisation Admin schedules the
+		# classes of their own organisation's batches.
 		stored = None if doc.is_new() else frappe.db.get_value("LMS Live Class", doc.name, "batch_name")
-		return not stored or can_instruct_batch(stored, user=user)
+		# Authorise the stored batch too, or a submitted batch_name moves the class.
+		batches = {doc.batch_name, stored} - {None}
+		return all(
+			can_instruct_batch(batch, user=user) or can_manage_batch(batch, user=user) for batch in batches
+		)
 
 	# "Batch Evaluator" keeps its existing blanket read; any other tagged
 	# instructor/evaluator (e.g. Course Creator) is scoped to their own batch.
 	if "Batch Evaluator" in roles or can_author_batch(doc.batch_name, user=user):
+		return True
+
+	# The batch belongs to one of the caller's organisations.
+	if can_view_batch(doc.batch_name, user=user):
 		return True
 
 	return frappe.db.exists(

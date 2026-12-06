@@ -34,6 +34,25 @@ class LMSEnrollment(Document):
 	def validate(self):
 		validate_identity_unchanged(self, IDENTITY_FIELDS)
 		self.enforce_server_managed_fields()
+		self.set_organisation()
+
+	def set_organisation(self):
+		"""The organisation this enrolment belongs to: the batch it came from, else
+		its course.
+
+		Server-set, so a caller cannot point an enrolment at another organisation.
+		It is the tenant the audit trail chains the row on: without it an
+		enrolment made by ConcreteInfo staff for an organisation's batch would
+		land in no tenant at all.
+		"""
+		# Deferred: lms.lms.permissions imports lms.lms.utils, which imports this
+		# module.
+		from lms.lms.permissions import organisation_of_batch, organisation_of_course
+
+		if self.enrollment_from_batch:
+			self.organisation = organisation_of_batch(self.enrollment_from_batch)
+		else:
+			self.organisation = organisation_of_course(self.course)
 
 	def enforce_server_managed_fields(self):
 		"""Revert progress / purchased_certificate to their server-set values for

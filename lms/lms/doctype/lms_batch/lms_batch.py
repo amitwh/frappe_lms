@@ -17,14 +17,20 @@ from pypika.terms import LiteralValue
 from lms.lms.branded_mail import send_branded_mail
 from lms.lms.permissions import (
 	CONFERENCING_ACCOUNT_FIELDS,
+	administered_organisations,
 	administrable_assessment_names,
 	authored_batch_condition,
 	can_author_batch,
 	can_instruct_batch,
+	can_manage_batch,
 	can_use_conferencing_account,
+	can_view_batch,
 	courses_authored_by,
 	evaluator_role_reads_batch,
+	is_concreteinfo_staff,
 	is_site_administrator,
+	organisation_of_course,
+	validate_organisation_field,
 )
 from lms.lms.utils import (
 	delete_discussions,
@@ -62,6 +68,8 @@ class LMSBatch(Document):
 		self.validate_timetable()
 		self.validate_evaluation_end_date()
 		self.validate_conferencing_provider()
+		self.validate_organisation()
+		self.validate_courses_organisation()
 
 	def on_update(self):
 		if self.has_value_changed("published") and self.published:
@@ -304,6 +312,39 @@ class LMSBatch(Document):
 					),
 					frappe.PermissionError,
 				)
+
+	def validate_organisation(self):
+		"""The organisation of a batch may only be set by someone entitled to it, and
+		only onto an organisation that exists and is active."""
+		validate_organisation_field(self)
+
+	def validate_courses_organisation(self):
+		"""A batch's courses may not span two organisations, nor belong to another
+		organisation than the batch's own.
+
+		The rule of ownership is the one in permissions.organisation_of_batch: a
+		batch that names an organisation of its own belongs to that one, one that
+		names none belongs to the organisation of its courses. A course that names
+		no organisation belongs to ConcreteInfo and is open to every organisation,
+		so it does not count here.
+		"""
+		organisations = set()
+		for row in self.courses:
+			organisation = organisation_of_course(row.course)
+			if organisation:
+				organisations.add(organisation)
+
+		if len(organisations) > 1:
+			frappe.throw(
+				_("The courses of this batch belong to more than one organisation."),
+				frappe.ValidationError,
+			)
+
+		if self.organisation and organisations and self.organisation not in organisations:
+			frappe.throw(
+				_("The courses of this batch belong to another organisation."),
+				frappe.ValidationError,
+			)
 
 	def validate_instructor_changes(self):
 		"""An evaluator may edit the batch, but listing themselves as its instructor
@@ -723,10 +764,19 @@ def has_permission(doc, ptype="read", user=None):
 		return True
 
 	if ptype not in ("read", "select", "print"):
-		# A new batch has no tags yet; creation stays governed by the DocPerm grant.
-		return doc.is_new() or can_author_batch(doc.name, user=user)
+		# A new batch has no tags yet; who may start one is decided by the
+		# organisation it names.
+		if doc.is_new():
+			return can_start_batch(doc, user=user)
+		# An organisation Admin runs the batches of their own organisation.
+		return can_author_batch(doc.name, user=user) or can_manage_batch(doc.name, user=user)
 
 	if can_author_batch(doc.name, user=user):
+		return True
+
+	# The batch belongs to an organisation the caller is part of: their own
+	# organisation's batch, whether or not it is published.
+	if can_view_batch(doc.name, user=user):
 		return True
 
 	is_enrolled = frappe.db.exists("LMS Batch Enrollment", {"batch": doc.name, "member": user})
@@ -738,6 +788,21 @@ def has_permission(doc, ptype="read", user=None):
 		return True
 
 	return False
+
+
+def can_start_batch(doc, *, user=None) -> bool:
+	"""Who may start a batch: the ConcreteInfo staff, and an organisation Admin who
+	names one of the organisations they administer.
+
+	A batch that names no organisation belongs to ConcreteInfo, so an organisation
+	Admin may not start one: it would sit outside their reach and inside everyone
+	else's.
+	"""
+	user = user or frappe.session.user
+	if is_concreteinfo_staff(user):
+		return True
+	organisation = doc.get("organisation")
+	return bool(organisation) and organisation in administered_organisations(user)
 
 
 def get_permission_query_conditions(user=None):

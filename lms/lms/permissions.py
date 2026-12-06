@@ -225,7 +225,7 @@ def authored_batch_condition(field, user: str):
 	or one that belongs to one of `user`'s organisations.
 	Two IN subqueries rather than a UNION, which MariaDB rejects inside IN."""
 	condition = field.isin(_taught("LMS Batch", user)) | field.isin(_evaluator_batches(user))
-	organisation = _organisation_batch_condition(field, user)
+	organisation = organisation_batch_condition(field, user)
 	if organisation is not None:
 		condition = condition | organisation
 	return condition
@@ -280,6 +280,15 @@ def course_record_has_permission(doc, ptype="read", user=None) -> bool:
 		# The learner's own row. DocPerm still decides whether they may write it.
 		return True
 
+	if (
+		member_field
+		and can_view_learner(source.get(member_field), user=user)
+		and doc.get(member_field) == source.get(member_field)
+	):
+		# A learner of one of the caller's organisations: their progress, their
+		# watch durations and their reviews are the caller's to observe.
+		return True
+
 	course = source.get("course") if stored else _course_of_new_record(doc)
 	if not course and doc.is_new():
 		# Let _validate_mandatory refuse it with a friendlier message.
@@ -329,6 +338,10 @@ def course_record_query_conditions(user=None, doctype=None) -> str:
 		.where((instructor.instructor == member) & (instructor.parenttype == "LMS Course"))
 	)
 	condition = Bracket((getattr(record, member_field) == member) | record.course.isin(taught))
+	learners = organisation_learners(user)
+	if learners:
+		# The records of the learners of the caller's organisations: theirs to observe.
+		condition = condition | getattr(record, member_field).isin(learners)
 	return _render(condition)
 
 
@@ -345,6 +358,8 @@ def enrollment_has_permission(doc, ptype="read", user=None) -> bool:
 		else frappe.db.get_value(doc.doctype, doc.name, "enrollment_from_batch")
 	)
 	if batch and doc.get("enrollment_from_batch") == batch and can_author_batch(batch, user=user):
+		return True
+	if ptype in ("create", "write", "delete") and can_manage_learner_enrollment(doc, user=user):
 		return True
 	return course_record_has_permission(doc, ptype, user)
 
@@ -1589,6 +1604,10 @@ def _assessment_submission_query_conditions(doctype: str, user: str | None = Non
 	)
 	for reviewable in _reviewable_submissions(doctype, assessment_doctype, field, user):
 		condition = condition | submission.name.isin(reviewable)
+	learners = organisation_learners(user)
+	if learners:
+		# The submissions of the learners of the caller's organisations.
+		condition = condition | submission.member.isin(learners)
 	return _render(Bracket(condition))
 
 
@@ -1782,6 +1801,10 @@ def assessment_submission_has_permission(doc, ptype: str | None = None, user: st
 	if not stored:
 		return False
 	if stored.member == user and doc.get("member") == user:
+		return True
+	if can_view_learner(stored.member, user=user) and doc.get("member") == stored.member:
+		# A learner of one of the caller's organisations: their quiz and assignment
+		# results are the caller's to observe.
 		return True
 	if not stored.get(field):
 		return False
@@ -2215,6 +2238,10 @@ ORGANISATION_ROLES = (ORGANISATION_ADMIN_ROLE, ORGANISATION_SUPERVISOR_ROLE)
 ORGANISATION_ADMIN = "Admin"
 ORGANISATION_SUPERVISOR = "Supervisor"
 
+# The ConcreteInfo staff who run the LMS for us: they place courses and batches
+# in an organisation on a client's behalf, so they may name any organisation.
+CONCRETEINFO_STAFF_ROLES = ("Moderator", "Course Creator", "Batch Evaluator")
+
 
 def organisation_memberships(user=None) -> list:
 	"""The user's active membership rows: organisation, role, window and creation,
@@ -2274,6 +2301,65 @@ def is_organisation_admin(user=None) -> bool:
 def is_organisation_supervisor(user=None) -> bool:
 	"""The user supervises at least one organisation."""
 	return any(row.role == ORGANISATION_SUPERVISOR for row in organisation_memberships(user))
+
+
+def administered_organisations(user=None) -> list[str]:
+	"""The organisations the user administers: an Admin membership row each."""
+	return sorted(
+		{row.organisation for row in organisation_memberships(user) if row.role == ORGANISATION_ADMIN}
+	)
+
+
+def _members_of(organisations) -> list[str]:
+	"""The active members of these organisations, their window honoured."""
+	if not organisations:
+		return []
+	rows = frappe.get_all(
+		"LMS Organisation Member",
+		filters={"organisation": ("in", list(organisations)), "active": 1},
+		fields=["member", "from_date", "to_date"],
+	)
+	today = getdate()
+	return sorted(
+		{
+			row.member
+			for row in rows
+			if not (row.from_date and row.from_date > today) and not (row.to_date and row.to_date < today)
+		}
+	)
+
+
+def organisation_learners(user=None) -> list[str]:
+	"""The people of the organisations the user belongs to: their learners.
+
+	Both roles count. A Supervisor observes the people of their organisation, so
+	their records are in their reach just as an Admin's are.
+	"""
+	return _members_of(user_organisations(user))
+
+
+def administered_learners(user=None) -> list[str]:
+	"""The people of the organisations the user administers."""
+	return _members_of(administered_organisations(user))
+
+
+def can_view_learner(member: str | None, *, user: str | None = None) -> bool:
+	"""The caller observes this learner: they belong to one of the caller's organisations."""
+	user = user or frappe.session.user
+	return bool(member) and member in organisation_learners(user)
+
+
+def can_manage_learner(member: str | None, *, user: str | None = None) -> bool:
+	"""The caller administers this learner: they belong to one of the organisations
+	the caller administers. A Supervisor observes a learner but changes nothing."""
+	user = user or frappe.session.user
+	return bool(member) and member in administered_learners(user)
+
+
+def can_view_organisation(organisation: str | None, *, user: str | None = None) -> bool:
+	"""The caller belongs to this organisation, in either role."""
+	user = user or frappe.session.user
+	return bool(organisation) and organisation in user_organisations(user)
 
 
 def organisation_of_course(course: str | None) -> str | None:
@@ -2341,6 +2427,200 @@ def _organisation_of(batch_or_course) -> str | None:
 	return None
 
 
+def can_manage_batch(batch: str | None, *, user: str | None = None) -> bool:
+	"""The user administers the organisation that owns this batch, so they may run it."""
+	user = user or frappe.session.user
+	organisation = organisation_of_batch(batch)
+	if not organisation:
+		return False
+	return organisation_role_of(user, organisation) == ORGANISATION_ADMIN
+
+
+def can_view_batch(batch: str | None, *, user: str | None = None) -> bool:
+	"""The user belongs to the organisation that owns this batch, so they may read it."""
+	user = user or frappe.session.user
+	organisation = organisation_of_batch(batch)
+	if not organisation:
+		return False
+	return can_view_organisation(organisation, user=user)
+
+
+def organisation_batch_names(user=None) -> list[str]:
+	"""The names of the batches that belong to the organisations the user administers.
+
+	The same rule as :func:`organisation_of_batch`: a batch that names an
+	organisation of its own belongs to that one, one that names none belongs to
+	the organisation of its courses.
+	"""
+	organisations = administered_organisations(user)
+	if not organisations:
+		return []
+	batch = frappe.qb.DocType("LMS Batch")
+	condition = organisation_batch_condition(batch.name, user, organisations=organisations)
+	return frappe.qb.from_(batch).select(batch.name).where(condition).run()
+
+
+def organisation_of_enrollment(enrollment: str | None) -> str | None:
+	"""The organisation an enrolment belongs to: the batch it came from, else its course."""
+	if not isinstance(enrollment, str) or not enrollment:
+		return None
+	row = frappe.db.get_value("LMS Enrollment", enrollment, ["course", "enrollment_from_batch"], as_dict=True)
+	if not row:
+		return None
+	if row.enrollment_from_batch:
+		return organisation_of_batch(row.enrollment_from_batch)
+	return organisation_of_course(row.course)
+
+
+def can_manage_batch_roster(batch: str | None, member: str | None, *, user: str | None = None) -> bool:
+	"""The caller may add this member to this batch, or take them out again: they
+	administer the organisation that owns the batch, and the member is one of
+	their people.
+
+	A Supervisor observes a roster and changes nothing.
+	"""
+	user = user or frappe.session.user
+	if not can_manage_batch(batch, user=user):
+		return False
+	return can_manage_learner(member, user=user)
+
+
+def can_view_batch_roster(batch: str | None, *, user: str | None = None) -> bool:
+	"""The caller may read this batch's roster: they belong to the organisation
+	that owns the batch."""
+	user = user or frappe.session.user
+	return can_view_batch(batch, user=user)
+
+
+def can_manage_learner_enrollment(doc, *, user: str | None = None) -> bool:
+	"""The caller may enrol this person in this course, or take them out again: they
+	administer the organisation that owns the course, and the person is one of
+	their people.
+
+	A saved row is judged by its stored member and course, so a save cannot move
+	an enrolment into a course or a person the caller may not touch.
+	"""
+	user = user or frappe.session.user
+	if not administered_organisations(user):
+		return False
+
+	if doc.is_new():
+		member, course = doc.get("member"), doc.get("course")
+	else:
+		stored = frappe.db.get_value(doc.doctype, doc.name, ["member", "course"], as_dict=True)
+		if not stored:
+			return False
+		member, course = stored.member, stored.course
+		if doc.get("member") != member or doc.get("course") != course:
+			return False
+
+	if not can_manage_learner(member, user=user):
+		return False
+	organisation = organisation_of_course(course)
+	return bool(organisation) and organisation in administered_organisations(user)
+
+
+def can_issue_organisation_certificate(doc, *, user: str | None = None) -> bool:
+	"""The caller may issue this certificate: they administer the organisation that
+	owns the batch it comes from, and the person it certifies is one of their
+	people.
+
+	A Supervisor observes the certificates and issues none.
+	"""
+	user = user or frappe.session.user
+	if not administered_organisations(user):
+		return False
+	member = doc.get("member")
+	batch = doc.get("batch_name")
+	if not member or not batch:
+		return False
+	if not can_manage_learner(member, user=user):
+		return False
+	return can_manage_batch(batch, user=user)
+
+
+def is_concreteinfo_staff(user=None) -> bool:
+	"""The staff who run the LMS for ConcreteInfo: a site administrator, a Moderator,
+	a Course Creator or a Batch Evaluator.
+
+	They place courses and batches in an organisation on a client's behalf, so
+	they may name any organisation.
+	"""
+	user = user or frappe.session.user
+	if is_site_administrator(user):
+		return True
+	return bool(set(CONCRETEINFO_STAFF_ROLES) & set(frappe.get_roles(user)))
+
+
+def can_set_organisation(organisation: str | None, *, user: str | None = None) -> bool:
+	"""The user may put a document in this organisation.
+
+	ConcreteInfo staff may name any organisation. An organisation Admin may name
+	only one they administer.
+	"""
+	user = user or frappe.session.user
+	if not organisation:
+		return True
+	if is_concreteinfo_staff(user):
+		return True
+	return organisation_role_of(user, organisation) == ORGANISATION_ADMIN
+
+
+def validate_organisation_field(doc, *, user=None) -> None:
+	"""The `organisation` field of a course or a batch may only be set by someone
+	entitled to it, and only onto an organisation that exists and is active.
+
+	ConcreteInfo staff may name any organisation, and may move a document from
+	one organisation to another. An organisation Admin may name one they
+	administer, but may not move a document: a document that names an
+	organisation belongs to it, and the people who run that organisation are the
+	ones who decide where it goes.
+	"""
+	user = user or frappe.session.user
+	organisation = doc.get("organisation")
+	stored = None if doc.is_new() else frappe.db.get_value(doc.doctype, doc.name, "organisation")
+
+	if organisation:
+		if not frappe.db.exists("LMS Organisation", organisation):
+			frappe.throw(
+				_("Organisation {0} does not exist.").format(frappe.bold(organisation)),
+				frappe.ValidationError,
+			)
+		if not frappe.db.get_value("LMS Organisation", organisation, "active"):
+			frappe.throw(
+				_("Organisation {0} is not active.").format(frappe.bold(organisation)),
+				frappe.ValidationError,
+			)
+
+	if is_concreteinfo_staff(user):
+		return
+
+	if not organisation:
+		if stored:
+			frappe.throw(
+				_("You cannot remove the organisation of this {0}.").format(_(doc.doctype)),
+				frappe.PermissionError,
+			)
+		if doc.is_new() and administered_organisations(user):
+			frappe.throw(
+				_("Choose the organisation this {0} belongs to.").format(_(doc.doctype)),
+				frappe.PermissionError,
+			)
+		return
+
+	if organisation_role_of(user, organisation) != ORGANISATION_ADMIN:
+		frappe.throw(
+			_("You are not allowed to set the organisation of this {0}.").format(_(doc.doctype)),
+			frappe.PermissionError,
+		)
+
+	if stored and stored != organisation:
+		frappe.throw(
+			_("You cannot move this {0} to another organisation.").format(_(doc.doctype)),
+			frappe.PermissionError,
+		)
+
+
 def organisation_member_filter(user=None) -> dict:
 	"""A frappe.get_all filter that keeps LMS Organisation Member rows to the
 	caller's own organisations."""
@@ -2356,15 +2636,18 @@ def _organisation_course_condition(user):
 	return course.organisation.isin(organisations)
 
 
-def _organisation_batch_condition(field, user):
+def organisation_batch_condition(field, user, organisations=None):
 	"""qb: the batches owned by one of `user`'s organisations, matched by name so the
 	caller's column decides the table -- a batch enrolment names a batch too.
 
 	A batch that names an organisation of its own belongs to that one; one that
 	names none belongs to the organisation of its courses. The two branches do not
 	overlap, so this answers the same question as :func:`organisation_of_batch`.
+
+	`organisations` narrows the answer to a named set -- the ones the user
+	administers, rather than the ones they belong to.
 	"""
-	organisations = user_organisations(user)
+	organisations = user_organisations(user) if organisations is None else organisations
 	if not organisations:
 		return None
 

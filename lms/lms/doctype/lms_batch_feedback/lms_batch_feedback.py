@@ -4,12 +4,19 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.query_builder import Case
+from frappe.query_builder import Bracket, Case
 from frappe.query_builder.functions import Avg, Count, NullIf, Sum
 from frappe.utils import cint, flt
+from pypika.terms import LiteralValue
 
 from lms.lms.feedback import LATEST_COMMENTS, is_low_rating
-from lms.lms.permissions import validate_filed_for_self
+from lms.lms.permissions import (
+	can_view_batch,
+	can_view_learner,
+	is_site_administrator,
+	organisation_batch_condition,
+	validate_filed_for_self,
+)
 
 RATING_FIELDS = ("content", "instructors", "value")
 
@@ -28,6 +35,42 @@ class LMSBatchFeedback(Document):
 				frappe.PermissionError,
 				title=_("Not enrolled in batch"),
 			)
+
+
+def has_permission(doc, ptype="read", user=None):
+	"""The feedback on a batch belongs to the batch: the person who gave it reads
+	and changes their own row, and the organisation that runs the batch reads the
+	whole of it.
+
+	A Supervisor observes; only the person who gave the feedback changes it.
+	"""
+	user = user or frappe.session.user
+	roles = frappe.get_roles(user)
+	if is_site_administrator(user) or "Moderator" in roles or "Batch Evaluator" in roles:
+		return True
+
+	if doc.get("member") == user:
+		return True
+
+	if ptype in ("read", "select", "print"):
+		return can_view_batch(doc.get("batch"), user=user) or can_view_learner(doc.get("member"), user=user)
+
+	return False
+
+
+def get_permission_query_conditions(user=None):
+	"""List-read counterpart of :func:`has_permission`, as SQL."""
+	user = user or frappe.session.user
+	roles = frappe.get_roles(user)
+	if is_site_administrator(user) or "Moderator" in roles or "Batch Evaluator" in roles:
+		return ""
+
+	feedback = frappe.qb.DocType("LMS Batch Feedback")
+	condition = Bracket(feedback.member == LiteralValue(frappe.db.escape(user)))
+	batches = organisation_batch_condition(feedback.batch, user)
+	if batches is not None:
+		condition = condition | batches
+	return condition.get_sql(with_namespace=True, quote_char="`" if frappe.db.db_type == "mariadb" else '"')
 
 
 def feedback_summary(batch: str) -> dict:

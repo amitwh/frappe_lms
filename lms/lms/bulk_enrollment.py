@@ -223,10 +223,15 @@ def parse_linked_payments(linked: dict | str | None) -> dict[str, str]:
 
 def can_enroll_others(doctype: str, docname: str) -> bool:
 	if doctype == "LMS Course":
-		return can_author_course(docname)
+		return can_author_course(docname) or can_manage_organisation(docname)
 	if doctype == "LMS Batch":
 		roles = frappe.get_roles()
-		return "Moderator" in roles or "Batch Evaluator" in roles or can_author_batch(docname)
+		return (
+			"Moderator" in roles
+			or "Batch Evaluator" in roles
+			or can_author_batch(docname)
+			or can_manage_batch(docname)
+		)
 	return False
 
 
@@ -234,7 +239,7 @@ def can_record_payments(doctype: str, docname: str) -> bool:
 	if doctype == "LMS Course":
 		return can_author_course(docname)
 	if doctype == "LMS Batch":
-		return can_author_batch(docname)
+		return can_author_batch(docname) or can_manage_batch(docname)
 	return False
 
 

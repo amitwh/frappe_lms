@@ -16,7 +16,16 @@ from lms.lms.doctype.lms_enrollment.lms_enrollment import (
 	validate_identity_unchanged,
 )
 from lms.lms.locking import locked_count
-from lms.lms.permissions import authored_batch_condition, can_author_batch, is_site_administrator
+from lms.lms.permissions import (
+	authored_batch_condition,
+	can_author_batch,
+	can_manage_batch,
+	can_manage_batch_roster,
+	can_view_batch_roster,
+	can_view_learner,
+	is_site_administrator,
+	organisation_of_batch,
+)
 from lms.lms.utils import has_moderator_role
 
 # Roles that keep today's blanket access: every row, every ptype.
@@ -59,6 +68,16 @@ class LMSBatchEnrollment(Document):
 		self.validate_payment()
 		self.validate_self_enrollment()
 		self.validate_course_enrollment()
+		self.set_organisation()
+
+	def set_organisation(self):
+		"""The organisation this enrolment belongs to, taken from its batch.
+
+		Server-set, so a caller cannot point an enrolment at another organisation.
+		It is the tenant the audit trail chains the row on: the batch's own
+		organisation, or the one the batch inherits from its courses.
+		"""
+		self.organisation = organisation_of_batch(self.batch)
 
 	def validate_owner(self):
 		if self.flags.via_payment and self.is_new():
@@ -74,6 +93,10 @@ class LMSBatchEnrollment(Document):
 		# Scoped, unlike the two roles above: a Course Creator may only enrol
 		# members into a batch they are actually tagged an instructor/evaluator on.
 		if can_author_batch(self.batch):
+			return
+		# An organisation Admin enrols their own people into their own
+		# organisation's batches.
+		if can_manage_batch_roster(self.batch, self.member):
 			return
 
 		frappe.throw(
@@ -110,9 +133,10 @@ class LMSBatchEnrollment(Document):
 
 	def can_skip_payment(self):
 		"""Only a site admin or Moderator enrolls themselves without paying. The
-		batch's tagged instructors and evaluators may also enroll others free."""
+		batch's tagged instructors and evaluators may also enroll others free, and
+		so may the Admin of the organisation the batch belongs to: they run it."""
 		if self.owner != self.member:
-			return can_author_batch(self.batch)
+			return can_author_batch(self.batch) or can_manage_batch(self.batch)
 		return is_site_administrator() or bool(has_moderator_role())
 
 	def validate_duplicate_members(self):
@@ -253,19 +277,42 @@ def has_permission(doc, ptype="read", user=None):
 		# Whether this batch actually allows it is validate()'s decision.
 		if doc.get("member") == user:
 			return True
+		if can_manage_batch_roster(doc.get("batch"), doc.get("member"), user=user):
+			return True
 		return can_author_batch(doc.get("batch"), user=user)
 
 	stored = frappe.db.get_value(doc.doctype, doc.name, ["batch", "member"], as_dict=True)
 	if not stored:
 		return False
 
-	if ptype in ("read", "select", "print") and stored.member == user and doc.get("member") == user:
-		return True
+	if ptype in ("read", "select", "print"):
+		if stored.member == user and doc.get("member") == user:
+			return True
+		# The roster of a batch of one of the caller's organisations, and the rows
+		# of the caller's own learners.
+		if can_view_batch_roster(stored.batch, user=user):
+			return True
+		if can_view_learner(stored.member, user=user):
+			return True
+		return False
 
 	# Both the stored and the submitted batch, or a save could move the row out
 	# of its owner's reach by repointing it at a batch they don't author.
 	batches = {stored.batch, doc.get("batch")} - {None}
-	return all(can_author_batch(batch, user=user) for batch in batches)
+	if all(can_author_batch(batch, user=user) for batch in batches):
+		return True
+
+	# An organisation Admin enrols their own people into their own organisation's
+	# batches, and takes them out again. The saved row may not move to another
+	# batch or to another member on the way.
+	if (
+		doc.get("batch") == stored.batch
+		and doc.get("member") == stored.member
+		and can_manage_batch_roster(stored.batch, stored.member, user=user)
+	):
+		return True
+
+	return False
 
 
 def get_permission_query_conditions(user=None):

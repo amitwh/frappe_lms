@@ -11,7 +11,16 @@ from frappe.utils import flt, nowdate
 from pypika import Case
 
 from lms.lms.branded_mail import send_branded_mail
-from lms.lms.permissions import can_author_batch, can_author_course, is_site_administrator
+from lms.lms.permissions import (
+	can_author_batch,
+	can_author_course,
+	can_issue_organisation_certificate,
+	can_view_learner,
+	is_site_administrator,
+	organisation_learners,
+	organisation_of_batch,
+	organisation_of_course,
+)
 from lms.lms.utils import get_course_progress, get_evaluator
 
 
@@ -25,6 +34,21 @@ class LMSCertificate(Document):
 		):
 			self.validate_criteria()
 		self.validate_duplicate_certificate()
+		self.set_organisation()
+
+	def set_organisation(self):
+		"""The organisation this certificate belongs to: the batch it comes from,
+		else its course.
+
+		Server-set, so a caller cannot point a certificate at another organisation.
+		It is the tenant the audit trail chains the row on: without it a
+		certificate issued by ConcreteInfo staff for an organisation's batch would
+		land in no tenant at all.
+		"""
+		if self.batch_name:
+			self.organisation = organisation_of_batch(self.batch_name)
+		else:
+			self.organisation = organisation_of_course(self.course)
 
 	def autoname(self):
 		self.name = make_autoname("hash", self.doctype)
@@ -390,8 +414,13 @@ def has_permission(doc, ptype="read", user=None):
 	if ptype in ("read", "select", "print"):
 		if "Course Creator" in roles or "Batch Evaluator" in roles:
 			return True
+		# The certificates of the learners of the caller's organisation.
+		if can_view_learner(doc.member, user=user):
+			return True
 		# A learner reads their own certificate before it is published, whoever issued it.
 		return doc.member == user or bool(doc.published)
+	if ptype == "create" and can_issue_organisation_certificate(doc, user=user):
+		return True
 	if "Course Creator" in roles and is_course_or_batch_author(doc, ptype, user):
 		return True
 	return "Batch Evaluator" in roles and is_assigned_evaluator(doc, ptype, user)
@@ -468,7 +497,11 @@ def get_permission_query_conditions(user):
 	roles = frappe.get_roles(user)
 	if "Moderator" in roles or "Course Creator" in roles or "Batch Evaluator" in roles:
 		return None
-	return """(`tabLMS Certificate`.published = 1)"""
+	learners = organisation_learners(user)
+	if not learners:
+		return """(`tabLMS Certificate`.published = 1)"""
+	# The certificates of the learners of the caller's organisation, published or not.
+	return f"""(`tabLMS Certificate`.published = 1 or `tabLMS Certificate`.member in {frappe.db.escape(learners)})"""
 
 
 def on_doctype_update():
