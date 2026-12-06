@@ -18,6 +18,7 @@
   "start_time",
   "end_time",
   "timezone",
+  "organisation",
   "section_break_wuxt",
   "seat_count",
   "column_break_uamg",
@@ -324,6 +325,14 @@
    "fieldtype": "Data",
    "label": "Timezone",
    "reqd": 1
+  },
+  {
+   "fieldname": "organisation",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Organisation",
+   "options": "LMS Organisation"
   },
   {
    "fieldname": "instructors",
