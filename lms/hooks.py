@@ -6,11 +6,11 @@ app_name = "frappe_lms"
 app_title = "Learning"
 app_publisher = "Frappe"
 app_description = "Open Source Learning Management System built with Frappe Framework"
-app_icon_url = "/assets/lms/images/lms-logo.png"
-app_icon_title = "Learning"
+app_icon_url = "/assets/lms/homepage/assets/round-icon-192.png"
+app_icon_title = "ConcreteInfo LMS"
 app_icon_route = "/lms"
 app_color = "grey"
-app_email = "jannat@frappe.io"
+app_email = "services@concreteinfo.in"
 app_license = "AGPL"
 required_apps = ["frappe/payments"]
 
@@ -463,3 +463,12 @@ default_mail_footer = [
 	'<div style="color: #6b7280;">ConcreteInfo — technical training in concrete technology, QA/QC and site practice</div>',
 	'<div style="color: #6b7280;"><a href="mailto:services@concreteinfo.in" style="color: #e5461f;">services@concreteinfo.in</a> &nbsp;&middot;&nbsp; +91 99309 54848</div>',
 ]
+
+# A Notification template puts a document's fields into a mail body, and Frappe's Jinja does
+# not escape them. The `sanitize_html` filter is for the rich-text field: it reduces the
+# markup to an allowlist. Plain-text fields use Jinja's own `| e`.
+jinja_hooks = {
+	"filters": {
+		"sanitize_html": "lms.lms.branded_mail.sanitize_html_text",
+	}
+}

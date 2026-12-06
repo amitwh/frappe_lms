@@ -468,7 +468,7 @@ def send_job_application_email(application: str, subject: str, message: str):
 		recipients=[row.user],
 		sender=frappe.session.user,
 		subject=subject,
-		content=branded_body(message),
+		content=branded_body(message, is_html=True),
 		communication=communication["name"],
 		expose_recipients="header",
 		# The applicant's reply belongs to the employer, not to our support desk.
@@ -2119,7 +2119,7 @@ def _send_batch_announcement(batch: str, subject: str, content: str, reply_to: s
 		recipients=[reply_to],
 		bcc=members,
 		subject=subject,
-		content=branded_body(content),
+		content=branded_body(content, is_html=True),
 		communication=communication["name"],
 		expose_recipients="header",
 		# The author chose this address for replies, so a learner's reply
@@ -2812,11 +2812,15 @@ def send_contact_us_email(subject: str, content: str) -> str:
 		}
 	).insert(ignore_permissions=True)
 
-	# Built from the stored copy, which Communication sanitizes on save, rather
-	# than from the request. The record keeps its `src` URLs, so it still
-	# renders in Desk once the files below are attached to it; only the outgoing
-	# message carries `embed`. Same split as Helpdesk's HD Ticket.
-	body, inline_images = prepare_inline_images(communication.content)
+	# Built from the stored copy rather than from the request. Communication does not
+	# sanitise what it stores, so `branded_body` does it here - and the record keeps
+	# its `src` URLs, so it still renders in Desk once the files below are attached
+	# to it; only the outgoing message carries `embed`.
+	# The body is sanitised inside `branded_body`, and the site images are turned into
+	# `embed` references afterwards. The order matters: the allowlist has no `embed`
+	# attribute, so sanitising after that step would strip the images out of the mail.
+	body = branded_body(communication.content, is_html=True)
+	body, inline_images = prepare_inline_images(body)
 	for image in inline_images:
 		attach_file_to_doc(image["filename"], "Communication", communication.name)
 
@@ -2824,7 +2828,7 @@ def send_contact_us_email(subject: str, content: str) -> str:
 		recipients=[recipient],
 		sender=frappe.session.user,
 		subject=subject,
-		content=branded_body(body),
+		content=body,
 		inline_images=inline_images,
 		communication=communication.name,
 		message_id=message_id,

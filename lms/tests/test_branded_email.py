@@ -241,3 +241,78 @@ class TestBrandedMail(BaseTestUtils):
 
 	def test_the_wordmark_path_matches_the_brand(self):
 		self.assertEqual(branding()["logo_path"], WORDMARK_PATH)
+
+
+class TestUntrustedContent(BaseTestUtils):
+	"""A mail body is written by a learner, an instructor or an applicant.
+
+	Frappe's Jinja does not escape what it renders, and `Communication` does not
+	sanitise what it stores, so the app has to do both itself: plain text is
+	escaped and rich text is reduced to an allowlist.
+	"""
+
+	HOSTILE = '<script>alert("x")</script><img src=x onerror="alert(1)">'
+
+	def test_a_plain_text_body_is_escaped(self):
+		"""The default is plain text, so the markup cannot run."""
+		html = branded_body(self.HOSTILE)
+		self.assertNotIn("<script>", html)
+		self.assertNotIn("onerror=", html)
+		self.assertIn("&lt;script&gt;", html)
+
+	def test_rich_text_is_reduced_to_an_allowlist(self):
+		html = branded_body(
+			"<p>Hello</p><script>alert('x')</script><iframe src='http://x'></iframe>", is_html=True
+		)
+		self.assertIn("<p>Hello</p>", html)
+		self.assertNotIn("<script>", html)
+		self.assertNotIn("<iframe", html)
+
+	def test_rich_text_keeps_its_images(self):
+		"""The images a learner attaches must survive the sanitising."""
+		html = branded_body('<p>See this</p><img src="/files/picture.png" alt="a">', is_html=True)
+		self.assertIn('src="/files/picture.png"', html)
+
+	def test_the_job_alert_escapes_its_plain_fields(self):
+		"""A job poster writes the company name, and every subscriber reads it."""
+		template = read(
+			os.path.join(PACKAGE_DIR, "job", "notification", "new_job_alert", "new_job_alert.html")
+		)
+		self.assertIn("{{ doc.company_name | e }}", template)
+		self.assertIn("{{ doc.job_title | e }}", template)
+		self.assertIn("{{ doc.location | e }}", template)
+		self.assertNotIn("{{ doc.company_name }}", template)
+
+	def test_the_job_alert_sanitises_its_rich_field(self):
+		template = read(
+			os.path.join(PACKAGE_DIR, "job", "notification", "new_job_alert", "new_job_alert.html")
+		)
+		self.assertIn("{{ doc.description | sanitize_html }}", template)
+
+	def test_a_hostile_job_alert_does_not_carry_markup(self):
+		rendered = frappe.render_template(
+			read(os.path.join(PACKAGE_DIR, "job", "notification", "new_job_alert", "new_job_alert.html")),
+			{
+				"doc": frappe._dict(
+					company_name='<script>alert("x")</script>',
+					job_title="A title",
+					location="A place",
+					description="<p>A description</p><script>alert('y')</script>",
+				)
+			},
+		)
+		self.assertNotIn("<script>", rendered)
+		self.assertNotIn("alert(", rendered)
+		self.assertIn("A description", rendered)
+
+	def test_the_sanitising_filter_is_registered(self):
+		"""The Notification template needs the filter to exist."""
+		hooks = read(HOOKS_FILE)
+		self.assertIn("jinja_hooks", hooks)
+		self.assertIn("lms.lms.branded_mail.sanitize_html_text", hooks)
+
+	def test_the_filter_reduces_markup_to_an_allowlist(self):
+		from lms.lms.branded_mail import sanitize_html_text
+
+		self.assertNotIn("<script>", sanitize_html_text("<p>ok</p><script>alert('x')</script>"))
+		self.assertIn("<p>ok</p>", sanitize_html_text("<p>ok</p><script>alert('x')</script>"))

@@ -10,11 +10,11 @@
 <p>{{ _("Hey,") }}</p>
 <p>{{ _("A new job opportunity has been created.") }}</p>
 <br>
-<p><b>{{ _("Company:") }}</b> {{ doc.company_name }}</p>
-<p><b>{{ _("Job Title:") }}</b> {{ doc.job_title }}</p>
-<p><b>{{ _("Job Location:") }}</b> {{ doc.location }}</p>
+<p><b>{{ _("Company:") }}</b> {{ doc.company_name | e }}</p>
+<p><b>{{ _("Job Title:") }}</b> {{ doc.job_title | e }}</p>
+<p><b>{{ _("Job Location:") }}</b> {{ doc.location | e }}</p>
 <br>
-<p>{{ doc.description }}</p>
+<p>{{ doc.description | sanitize_html }}</p>
 <br>
 <p>{{ _("Find all the posted jobs") }} <a href="{{ frappe.utils.get_url() }}/app/job-opportunity" style="color: #e5461f; text-decoration: none;">{{ _("here") }}</a>.</p>
 </td>

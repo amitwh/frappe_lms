@@ -7,11 +7,13 @@ send site. `send_branded_mail` is the entry point the app's send sites use;
 and so cannot pick a wrapper of their own.
 """
 
+import html
 import os
 
 import frappe
 from frappe import _
 from frappe.utils import get_url
+from frappe.utils.html_utils import sanitize_html
 
 BRAND_NAME = "ConcreteInfo"
 BRAND_COLOUR = "#e5461f"
@@ -89,12 +91,22 @@ def publish_wordmark() -> str:
 	if not content:
 		return WORDMARK_PATH
 
+	temporary = None
 	try:
 		os.makedirs(os.path.dirname(target), exist_ok=True)
-		with open(target, "wb") as handle:
+		# Write beside the target and rename it into place: a mail that is being
+		# sent at this very moment must not be able to read a half-written image.
+		temporary = f"{target}.{os.getpid()}.tmp"
+		with open(temporary, "wb") as handle:
 			handle.write(content)
+		os.replace(temporary, target)
 	except OSError:
 		frappe.log_error(title="Could not publish the ConcreteInfo wordmark for email")
+		if temporary:
+			try:
+				os.remove(temporary)
+			except OSError:
+				pass
 	return WORDMARK_PATH
 
 
@@ -173,22 +185,31 @@ def branded_footer_lines() -> list[str]:
 	]
 
 
-def branded_body(content: str) -> str:
+def branded_body(content: str, *, is_html: bool = False) -> str:
 	"""A complete branded mail, for the places that cannot choose a wrapper.
 
 	`Communication`'s own mailer always uses Frappe's standard wrapper, so the
 	masthead and the footer have to be part of the message itself.
+
+	`content` is untrusted - it is written by a learner, an instructor or an
+	applicant - so it is escaped by default. A caller that means rich text says
+	so with `is_html=True`, and the markup is then reduced to an allowlist
+	before it is embedded: a mail body must not be able to carry script, an
+	iframe, or a link that pretends to be ours.
 	"""
 	brand = branding()
 	publish_wordmark()
 	footer = "".join(branded_footer_lines())
+	body = sanitize_html(content) if is_html else html.escape(content)
+	title = html.escape(brand["app_name"])
+	site_url = html.escape(brand["site_url"], quote=True)
 
 	return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width" />
-<title>{brand["app_name"]}</title>
+<title>{title}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f5f5f5;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color: #f5f5f5;">
@@ -197,14 +218,14 @@ def branded_body(content: str) -> str:
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" style="width: 600px; max-width: 600px; background-color: #ffffff;">
 <tr>
 <td style="padding: 20px 28px; border-bottom: 3px solid {BRAND_COLOUR};">
-<a href="{brand["site_url"]}" style="text-decoration: none;">
+<a href="{site_url}" style="text-decoration: none;">
 <img embed="{WORDMARK_PATH}" alt="{BRAND_NAME}" height="30" style="display: block; border: 0; height: 30px; width: auto;" />
 </a>
 </td>
 </tr>
 <tr>
 <td style="padding: 24px 28px; font-family: {FONT_STACK}; font-size: 15px; line-height: 1.6; color: #1f2937;">
-{content}
+{body}
 </td>
 </tr>
 <tr>
@@ -218,6 +239,16 @@ def branded_body(content: str) -> str:
 </table>
 </body>
 </html>"""
+
+
+def sanitize_html_text(value: str) -> str:
+	"""Reduce untrusted markup to an allowlist.
+
+	Used before a rich-text field is put into a mail body, and registered as the
+	`sanitize_html` Jinja filter (see `jinja_hooks` in `lms/hooks.py`), so a
+	Notification template can do the same.
+	"""
+	return sanitize_html(value) if isinstance(value, str) else value
 
 
 def send_branded_mail(
