@@ -24,6 +24,19 @@ class TestSidebar(BaseTestUtils):
 
 		self.assertEqual(frappe.db.count("LMS Sidebar Item"), count_after_first)
 
+	def test_the_forks_custom_rows_ship_in_the_standard_set(self):
+		"""Landing, Leaderboard and Analytics are fork sidebar links. Without rows
+		in the shipped standard set they cannot be hidden or reordered in
+		Settings > Sidebar, and a custom row could take their id and render
+		alongside the hard-coded link."""
+		from lms.hooks import standard_sidebar_items
+
+		rows = {item["name1"]: item for item in standard_sidebar_items}
+		for name in ("landing", "leaderboard", "analytics"):
+			self.assertIn(name, rows)
+			self.assertEqual(rows[name]["item_type"], "Built-in")
+			self.assertTrue(rows[name]["is_standard"])
+
 	def test_save_sidebar_items_requires_moderator(self):
 		student = self._create_user(
 			"sidebar.student@example.com", "Sidebar", "Student", roles=["LMS Student"]

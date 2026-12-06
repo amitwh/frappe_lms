@@ -12,7 +12,7 @@
 				<button
 					class="flex h-12 items-center rounded-5 duration-300 ease-in-out"
 					:class="
-						isCollapsed
+						sidebarStore.isSidebarCollapsed
 							? 'px-0 w-auto'
 							: open
 							? 'bg-surface-base shadow-sm px-2 w-52'
@@ -25,7 +25,7 @@
 					     screen readers. Collapsed rail is 56px wide, under the
 					     brand-kit's 120px minimum for the lockup, so the round
 					     emblem mark stands in there. -->
-					<template v-if="isCollapsed">
+					<template v-if="sidebarStore.isSidebarCollapsed">
 						<img
 							v-if="branding.data?.banner_image"
 							:src="safeUrl(branding.data?.banner_image.file_url)"
@@ -43,7 +43,7 @@
 					<div
 						class="flex flex-1 flex-col text-start duration-300 ease-in-out"
 						:class="
-							isCollapsed
+							sidebarStore.isSidebarCollapsed
 								? 'opacity-0 ms-0 w-0 overflow-hidden'
 								: 'opacity-100 ms-2 w-auto'
 						"
@@ -55,7 +55,7 @@
 					<div
 						class="duration-300 ease-in-out"
 						:class="
-							isCollapsed
+							sidebarStore.isSidebarCollapsed
 								? 'opacity-0 ms-0 w-0 overflow-hidden'
 								: 'opacity-100 ms-2 w-auto'
 						"
@@ -84,6 +84,7 @@ import LMSLogo from '@/components/Icons/LMSLogo.vue'
 import concreteinfoLogo from '@/assets/brand/logo.png'
 import SettingsModal from '@/components/Settings/Settings.vue'
 import { canOpenSettings } from '@/components/Settings/settings'
+import { useSidebar } from '@/stores/sidebar'
 import { pushSettingsHash } from '@/composables/useSettingsHash'
 import { isV1CloudAdmin } from '@/composables/cloudSettings'
 import { safeUrl } from '@/utils/safeUrl'
@@ -98,12 +99,7 @@ let { isLoggedIn } = sessionStore()
 const frappeCloudBaseEndpoint = 'https://frappecloud.com'
 const $dialog = createDialog
 
-const props = defineProps({
-	isCollapsed: {
-		type: Boolean,
-		default: false,
-	},
-})
+const sidebarStore = useSidebar()
 
 function isSystemUser() {
 	const cookies = new URLSearchParams(document.cookie.split('; ').join('&'))

@@ -502,6 +502,9 @@ default_mail_footer = [
 # entry of the same name1 says what it is.
 standard_sidebar_items = [
 	{"name1": "home", "is_standard": 1, "item_type": "Built-in"},
+	# The fork's public landing page, offered to a guest only - the entry
+	# itself hides for signed-in users.
+	{"name1": "landing", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "search", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "notifications", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "courses", "is_standard": 1, "item_type": "Built-in"},
@@ -510,6 +513,10 @@ standard_sidebar_items = [
 	{"name1": "certifications", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "jobs", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "statistics", "is_standard": 1, "item_type": "Built-in"},
+	# The fork's engagement board and staff overview: rows in the model so
+	# Settings > Sidebar can hide or reorder them like any built-in.
+	{"name1": "leaderboard", "is_standard": 1, "item_type": "Built-in"},
+	{"name1": "analytics", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "contact_us", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "quizzes", "is_standard": 1, "item_type": "Built-in"},
 	{"name1": "assignments", "is_standard": 1, "item_type": "Built-in"},

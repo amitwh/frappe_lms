@@ -44,9 +44,12 @@ class TestDocPermShadow(IntegrationTestCase):
 
 	def ship_permlevel_row(self, doctype: str, permlevel: int = 1) -> tuple[str, int]:
 		"""Move one shipped DocPerm row up a permlevel, the way Tier 2 will ship it."""
+		# A row that grants write, explicitly: the callers assert the moved row's
+		# write bit, and a read-only row (the organisation roles ship on the same
+		# doctypes) would fail that by nothing but its name's sort order.
 		row = frappe.db.get_value(
 			"DocPerm",
-			{"parent": doctype, "parenttype": "DocType", "permlevel": 0},
+			{"parent": doctype, "parenttype": "DocType", "permlevel": 0, "write": 1},
 			["name", "role"],
 			as_dict=True,
 		)

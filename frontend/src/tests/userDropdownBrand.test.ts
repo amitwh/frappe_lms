@@ -17,6 +17,18 @@ const branding = {
 	},
 }
 
+const mocks = vi.hoisted(() => ({
+	sidebarCollapsed: false,
+}))
+
+vi.mock('@/stores/sidebar', () => ({
+	useSidebar: () => ({
+		get isSidebarCollapsed() {
+			return mocks.sidebarCollapsed
+		},
+	}),
+}))
+
 vi.mock('frappe-ui', () => ({
 	Dialog: { template: `<div />` },
 	Dropdown: {
@@ -84,6 +96,7 @@ let wrapper: VueWrapper | undefined
 
 beforeEach(() => {
 	setActivePinia(createPinia())
+	mocks.sidebarCollapsed = false
 })
 
 afterEach(() => {
@@ -91,8 +104,11 @@ afterEach(() => {
 	wrapper = undefined
 })
 
+// AppSidebar passes no prop — upstream's composition dropped it — so collapse
+// state reaches this component only through the sidebar store.
 function build(isCollapsed = false) {
-	wrapper = mount(UserDropdown, { props: { isCollapsed } })
+	mocks.sidebarCollapsed = isCollapsed
+	wrapper = mount(UserDropdown)
 	return wrapper
 }
 
