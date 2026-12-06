@@ -77,7 +77,7 @@ import { convertToTitleCase } from '@/utils'
 import { setThemePreference, themePreference } from '@/utils/theme'
 import { usersStore } from '@/stores/user'
 import { useSettings } from '@/stores/settings'
-import { h, computed } from 'vue'
+import { h, computed, watch } from 'vue'
 import { createDialog } from '@/utils/dialogs'
 import FrappeCloudIcon from '@/components/Icons/FrappeCloudIcon.vue'
 import LMSLogo from '@/components/Icons/LMSLogo.vue'
@@ -107,9 +107,20 @@ const props = defineProps({
 const apps = createResource({
 	url: 'frappe.apps.get_apps',
 	cache: 'apps',
-	auto: true,
+	// frappe.apps.get_apps is not a guest method: a signed-out visitor gets
+	// a 403 from it, and the app list means nothing to one anyway. The
+	// fetch waits for a session that names a user.
+	auto: false,
 	transform: (data) => [deskApp(), ...siblingApps(data)],
 })
+
+watch(
+	() => sessionStore().isLoggedIn,
+	(loggedIn) => {
+		if (loggedIn) apps.reload()
+	},
+	{ immediate: true }
+)
 
 function deskApp() {
 	return {
