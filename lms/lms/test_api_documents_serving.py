@@ -983,6 +983,7 @@ class TestStampSingleFlight(DocumentServingTestUtils):
 		builds = []
 		build_gate = threading.Lock()
 		results, errors = {}, []
+		site = frappe.local.site
 
 		def build() -> bytes:
 			with build_gate:
@@ -992,9 +993,17 @@ class TestStampSingleFlight(DocumentServingTestUtils):
 
 		def viewer():
 			try:
-				results[threading.get_ident()] = _cached_derivative(
-					asset, source, self.learner.email, ".pdf", build
-				)
+				# A thread of its own gets a site of its own: frappe.local is
+				# thread-local, so the site path and the redis lock the
+				# stamp path needs are not there without this.
+				frappe.init(site=site)
+				frappe.connect()
+				try:
+					results[threading.get_ident()] = _cached_derivative(
+						asset, source, self.learner.email, ".pdf", build
+					)
+				finally:
+					frappe.destroy()
 			except Exception as error:  # reported through the asserts below
 				errors.append(error)
 

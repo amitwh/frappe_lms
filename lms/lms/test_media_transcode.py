@@ -45,6 +45,15 @@ class MediaTranscodeTestUtils(BaseTestUtils):
 		# original_path composes without mkdir-ing, unlike asset_dir.
 		shutil.rmtree(original_path(self.asset.name, ".mp4", base=self.base).parent, ignore_errors=True)
 		key_path(self.asset.name, base=self.base).unlink(missing_ok=True)
+		# A failed transcode commits the Failed marker before it re-raises -
+		# frappe's job runner rolls a failed job back - and that commit takes
+		# the savepoint and the fixture row with it. The row goes here, and
+		# a fresh savepoint goes down so the base teardown still has one to
+		# roll back.
+		if frappe.db.exists("LMS Media Asset", self.asset.name):
+			frappe.delete_doc("LMS Media Asset", self.asset.name, ignore_permissions=True, force=True)
+			frappe.db.commit()
+		frappe.db.savepoint("lms_test")
 		super().tearDown()
 
 	def _write_original(self):
