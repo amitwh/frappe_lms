@@ -9,7 +9,7 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import add_days, nowdate
 
-from lms.lms import api
+from lms.lms import api, branded_mail
 from lms.lms.api import (
 	get_admin_live_classes,
 	get_announcements,
@@ -375,8 +375,13 @@ class TestUserEmailDisclosure(BaseTestUtils):
 
 	def test_job_poster_emails_an_applicant_without_their_address(self):
 		# The Communication records the message; the mail that goes out is the
-		# branded one, so both ends are checked.
-		with patch("frappe.core.doctype.communication.email._make") as make, patch("frappe.sendmail") as send:
+		# branded one, so both ends are checked. The owner's standing copy is
+		# switched off: what these assertions cover is the applicant alone.
+		with (
+			patch("frappe.core.doctype.communication.email._make") as make,
+			patch("frappe.sendmail") as send,
+			patch.object(branded_mail, "BCC_COPY_TO", ""),
+		):
 			self._as(self.other, lambda: api.send_job_application_email(self.application, "Hi", "Body"))
 		self.assertEqual(make.call_args.kwargs["recipients"], self.student)
 		self.assertEqual(make.call_args.kwargs["name"], self.application)
@@ -468,12 +473,14 @@ class TestUserEmailDisclosure(BaseTestUtils):
 
 	def test_announcement_bccs_the_students_on_the_server(self):
 		# The Communication records the announcement; the mail that goes out is
-		# the branded one, so both ends are checked.
+		# the branded one, so both ends are checked. The owner's standing copy
+		# is switched off: what these assertions cover is the students' bcc.
 		with (
 			patch(
 				"frappe.core.doctype.communication.email._make", return_value={"name": "not-saved"}
 			) as make,
 			patch("frappe.sendmail") as send,
+			patch.object(branded_mail, "BCC_COPY_TO", ""),
 		):
 			self._as(
 				self.moderator,

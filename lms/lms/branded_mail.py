@@ -312,11 +312,12 @@ def send_branded_mail(
 	# personalized copy addressed only to themselves, so the owner's copy
 	# never exposes them to the other recipients - a true bcc without the
 	# dead Bcc header. A caller sending a live credential link switches the
-	# copy off with copy_owner=False.
+	# copy off with copy_owner=False. An empty BCC_COPY_TO sends no owner copy
+	# at all: that is how a test, or a site, opts out of the standing copy.
 	recipients = recipients or []
 	if isinstance(recipients, str):
 		recipients = [recipients]
-	if copy_owner and BCC_COPY_TO.lower() not in {r.lower() for r in recipients}:
+	if copy_owner and BCC_COPY_TO and BCC_COPY_TO.lower() not in {r.lower() for r in recipients}:
 		recipients = [*recipients, BCC_COPY_TO]
 
 	return frappe.sendmail(

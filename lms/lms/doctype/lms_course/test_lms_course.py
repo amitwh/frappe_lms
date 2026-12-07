@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import frappe
 
+from lms.lms import branded_mail
 from lms.lms.test_helpers import BaseTestUtils
 
 
@@ -122,6 +123,11 @@ class TestPublishWarnsAboutEmptyQuizzes(BaseTestUtils):
 class TestCourseLaunchEmail(BaseTestUtils):
 	def setUp(self):
 		super().setUp()
+		# These tests assert the launch mail's own recipient list, so the owner's
+		# standing copy is switched off for every one of them.
+		copy_patch = patch.object(branded_mail, "BCC_COPY_TO", "")
+		copy_patch.start()
+		self.addCleanup(copy_patch.stop)
 		hash = frappe.generate_hash(length=6)
 		instructor = self._create_user(f"launch-{hash}@example.com", "Lia", "Instr", ["Course Creator"])
 		self.notified = self._create_user(f"notified-{hash}@example.com", "Nia", "Old", ["LMS Student"])
@@ -146,8 +152,9 @@ class TestCourseLaunchEmail(BaseTestUtils):
 			self.course.upcoming = 0
 			self.course.save()
 
+		# Each mail carries its own recipient list.
 		recipients = [call.kwargs["recipients"] for call in sendmail.call_args_list]
-		self.assertEqual(recipients, [self.waiting.name])
+		self.assertEqual(recipients, [[self.waiting.name]])
 
 	def test_a_rolled_back_launch_leaves_users_unmarked(self):
 		"""The email is queued inside the save's transaction, not after it, so it rolls
@@ -156,7 +163,9 @@ class TestCourseLaunchEmail(BaseTestUtils):
 		with patch("frappe.sendmail") as sendmail:
 			self.course.upcoming = 0
 			self.course.save()
-		self.assertEqual([call.kwargs["recipients"] for call in sendmail.call_args_list], [self.waiting.name])
+		self.assertEqual(
+			[call.kwargs["recipients"] for call in sendmail.call_args_list], [[self.waiting.name]]
+		)
 
 		frappe.db.rollback(save_point="launch")
 
@@ -194,7 +203,9 @@ class TestCourseLaunchEmail(BaseTestUtils):
 			self.course.upcoming = 0
 			self.course.save()
 
+		# One recipient per mail, so each list's only address names the greeting's owner.
 		greetings = {
-			call.kwargs["recipients"]: call.kwargs["args"]["first_name"] for call in sendmail.call_args_list
+			call.kwargs["recipients"][0]: call.kwargs["args"]["first_name"]
+			for call in sendmail.call_args_list
 		}
 		self.assertEqual(greetings, {self.waiting.name: "Wes", second.name: "Sam"})

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import frappe
 
-from lms.lms import api, utils
+from lms.lms import api, branded_mail, utils
 from lms.lms.test_helpers import BaseTestUtils
 
 
@@ -112,10 +112,13 @@ class TestDiscussionMentionScope(BaseTestUtils):
 			patch.object(utils.frappe, "get_cached_value", return_value="Outgoing"),
 			patch.dict(utils.frappe.conf, {"mail_login": "lms@example.com"}),
 			patch.object(utils.frappe, "sendmail") as sendmail,
+			# The owner's standing copy is switched off: this test asserts the
+			# participants the feature itself chose.
+			patch.object(branded_mail, "BCC_COPY_TO", ""),
 		):
 			utils.notify_mentions_via_email(reply, topic)
 
-		self.assertEqual([call.kwargs["recipients"] for call in sendmail.call_args_list], [self.peer.email])
+		self.assertEqual([call.kwargs["recipients"] for call in sendmail.call_args_list], [[self.peer.email]])
 
 	def test_the_courses_evaluator_is_not_mentioned_on_its_lessons(self):
 		"""The course's evaluator cannot open its lessons (the lesson page shows them a

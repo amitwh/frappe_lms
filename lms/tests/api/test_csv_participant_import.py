@@ -7,6 +7,7 @@ from unittest.mock import patch
 import frappe
 from frappe.utils.data import sha256_hash
 
+from lms.lms import branded_mail
 from lms.lms.api import (
 	enroll_students_in_course,
 	import_course_participants_csv,
@@ -302,12 +303,17 @@ class TestCsvParticipantImport(BaseTestUtils):
 		self.assertEqual(frappe.db.count("LMS Enrollment", {"course": self.course, "member": email}), 1)
 
 	def test_a_disabled_user_is_reported_not_recreated(self):
-		self._as(self.admin)
 		email = f"csv-disabled-{self.hash}@example.com"
+		# The fixture user is made before the caller becomes the organisation's
+		# admin, who may not create a user one at a time.
 		self._create_user(email, "CSV", "Disabled", ["LMS Student"])
 		frappe.db.set_value("User", email, "enabled", 0)
 
-		result = import_course_participants_csv(self.course, f"email,full_name\n{email},Disabled One\n")
+		with patch.object(branded_mail, "BCC_COPY_TO", ""):
+			# The owner's standing copy is switched off: this test is about the
+			# import's own report, not about who rides along on its mail.
+			self._as(self.admin)
+			result = import_course_participants_csv(self.course, f"email,full_name\n{email},Disabled One\n")
 		self.assertEqual(result["created"], [])
 		error = self._error_for(result, email)
 		self.assertIsNotNone(error)

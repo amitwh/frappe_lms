@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import frappe
 
+from lms.lms import branded_mail
 from lms.lms.branded_mail import (
 	BCC_COPY_TO,
 	BRAND_COLOUR,
@@ -251,6 +252,22 @@ class TestBrandedMail(BaseTestUtils):
 				subject="Set a new password",
 				message="<p>Set a new password with the button below.</p>",
 				copy_owner=False,
+			)
+
+		self.assertEqual(sendmail.call_args.kwargs["recipients"], ["learner@example.com"])
+
+	def test_an_empty_owner_copy_address_means_no_copy(self):
+		"""An empty BCC_COPY_TO opts a test, or a site, out of the standing copy:
+		the recipients are exactly the ones the caller passed, and no empty
+		address is appended."""
+		with (
+			patch("frappe.sendmail") as sendmail,
+			patch.object(branded_mail, "BCC_COPY_TO", ""),
+		):
+			send_branded_mail(
+				recipients=["learner@example.com"],
+				subject="A branded subject",
+				message="<p>The message body.</p>",
 			)
 
 		self.assertEqual(sendmail.call_args.kwargs["recipients"], ["learner@example.com"])

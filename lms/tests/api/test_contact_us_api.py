@@ -7,6 +7,7 @@ from unittest.mock import patch
 import frappe
 from frappe.email.email_body import replace_filename_with_cid
 
+from lms.lms import branded_mail
 from lms.lms.api import send_contact_us_email
 from lms.lms.test_helpers import BaseTestUtils
 from lms.lms.utils import attach_file_to_doc, has_message, prepare_inline_images
@@ -224,7 +225,10 @@ class TestSendContactUsEmail(ContactUsTestCase):
 
 	def test_the_recipient_comes_from_settings_not_the_caller(self):
 		frappe.set_user(self.sender.name)
-		_name, sent = self._send("Broken video", "<p>The player will not load.</p>")
+		# The owner's standing copy is switched off: this test asserts the one
+		# recipient the settings chose.
+		with patch.object(branded_mail, "BCC_COPY_TO", ""):
+			_name, sent = self._send("Broken video", "<p>The player will not load.</p>")
 		self.assertEqual(sent["recipients"], [CONTACT_ADDRESS])
 
 	def test_an_image_on_its_own_can_be_sent(self):
