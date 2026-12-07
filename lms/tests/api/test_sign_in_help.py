@@ -149,6 +149,9 @@ class TestSignInHelp(IntegrationTestCase):
 		entry = json.loads(json.dumps(frappe.message_log[-1]))
 		self.assertEqual(entry["message"], SIGN_IN_HELP_MESSAGE)
 		self.assertEqual(entry["title"], _("Sign-in"))
+		# The sign-in page prints the entry in its banner; frappe's page script also shows
+		# every server message, as a blocking dialog unless it is marked as a toast.
+		self.assertEqual(entry["toast"], 1)
 		self.assertTrue(frappe.cache.get_value(f"lms.sign_in_help:{self.learner}"))
 
 	def test_a_second_failure_within_the_cooldown_mails_once(self):

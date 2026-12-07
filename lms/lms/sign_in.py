@@ -152,13 +152,18 @@ def _show_help_message() -> None:
 	the message-log entry the sign-in page parses.
 
 	The entry copies the shape `frappe.throw`'s `msgprint` writes, so the page
-	handles it like any framework message.
+	handles it like any framework message. One word of its own: the page prints
+	the entry in its banner, and frappe's request layer then shows every server
+	message a second time — as a blocking dialog unless the message says
+	otherwise. `toast` says otherwise: a refused sign-in must not cost the
+	learner an extra click before they can try the link.
 	"""
 	frappe.local.response["message"] = SIGN_IN_HELP_MESSAGE
 	entry = frappe._dict(
 		message=SIGN_IN_HELP_MESSAGE,
 		title=_("Sign-in"),
 		indicator="red",
+		toast=1,
 		raise_exception=1,
 		__frappe_exc_id=frappe.generate_hash(),
 	)
