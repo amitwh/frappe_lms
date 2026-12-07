@@ -301,18 +301,16 @@ def send_branded_mail(
 	# one: every mail carries the ConcreteInfo masthead instead.
 	kwargs.pop("header", None)
 
-	# The standing BCC rule (see BCC_COPY_TO): a copy of every mail goes to
-	# the owner, unless they are already a recipient or in the caller's BCC.
-	bcc = kwargs.pop("bcc", None) or []
-	if isinstance(bcc, str):
-		bcc = [bcc]
-	if recipients:
-		existing = {r.lower() for r in (recipients if isinstance(recipients, list) else [recipients])}
-	else:
-		existing = set()
-	existing.update(b.lower() for b in bcc)
-	if BCC_COPY_TO.lower() not in existing:
-		bcc.append(BCC_COPY_TO)
+	# The standing BCC rule (see BCC_COPY_TO): the owner rides along as one
+	# more queue recipient. Frappe builds every queue recipient their own
+	# personalized copy addressed only to themselves, so the owner's copy
+	# never exposes them to the other recipients - a true bcc without the
+	# dead Bcc header.
+	recipients = recipients or []
+	if isinstance(recipients, str):
+		recipients = [recipients]
+	if BCC_COPY_TO.lower() not in {r.lower() for r in recipients}:
+		recipients = [*recipients, BCC_COPY_TO]
 
 	return frappe.sendmail(
 		recipients=recipients,
