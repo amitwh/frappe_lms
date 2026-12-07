@@ -44,7 +44,8 @@ class TestBatchEnrollmentConfirmationEmail(BaseTestUtils):
 		)
 
 	def test_every_branded_mail_copies_the_owner(self):
-		"""The standing rule: a BCC of every outgoing mail lands in the owner's inbox."""
+		"""The standing rule: the owner rides along as a queue recipient of every
+		outgoing mail, so their copy is personalized and invisible to the others."""
 		from lms.lms.branded_mail import send_branded_mail
 
 		with (
@@ -53,8 +54,8 @@ class TestBatchEnrollmentConfirmationEmail(BaseTestUtils):
 		):
 			send_branded_mail(recipients="someone@example.com", subject="BCC rule", message="Hello")
 
-		bcc = [b.lower() for b in (sendmail.call_args.kwargs.get("bcc") or [])]
-		self.assertIn("amit@concreteinfo.in", bcc)
+		recipients = [r.lower() for r in (sendmail.call_args.kwargs.get("recipients") or [])]
+		self.assertIn("amit@concreteinfo.in", recipients)
 
 	def test_the_owner_gets_one_copy_of_their_own_mail(self):
 		from lms.lms.branded_mail import send_branded_mail
@@ -65,8 +66,8 @@ class TestBatchEnrollmentConfirmationEmail(BaseTestUtils):
 		):
 			send_branded_mail(recipients="amit@concreteinfo.in", subject="BCC rule", message="Hello")
 
-		bcc = [b.lower() for b in (sendmail.call_args.kwargs.get("bcc") or [])]
-		self.assertNotIn("amit@concreteinfo.in", bcc)
+		recipients = [r.lower() for r in (sendmail.call_args.kwargs.get("recipients") or [])]
+		self.assertEqual(recipients.count("amit@concreteinfo.in"), 1)
 
 	def test_a_failed_attempt_is_rolled_back_and_logged_with_its_traceback(self):
 		"""Review finding D2: the catch kept what the attempt had written and replaced
