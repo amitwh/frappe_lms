@@ -119,7 +119,6 @@ def create_participant(email: str, full_name: str | None, organisation: str) -> 
 		user.insert()
 	finally:
 		frappe.flags.in_import = was_in_import
-	user.insert()
 
 	frappe.get_doc(
 		{
