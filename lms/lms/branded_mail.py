@@ -17,6 +17,10 @@ from frappe.utils.html_utils import sanitize_html as _framework_sanitize_html
 
 BRAND_NAME = "ConcreteInfo"
 BRAND_COLOUR = "#e5461f"
+# The standing rule: every copy of email this system sends out also lands in
+# the owner's inbox, deduplicated against the recipients so a mail to the
+# owner never arrives twice.
+BCC_COPY_TO = "amit@concreteinfo.in"
 BRAND_GREY = "#6b7280"
 
 DEFAULT_SUPPORT_EMAIL = "amit@concreteinfo.in"
@@ -293,6 +297,19 @@ def send_branded_mail(
 	# one: every mail carries the ConcreteInfo masthead instead.
 	kwargs.pop("header", None)
 
+	# The standing BCC rule (see BCC_COPY_TO): a copy of every mail goes to
+	# the owner, unless they are already a recipient or in the caller's BCC.
+	bcc = kwargs.pop("bcc", None) or []
+	if isinstance(bcc, str):
+		bcc = [bcc]
+	if recipients:
+		existing = {r.lower() for r in (recipients if isinstance(recipients, list) else [recipients])}
+	else:
+		existing = set()
+	existing.update(b.lower() for b in bcc)
+	if BCC_COPY_TO.lower() not in existing:
+		bcc.append(BCC_COPY_TO)
+
 	return frappe.sendmail(
 		recipients=recipients,
 		sender=sender,
@@ -305,5 +322,6 @@ def send_branded_mail(
 		reply_to=reply_to or brand["support_email"],
 		wrapper=wrapper,
 		header=None,
+		bcc=bcc or None,
 		**kwargs,
 	)

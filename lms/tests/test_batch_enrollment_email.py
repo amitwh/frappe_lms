@@ -43,6 +43,31 @@ class TestBatchEnrollmentConfirmationEmail(BaseTestUtils):
 			frappe.db.get_value("LMS Batch Enrollment", enrollment.name, "confirmation_email_sent")
 		)
 
+	def test_every_branded_mail_copies_the_owner(self):
+		"""The standing rule: a BCC of every outgoing mail lands in the owner's inbox."""
+		from lms.lms.branded_mail import send_branded_mail
+
+		with (
+			patch.dict(frappe.conf, {"mail_login": "dummy@example.com"}),
+			patch("lms.lms.branded_mail.frappe.sendmail") as sendmail,
+		):
+			send_branded_mail(recipients="someone@example.com", subject="BCC rule", message="Hello")
+
+		bcc = [b.lower() for b in (sendmail.call_args.kwargs.get("bcc") or [])]
+		self.assertIn("amit@concreteinfo.in", bcc)
+
+	def test_the_owner_gets_one_copy_of_their_own_mail(self):
+		from lms.lms.branded_mail import send_branded_mail
+
+		with (
+			patch.dict(frappe.conf, {"mail_login": "dummy@example.com"}),
+			patch("lms.lms.branded_mail.frappe.sendmail") as sendmail,
+		):
+			send_branded_mail(recipients="amit@concreteinfo.in", subject="BCC rule", message="Hello")
+
+		bcc = [b.lower() for b in (sendmail.call_args.kwargs.get("bcc") or [])]
+		self.assertNotIn("amit@concreteinfo.in", bcc)
+
 	def test_a_failed_attempt_is_rolled_back_and_logged_with_its_traceback(self):
 		"""Review finding D2: the catch kept what the attempt had written and replaced
 		the traceback with a summary."""
