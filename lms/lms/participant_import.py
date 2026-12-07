@@ -14,7 +14,8 @@ import io
 
 import frappe
 from frappe import _
-from frappe.utils import escape_html, get_url, random_string, validate_email_address
+from frappe.utils import escape_html, get_url, now_datetime, random_string, validate_email_address
+from frappe.utils.data import sha256_hash
 
 from lms.lms.branded_mail import send_branded_mail
 from lms.lms.bulk_enrollment import get_preview, get_target_summary
@@ -213,13 +214,32 @@ def invitation_mail_args(user_name: str, course: str) -> dict:
 	}
 
 
+def password_setup_link(user_name: str) -> str:
+	"""A one-click /update-password link for a participant who has never signed in.
+
+	frappe keeps only the key's sha256 on the User row and the raw key exists
+	solely inside the link, so this generates the key, stamps the generation
+	time the link-expiry check compares against, and builds the URL itself.
+	"""
+	key = frappe.generate_hash(length=32)
+	frappe.db.set_value(
+		"User",
+		user_name,
+		{
+			"reset_password_key": sha256_hash(key),
+			"last_reset_password_key_generated_on": now_datetime(),
+		},
+	)
+	return f"{get_url().rstrip('/')}/update-password?key={key}"
+
+
 def send_participant_invitations(created: list[str], course: str) -> None:
 	"""Mail every participant the import created; a failed send never fails the import.
 
 	The Email Template comes from LMS Settings; without one a plain message with
-	the login link still goes out. Each send stands on its own, so one bad
-	recipient costs one line in the error log and the rest of the file is
-	unaffected.
+	a one-click password-setup link still goes out. Each send stands on its own,
+	so one bad recipient costs one line in the error log and the rest of the
+	file is unaffected.
 	"""
 	template = frappe.db.get_single_value("LMS Settings", "participant_invitation_template")
 	course_title = frappe.db.get_value("LMS Course", course, "title")
@@ -227,6 +247,7 @@ def send_participant_invitations(created: list[str], course: str) -> None:
 	for email in created:
 		try:
 			args = invitation_mail_args(email, course)
+			args["setup_link"] = password_setup_link(email)
 			if template:
 				send_branded_mail(
 					recipients=email,
@@ -239,10 +260,16 @@ def send_participant_invitations(created: list[str], course: str) -> None:
 					recipients=email,
 					subject=subject,
 					message=_(
-						"Welcome, {0}. You have been enrolled in {1}. Sign in at {2}/lms and use"
-						' "Forgot Password" on your first login to set your password with this'
-						" email."
-					).format(args["participant_name"] or email, course_title, args["site_url"]),
+						"Welcome, {0}. You have been enrolled in {1}. Set your password once with the"
+						" button below, then sign in at {2}/lms with this email. If the link stops"
+						' working, use "Forgot Password" on the sign-in page.'
+					).format(args["participant_name"] or email, course_title, args["site_url"])
+					+ (
+						'<p style="margin: 16px 0;"><a href="{0}" '
+						'style="background-color: #e5461f; color: #ffffff; padding: 10px 18px; '
+						'border-radius: 6px; text-decoration: none; font-weight: 600;">{1}</a></p>'
+						'<p style="word-break: break-all;">{0}</p>'
+					).format(args["setup_link"], _("Set your password")),
 					args=args,
 				)
 		except Exception:

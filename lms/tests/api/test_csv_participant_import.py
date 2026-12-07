@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import frappe
+from frappe.utils.data import sha256_hash
 
 from lms.lms.api import (
 	enroll_students_in_course,
@@ -364,6 +365,27 @@ class TestCsvParticipantImport(BaseTestUtils):
 			call["args"]["course_title"], frappe.db.get_value("LMS Course", self.course, "title")
 		)
 		self.assertIn("site_url", call["args"])
+		self.assertTrue(call["args"]["setup_link"].startswith("http"))
+
+	def test_fallback_invitation_carries_a_working_setup_link(self):
+		"""The plain invitation embeds a one-click setup link whose key frappe accepts.
+
+		The first body sent new participants through "Forgot Password"; with a
+		short reset-link expiry that landed them on a form asking for a current
+		password they had never set.
+		"""
+		frappe.db.set_single_value("LMS Settings", "participant_invitation_template", None)
+		self.addCleanup(frappe.db.set_single_value, "LMS Settings", "participant_invitation_template", None)
+
+		with patch("lms.lms.participant_import.send_branded_mail") as mock_send:
+			send_participant_invitations([self.learner], self.course)
+
+		mock_send.assert_called_once()
+		call = mock_send.call_args.kwargs
+		self.assertIn("/update-password?key=", call["message"])
+		key = call["args"]["setup_link"].split("key=")[1]
+		self.assertEqual(frappe.db.get_value("User", self.learner, "reset_password_key"), sha256_hash(key))
+		self.assertTrue(frappe.db.get_value("User", self.learner, "last_reset_password_key_generated_on"))
 
 	def test_send_survives_a_mail_failure(self):
 		with patch("lms.lms.participant_import.send_branded_mail") as mock_send:
@@ -377,6 +399,18 @@ class TestCsvParticipantImport(BaseTestUtils):
 		self.assertIn("lms.patches.v16_0.seed_participant_invitation_template", patches_txt)
 		self.assertTrue(
 			app_path.joinpath("patches", "v16_0", "seed_participant_invitation_template.py").is_file()
+		)
+
+	def test_setup_link_patch_is_registered_after_the_seed(self):
+		app_path = Path(frappe.get_app_path("lms"))
+		patches_txt = app_path.joinpath("patches.txt").read_text()
+		self.assertIn("lms.patches.v16_0.participant_invitation_setup_link", patches_txt)
+		self.assertTrue(
+			app_path.joinpath("patches", "v16_0", "participant_invitation_setup_link.py").is_file()
+		)
+		self.assertGreater(
+			patches_txt.index("participant_invitation_setup_link"),
+			patches_txt.index("seed_participant_invitation_template"),
 		)
 
 	def test_the_endpoint_sends_invitations_after_creation(self):

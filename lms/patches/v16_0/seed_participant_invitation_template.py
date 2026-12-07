@@ -19,13 +19,15 @@ SUBJECT = "You have been enrolled in {{ course_title | e }}"
 
 BODY = """<div style="font-size: 15px; line-height: 1.6; color: #1f2937;">
 <p>Dear {{ participant_name | e }},</p>
-<p>Welcome! You have been enrolled in <b>{{ course_title | e }}</b>. Your account was created with this email address ({{ email | e }}), so on your first visit you can sign in and use "Forgot Password" to set your own password.</p>
+<p>Welcome! You have been enrolled in <b>{{ course_title | e }}</b>. Your account was created with this email address ({{ email | e }}). Set your password once with the button below, then sign in with your email whenever you like.</p>
 <p style="margin: 16px 0;">
-	<a href="{{ site_url }}/lms"
+	<a href="{{ setup_link }}"
 		style="background-color: #e5461f; color: #ffffff; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: 600;">
-		Go to the learning portal
+		Set your password
 	</a>
 </p>
+<p style="word-break: break-all;">{{ setup_link }}</p>
+<p>If the button does not work, open the link above, or use "Forgot Password" on the sign-in page.</p>
 <p>We look forward to seeing you there.</p>
 <p>Team ConcreteInfo</p>
 </div>"""
