@@ -386,3 +386,11 @@ class TestCsvParticipantImport(BaseTestUtils):
 			result = import_course_participants_csv(self.course, f"email,full_name\n{email},Invited One\n")
 		self.assertEqual(result["created"], [email])
 		mock_send.assert_called_once_with([email], self.course)
+
+	def test_creation_carries_the_throttle_bypass(self):
+		self._as(self.admin)
+		email = f"csv-throttled-{self.hash}@example.com"
+		with patch.object(frappe.db, "get_creation_count", return_value=999):
+			created = create_participant(email, "Throttled Bypass", self.org_a)
+		self.assertTrue(frappe.db.exists("User", created))
+		self.assertFalse(frappe.flags.in_import)

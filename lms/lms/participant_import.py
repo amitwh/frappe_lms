@@ -111,6 +111,14 @@ def create_participant(email: str, full_name: str | None, organisation: str) -> 
 	)
 	user.flags.ignore_permissions = True
 	user.flags.ignore_password_policy = True
+	# An authorised bulk import is Data Import's peer, so it carries the same
+	# user-creation-throttle bypass; the flag is scoped to this one insert.
+	was_in_import = frappe.flags.in_import
+	frappe.flags.in_import = True
+	try:
+		user.insert()
+	finally:
+		frappe.flags.in_import = was_in_import
 	user.insert()
 
 	frappe.get_doc(
