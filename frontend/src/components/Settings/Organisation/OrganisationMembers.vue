@@ -307,6 +307,10 @@ const columns = computed<SettingsListColumn[]>(() => {
 			label: __('Signed in'),
 			type: 'text',
 			value: (row) => signedInLabel(row),
+			// The raw timestamp, newest first; a member who never signed in has
+			// none, so the empty value sorts after the dated ones.
+			sortValue: (row) => row.last_login ?? null,
+			sortDefault: 'desc',
 		},
 		{
 			key: 'status',
