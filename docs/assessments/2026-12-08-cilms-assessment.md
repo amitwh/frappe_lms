@@ -196,10 +196,10 @@ how this cohort is being unblocked.
 - hs still carries the 20-minute setup-link expiry, the GET-writable endpoints and the IPv4-only
   proxy trust until the wrapper branch is merged and deployed there (§8).
 
-## 8. State at the end of the night (03:15 IST)
+## 8. State at the end of the night (03:10 IST)
 
 **Live on ubs2** (`lms.concreteinfo.online`): fork `01f264a7a` (13 commits over `f4469579d`), wrapper
-`50dc73b` on the branch `ubs2/sign-in-recovery`. Two deploys: 02:19 with the API namespace off, 03:07
+`50dc73b` on the branch `ubs2/sign-in-recovery`. Two deploys: 02:49 with the API namespace off, 03:07
 with it on. Each took ten minutes, the pre-deploy migration was clean, and the post-deployment smoke
 is 13 of 13. Zero errors in the log since, all scheduled jobs complete, and the signed-in screens were
 read in a real browser with every call answering.
