@@ -196,6 +196,7 @@ const columns = [
 		key: 'reference_doctype',
 		width: 1.5,
 		icon: 'lucide-database',
+		sortable: true,
 	},
 	{
 		label: __('Type'),
@@ -203,12 +204,14 @@ const columns = [
 		width: 1.5,
 		hideOnMobile: true,
 		icon: 'lucide-file-input',
+		sortable: true,
 	},
 	{
 		label: __('Status'),
 		key: 'status',
 		width: 1,
 		icon: 'lucide-circle-dot',
+		sortable: true,
 	},
 	{
 		label: __('Records'),
@@ -217,6 +220,7 @@ const columns = [
 		hideOnMobile: true,
 		align: 'left',
 		icon: 'lucide-hash',
+		sortable: true,
 	},
 	{
 		label: __('Created'),
@@ -224,6 +228,7 @@ const columns = [
 		width: 1.2,
 		hideOnMobile: true,
 		icon: 'lucide-clock',
+		sortable: true,
 	},
 ]
 

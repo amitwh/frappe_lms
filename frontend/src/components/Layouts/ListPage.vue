@@ -54,6 +54,9 @@
 			:rows="rows"
 			:row-key="rowKey"
 			:options="listOptions"
+			:sort="sort"
+			:can-sort="Boolean(sortingResource)"
+			@update:sort="onSort"
 			page-scroll
 			class="px-5"
 		>
@@ -130,6 +133,8 @@ import type {
 	ListRow,
 	ListViewOptions,
 } from '@/types'
+import type { SortState } from '@/utils/sort'
+import { orderByFor, orderKeyOf } from '@/utils/sort'
 
 /**
  * The `createListResource` the rows came from, narrowed to what this component
@@ -159,6 +164,11 @@ const props = withDefaults(
 		 * `totalCount` is answered here rather than passed in.
 		 */
 		listResource?: PagedListResource
+		/**
+		 * For a page that keeps its own paging and count: the list resource a header
+		 * sort is handed to. Without this or `listResource` there is no sorting.
+		 */
+		sortResource?: Pick<PagedListResource, 'update' | 'reload'>
 		/** How many rows exist behind the filters; null when no count exists. */
 		totalCount?: number | null
 		/** `grid` hands each row to the #card slot; `list` draws #columns. */
@@ -252,6 +262,33 @@ watch(pageLength, (value: number) => {
 	props.listResource?.update({ pageLength: value, start: 0 })
 	props.listResource?.reload()
 })
+
+// The server orders a paged list, so a header sort goes to whichever resource the
+// page handed over; with none, the rows are not the server's to reorder and the
+// control is not offered — a header that sorts nothing is a lie.
+const sortingResource = computed(() => props.sortResource ?? props.listResource)
+
+const sort = ref<SortState | null>(null)
+
+// The sort state is keyed by column; the server order must name a field, so
+// each column carries the one its cells are stored under.
+const orderColumns = computed(() =>
+	props.columns.map((column) => ({
+		key: column.key,
+		sortKey: orderKeyOf(column),
+	}))
+)
+
+function onSort(next: SortState | null) {
+	sort.value = next
+	const resource = sortingResource.value
+	if (!resource) return
+	resource.update({
+		orderBy: orderByFor(orderColumns.value, next, ''),
+		start: 0,
+	})
+	resource.reload()
+}
 
 // A page that hands over its list resource gets its count from here, and so
 // can no longer forget to refetch it: every filter change, delete and reload

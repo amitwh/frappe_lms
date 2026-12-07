@@ -19,6 +19,13 @@ export interface ListColumn {
 	icon?: string
 	kind?: 'data' | 'actions'
 	/**
+	 * Makes the desk header a sort control. The server orders the list (it is
+	 * paged), by `orderKey` when given, else by `key`; both must be a field of
+	 * the page's doctype. The first click sorts in `defaultDirection`, 'asc'
+	 * otherwise.
+	 */
+	sortable?: boolean | { orderKey?: string; defaultDirection?: 'asc' | 'desc' }
+	/**
 	 * Kept off the phone card. The desk row still shows it: a card line is
 	 * read at a glance, so a page opts out of the values that only earn their
 	 * place in a table it can scan.

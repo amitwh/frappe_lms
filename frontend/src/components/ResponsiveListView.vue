@@ -15,6 +15,8 @@
 						v-for="column in shrinkableColumns"
 						:key="column.key"
 						:item="column"
+						:role="showsSortControl(column) ? 'columnheader' : undefined"
+						:aria-sort="ariaSortOf(column)"
 					>
 						<template #prefix="{ item }">
 							<span
@@ -23,6 +25,15 @@
 								aria-hidden="true"
 							/>
 						</template>
+						<button
+							v-if="showsSortControl(column)"
+							type="button"
+							class="flex min-w-0 cursor-pointer items-center gap-1 p-0 text-sm text-ink-gray-6 hover:text-ink-gray-8 focus-visible:ring-2 focus-visible:ring-outline-gray-5"
+							@click="onSortClick(column)"
+						>
+							<span class="truncate">{{ column.label }}</span>
+							<span aria-hidden="true" :class="sortGlyphClass(column)" />
+						</button>
 					</ListHeaderItem>
 				</ListHeader>
 				<ListRows />
@@ -169,6 +180,8 @@ import {
 	ListView,
 } from 'frappe-ui/experimental'
 import type { ListColumn, ListRow, ListViewOptions } from '@/types'
+import type { SortState } from '@/utils/sort'
+import { firstDirectionOf, isSortable, nextSort } from '@/utils/sort'
 import { useScreenSize } from '@/utils/composables'
 
 // The card layout's banner dock is a second root node, so nothing is left for
@@ -205,6 +218,13 @@ const props = withDefaults(
 		 * would sit on top of the very rows that were selected.
 		 */
 		dockedBanner?: boolean
+		/** The sort to reflect in the desk header; null until the first click. */
+		sort?: SortState | null
+		/**
+		 * Only a caller that can order the rows on the server may offer the
+		 * control — the list is paged, so a header that sorts nothing is a lie.
+		 */
+		canSort?: boolean
 	}>(),
 	{
 		options: undefined,
@@ -213,8 +233,12 @@ const props = withDefaults(
 		forceCards: false,
 		noDetailSeparator: false,
 		dockedBanner: false,
+		sort: null,
+		canSort: false,
 	}
 )
+
+const emit = defineEmits<{ 'update:sort': [SortState | null] }>()
 
 const slots = useSlots()
 const { isMobile } = useScreenSize()
@@ -300,6 +324,40 @@ const actionColumns = computed(() =>
 			column.key !== titleColumn.value.key && column.kind === 'actions'
 	)
 )
+
+// The desk header is the only place a sort control exists: the phone reads its
+// order straight off the server and its cards have no column heads to name.
+const showsSortControl = (column: ListColumn): boolean =>
+	props.canSort && isSortable(column)
+
+// `aria-sort` speaks the one column the server is ordered by, and claims none
+// of it when this list cannot be reordered at all.
+const ariaSortOf = (
+	column: ListColumn
+): 'ascending' | 'descending' | 'none' | undefined => {
+	if (!showsSortControl(column)) return undefined
+	if (props.sort?.key !== column.key) return 'none'
+	return props.sort.direction === 'asc' ? 'ascending' : 'descending'
+}
+
+// Unsorted shows a hint only on hover; the sorted column keeps its direction
+// always visible, so a reader can tell which way the rows are standing.
+const sortGlyphClass = (column: ListColumn): string => {
+	if (props.sort?.key !== column.key)
+		return 'lucide-arrow-up-down opacity-0 group-hover:opacity-100'
+	return props.sort.direction === 'asc'
+		? 'lucide-arrow-up'
+		: 'lucide-arrow-down'
+}
+
+// Keyed by the column, not the server field: mapping a key to the field the
+// list will ask for is the caller's job, since only it knows its doctype.
+function onSortClick(column: ListColumn) {
+	emit(
+		'update:sort',
+		nextSort(props.sort ?? null, column.key, firstDirectionOf(column))
+	)
+}
 
 const listView = ref<ListViewSelection | null>(null)
 const cardList = ref<HTMLElement | null>(null)

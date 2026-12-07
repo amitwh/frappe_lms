@@ -9,6 +9,7 @@
 		:total-count="totalExercises.data ?? 0"
 		:loading="exercises.list.loading"
 		:has-next-page="exercises.hasNextPage"
+		:sort-resource="exercises"
 		v-model:page-length="pageLength"
 		:empty-name="__('Programming Exercises')"
 		empty-icon="lucide-code"
@@ -281,6 +282,7 @@ const columns = computed(() => {
 			key: 'title',
 			width: 1,
 			icon: 'lucide-file-text',
+			sortable: true,
 		},
 		{
 			label: __('Language'),
@@ -288,6 +290,7 @@ const columns = computed(() => {
 			width: 1,
 			align: 'left',
 			icon: 'lucide-code',
+			sortable: true,
 		},
 		{
 			label: __('Updated On'),
@@ -295,6 +298,7 @@ const columns = computed(() => {
 			width: 1,
 			icon: 'lucide-clock',
 			align: 'left',
+			sortable: true,
 		},
 	]
 })

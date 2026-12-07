@@ -9,6 +9,7 @@
 		:total-count="totalApplications.data ?? null"
 		:has-next-page="applications.hasNextPage"
 		:list-options="{ showTooltip: false, selectable: false }"
+		:sort-resource="applications"
 		v-model:page-length="pageLength"
 		:empty-name="__('Job Applications')"
 		empty-icon="lucide-briefcase"
@@ -290,6 +291,9 @@ const applicationCountLabel = computed(() => {
 
 const applicationColumns = computed(() => {
 	return [
+		// Not sortable: the name is resolved from a separate users lookup keyed
+		// by the application, and LMS Job Application stores no name field —
+		// ordering by `user` would sort email ids, not the names shown.
 		{
 			label: __('Full Name'),
 			key: 'full_name',
@@ -301,6 +305,10 @@ const applicationColumns = computed(() => {
 			key: 'applied_on',
 			width: 2,
 			icon: 'lucide-calendar',
+			// The cell is the application's `creation`, formatted. The resource
+			// declares no order of its own, so the first click opens descending —
+			// the way a reader expects a date column to open.
+			sortable: { orderKey: 'creation', defaultDirection: 'desc' },
 		},
 		{
 			label: '',

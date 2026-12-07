@@ -1,3 +1,5 @@
+import type { ListColumn } from '@/types'
+
 export type SortDirection = 'asc' | 'desc'
 
 export interface SortState {
@@ -100,3 +102,25 @@ export const orderByFor = (
 	if (!column) return fallback
 	return `${column.sortKey ?? column.key} ${sort.direction}`
 }
+
+/** The server field a list column orders by: its `orderKey`, else its key. */
+export const orderKeyOf = (column: {
+	key: string
+	sortable?: ListColumn['sortable']
+}): string =>
+	typeof column.sortable === 'object' && column.sortable.orderKey
+		? column.sortable.orderKey
+		: column.key
+
+/** The direction a column's first click opens with, 'asc' unless it asks otherwise. */
+export const firstDirectionOf = (column: {
+	sortable?: ListColumn['sortable']
+}): SortDirection =>
+	(typeof column.sortable === 'object' &&
+		column.sortable.defaultDirection) ||
+	'asc'
+
+/** Whether the column declares itself orderable at all. */
+export const isSortable = (column: {
+	sortable?: ListColumn['sortable']
+}): boolean => Boolean(column.sortable)

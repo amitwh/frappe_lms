@@ -9,6 +9,7 @@
 		:total-count="totalSubmissions.data ?? null"
 		:has-next-page="submissions.hasNextPage"
 		:list-options="listOptions"
+		:sort-resource="submissions"
 		v-model:page-length="pageLength"
 		:empty-name="config.emptyName"
 		:empty-icon="config.emptyIcon"

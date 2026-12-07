@@ -233,17 +233,31 @@ const columns = computed<ListColumn[]>(() => [
 		key: 'question',
 		width: 3,
 		icon: 'lucide-help-circle',
+		sortable: true,
 	},
-	{ label: __('Type'), key: 'type', width: 1, icon: 'lucide-filter' },
+	{
+		label: __('Type'),
+		key: 'type',
+		width: 1,
+		icon: 'lucide-filter',
+		sortable: true,
+	},
 	// LMS Question has no author field of its own, so this is frappe's `owner`:
 	// whoever created the question, which is the same person until one exists.
-	{ label: __('Author'), key: 'owner', width: 1, icon: 'lucide-user' },
+	{
+		label: __('Author'),
+		key: 'owner',
+		width: 1,
+		icon: 'lucide-user',
+		sortable: true,
+	},
 	{
 		label: __('Updated On'),
 		key: 'modified',
 		width: 1,
 		align: 'right',
 		icon: 'lucide-clock',
+		sortable: true,
 	},
 ])
 

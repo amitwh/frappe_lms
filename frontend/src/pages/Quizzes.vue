@@ -203,6 +203,7 @@ const quizColumns = computed(() => {
 			key: 'title',
 			width: 2,
 			icon: 'lucide-file-text',
+			sortable: true,
 		},
 		{
 			label: __('Total Marks'),
@@ -211,6 +212,7 @@ const quizColumns = computed(() => {
 			width: 0.5,
 			align: 'left',
 			icon: 'lucide-hash',
+			sortable: true,
 		},
 		{
 			label: __('Passing Percentage'),
@@ -219,6 +221,7 @@ const quizColumns = computed(() => {
 			width: 1,
 			align: 'left',
 			icon: 'lucide-percent',
+			sortable: true,
 		},
 		{
 			label: __('Max Attempts'),
@@ -227,6 +230,7 @@ const quizColumns = computed(() => {
 			width: 0.5,
 			align: 'left',
 			icon: 'lucide-repeat',
+			sortable: true,
 		},
 		{
 			label: __('Show Answers'),
@@ -235,6 +239,7 @@ const quizColumns = computed(() => {
 			width: 0.5,
 			align: 'left',
 			icon: 'lucide-eye',
+			sortable: true,
 		},
 		{
 			label: __('Updated On'),
@@ -242,6 +247,7 @@ const quizColumns = computed(() => {
 			width: 1,
 			align: 'left',
 			icon: 'lucide-clock',
+			sortable: true,
 		},
 	]
 })

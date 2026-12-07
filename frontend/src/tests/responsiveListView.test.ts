@@ -104,10 +104,13 @@ vi.mock('frappe-ui/experimental', async () => {
 		ListView,
 		ListSelectBanner,
 		ListHeader: passthrough('list-header'),
+		// The default slot falls back to the label, the way frappe-ui's own
+		// ListHeaderItem does, and the root is a single node so `role` and
+		// `aria-sort` fall through to it.
 		ListHeaderItem: {
 			props: ['item'],
 			template:
-				'<div><slot name="prefix" :item="item" />{{ item.label }}</div>',
+				'<div><slot name="prefix" :item="item" /><slot>{{ item.label }}</slot></div>',
 		},
 		ListRows: { template: '<div data-testid="list-rows" />' },
 		ListRowItem: { template: '<div><slot /></div>' },
@@ -344,5 +347,143 @@ describe('ResponsiveListView card scrolling', () => {
 		const banner = wrapper.find('[data-testid="select-banner"]').element
 		const list = wrapper.find('ul').element
 		expect(banner.contains(list)).toBe(false)
+	})
+})
+
+/** Sorting lives in the desk header alone: the phone cards have no heads. */
+describe('ResponsiveListView sorting in the desk header', () => {
+	const SORTABLE_COLUMNS = [
+		{ label: 'Title', key: 'title', width: 2, sortable: true },
+		{
+			label: 'Updated On',
+			key: 'modified',
+			width: 1,
+			sortable: { defaultDirection: 'desc' },
+		},
+	]
+
+	async function mountSortable(
+		props: Record<string, unknown> = {},
+		phone = false
+	) {
+		const { default: ResponsiveListView } = await import(
+			'@/components/ResponsiveListView.vue'
+		)
+		mobile.value = phone
+		const wrapper = mount(ResponsiveListView, {
+			props: {
+				columns: SORTABLE_COLUMNS,
+				rows: ROWS,
+				rowKey: 'name',
+				...props,
+			},
+			global: {
+				mocks: { __: (text: string) => text },
+				stubs: { 'router-link': { template: '<a><slot /></a>' } },
+			},
+		})
+		await nextTick()
+		return wrapper
+	}
+
+	const header = (wrapper: any) =>
+		wrapper.find('[data-testid="list-header"]')
+	const sortButtons = (wrapper: any) =>
+		header(wrapper).findAll('button[type="button"]')
+
+	it('turns a sortable column header into a button, and leaves a plain column a label', async () => {
+		const mixed = [
+			{ label: 'Title', key: 'title', width: 2, sortable: true },
+			{ label: 'Updated On', key: 'modified', width: 1 },
+		]
+		const { default: ResponsiveListView } = await import(
+			'@/components/ResponsiveListView.vue'
+		)
+		mobile.value = false
+		const wrapper = mount(ResponsiveListView, {
+			props: {
+				columns: mixed,
+				rows: ROWS,
+				rowKey: 'name',
+				canSort: true,
+			},
+			global: { mocks: { __: (t: string) => t } },
+		})
+		await nextTick()
+
+		expect(sortButtons(wrapper)).toHaveLength(1)
+		expect(sortButtons(wrapper)[0].text()).toContain('Title')
+		// The plain column keeps the frappe-ui label rendering.
+		expect(header(wrapper).text()).toContain('Updated On')
+	})
+
+	it('offers no button, even for a sortable column, when the caller cannot sort', async () => {
+		const wrapper = await mountSortable()
+
+		expect(sortButtons(wrapper)).toHaveLength(0)
+	})
+
+	it('emits the ascending state on the first click', async () => {
+		const wrapper = await mountSortable({ canSort: true })
+
+		await sortButtons(wrapper)[0].trigger('click')
+
+		expect(wrapper.emitted('update:sort')).toEqual([
+			[{ key: 'title', direction: 'asc' }],
+		])
+	})
+
+	it('flips the sorted column to descending on the next click', async () => {
+		const wrapper = await mountSortable({
+			canSort: true,
+			sort: { key: 'title', direction: 'asc' },
+		})
+
+		await sortButtons(wrapper)[0].trigger('click')
+
+		expect(wrapper.emitted('update:sort')?.at(-1)).toEqual([
+			{ key: 'title', direction: 'desc' },
+		])
+	})
+
+	it('opens a column that asks for it in descending order', async () => {
+		const wrapper = await mountSortable({ canSort: true })
+
+		await sortButtons(wrapper)[1].trigger('click')
+
+		expect(wrapper.emitted('update:sort')?.at(-1)).toEqual([
+			{ key: 'modified', direction: 'desc' },
+		])
+	})
+
+	it('marks the sorted column ascending and a sortable unsorted one none', async () => {
+		const wrapper = await mountSortable({
+			canSort: true,
+			sort: { key: 'title', direction: 'asc' },
+		})
+		const items = header(wrapper).findAll('[aria-sort]')
+
+		expect(items).toHaveLength(2)
+		expect(items[0].attributes('aria-sort')).toBe('ascending')
+		expect(items[0].attributes('role')).toBe('columnheader')
+		expect(items[1].attributes('aria-sort')).toBe('none')
+		expect(items[1].attributes('role')).toBe('columnheader')
+
+		await wrapper.setProps({ sort: { key: 'title', direction: 'desc' } })
+		await nextTick()
+		expect(items[0].attributes('aria-sort')).toBe('descending')
+	})
+
+	it('adds no role or aria-sort when the caller cannot sort', async () => {
+		const wrapper = await mountSortable()
+
+		expect(header(wrapper).findAll('[role="columnheader"]')).toHaveLength(0)
+		expect(header(wrapper).findAll('[aria-sort]')).toHaveLength(0)
+	})
+
+	it('keeps the phone cards free of any sort control', async () => {
+		const wrapper = await mountSortable({ canSort: true }, true)
+
+		expect(wrapper.findAll('button[type="button"]')).toHaveLength(0)
 	})
 })

@@ -53,12 +53,19 @@ const config: SubmissionsConfig = {
 	],
 	orderBy: 'creation desc',
 	columns: [
-		{ label: __('Member'), key: 'member_name', width: 1, icon: 'lucide-user' },
+		{
+			label: __('Member'),
+			key: 'member_name',
+			width: 1,
+			icon: 'lucide-user',
+			sortable: true,
+		},
 		{
 			label: __('Assignment'),
 			key: 'assignment_title',
 			width: 2,
 			icon: 'lucide-clipboard-list',
+			sortable: true,
 		},
 		{
 			label: __('Submitted'),
@@ -66,6 +73,7 @@ const config: SubmissionsConfig = {
 			width: 1,
 			align: 'left',
 			icon: 'lucide-clock',
+			sortable: true,
 		},
 		{
 			label: __('Status'),
@@ -73,6 +81,7 @@ const config: SubmissionsConfig = {
 			width: 1,
 			align: 'left',
 			icon: 'lucide-check-circle',
+			sortable: true,
 		},
 	],
 	filters: [

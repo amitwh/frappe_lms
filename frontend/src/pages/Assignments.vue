@@ -9,6 +9,7 @@
 		:total-count="totalAssignments.data ?? 0"
 		:loading="assignments.list.loading"
 		:has-next-page="assignments.hasNextPage"
+		:sort-resource="assignments"
 		v-model:page-length="pageLength"
 		:empty-name="__('Assignments')"
 		empty-icon="lucide-clipboard-list"
@@ -246,6 +247,7 @@ const assignmentColumns = computed(() => {
 			key: 'title',
 			width: 1,
 			icon: 'lucide-file-text',
+			sortable: true,
 		},
 		{
 			label: __('Type'),
@@ -253,6 +255,7 @@ const assignmentColumns = computed(() => {
 			width: 1,
 			align: 'left',
 			icon: 'lucide-tag',
+			sortable: true,
 		},
 		{
 			label: __('Updated On'),
@@ -260,6 +263,7 @@ const assignmentColumns = computed(() => {
 			width: 1,
 			align: 'left',
 			icon: 'lucide-clock',
+			sortable: true,
 		},
 	]
 })

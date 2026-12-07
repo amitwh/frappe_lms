@@ -201,12 +201,19 @@ const listOptions: ListViewOptions = {
 }
 
 const columns = computed<ListColumn[]>(() => [
-	{ label: __('Member'), key: 'member_name', width: 2, icon: 'lucide-user' },
+	{
+		label: __('Member'),
+		key: 'member_name',
+		width: 2,
+		icon: 'lucide-user',
+		sortable: true,
+	},
 	{
 		label: __('Quiz'),
 		key: 'quiz_title',
 		width: 2,
 		icon: 'lucide-help-circle',
+		sortable: true,
 	},
 	{
 		label: __('Score'),
@@ -214,6 +221,7 @@ const columns = computed<ListColumn[]>(() => [
 		width: 1,
 		align: 'center',
 		icon: 'lucide-hash',
+		sortable: true,
 	},
 	{
 		label: __('Percentage'),
@@ -221,6 +229,7 @@ const columns = computed<ListColumn[]>(() => [
 		width: 0.75,
 		align: 'center',
 		icon: 'lucide-percent',
+		sortable: true,
 	},
 	{
 		label: __('Submitted On'),
@@ -228,6 +237,7 @@ const columns = computed<ListColumn[]>(() => [
 		width: 1,
 		align: 'right',
 		icon: 'lucide-clock',
+		sortable: true,
 	},
 ])
 

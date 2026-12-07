@@ -34,6 +34,13 @@ const passthrough = (tag: string, testid?: string) => ({
 vi.mock('frappe-ui', () => ({
 	Breadcrumbs: { template: '<nav data-testid="breadcrumbs" />' },
 	Button: passthrough('button'),
+	// A page handing over its list resource gets a count resource made here;
+	// the tests pass one, so the stub has to exist. `auto: false` keeps it
+	// unfetched, and `reload` is what the loading watcher calls.
+	createResource: vi.fn(() => ({
+		data: null,
+		reload: vi.fn(() => Promise.resolve()),
+	})),
 	// Faithful to frappe-ui's Checkbox in the one structural respect the
 	// filters rely on: an <input> plus a <label for> pointing at it, so the
 	// label is part of the hit area. A stub that rendered only the input
@@ -91,10 +98,13 @@ vi.mock('frappe-ui/experimental', async (importOriginal) => {
 			template: '<div data-testid="listview"><slot /></div>',
 		},
 		ListHeader: passthrough('div', 'list-header'),
+		// The default slot falls back to the label, the way frappe-ui's own
+		// ListHeaderItem does, and the root is a single node so `role` and
+		// `aria-sort` fall through to it.
 		ListHeaderItem: {
 			props: ['item'],
 			template:
-				'<div><slot name="prefix" :item="item" />{{ item.label }}</div>',
+				'<div><slot name="prefix" :item="item" /><slot>{{ item.label }}</slot></div>',
 		},
 		ListRows: { template: '<div data-testid="list-rows" />' },
 		ListRowItem: { template: '<div><slot /></div>' },
@@ -395,5 +405,116 @@ describe('ResponsiveListView', () => {
 		)
 		expect(wrapper.findAll('b.cell').length).toBe(ROWS.length * COLUMNS.length)
 		expect(wrapper.text()).toContain('title:Alpha')
+	})
+})
+
+/**
+ * Sorting is the server's job on a paged list: a header click resets paging
+ * and reloads with an `orderBy` naming the clicked column's field. The order
+ * goes to the resource the page handed over — its list resource, or only the
+ * one a sort needs — and a page that hands over none gets no control at all.
+ */
+describe('ListPage sorting', () => {
+	const makeResource = () => ({
+		doctype: 'LMS Quiz',
+		data: [],
+		list: { loading: false },
+		update: vi.fn(),
+		reload: vi.fn(),
+	})
+
+	const SORT_COLUMNS = [
+		{ label: 'Title', key: 'title', width: 2, sortable: true },
+		{
+			label: 'Member',
+			key: 'full_name',
+			width: 1,
+			sortable: { orderKey: 'member' },
+		},
+	]
+
+	async function mountSortedListPage(listResource?: Record<string, unknown>) {
+		mobile.value = false
+		return mountListPage({
+			layout: 'list',
+			columns: SORT_COLUMNS,
+			rows: ROWS,
+			...(listResource ? { listResource } : {}),
+		})
+	}
+
+	const sortButtons = (wrapper: any) =>
+		wrapper.find('[data-testid="list-header"]').findAll('button')
+
+	it('orders the list on the server when a header is clicked', async () => {
+		const listResource = makeResource()
+		const wrapper = await mountSortedListPage(listResource)
+
+		await sortButtons(wrapper)[0].trigger('click')
+
+		expect(listResource.update).toHaveBeenLastCalledWith({
+			orderBy: 'title asc',
+			start: 0,
+		})
+		expect(listResource.reload).toHaveBeenCalledTimes(1)
+		// Paging resets before the reload that must honour the new order.
+		const updateOrder = listResource.update.mock.invocationCallOrder[0]
+		const reloadOrder = listResource.reload.mock.invocationCallOrder[0]
+		expect(updateOrder).toBeLessThan(reloadOrder)
+	})
+
+	it('names the column orderKey in the order it sends', async () => {
+		const listResource = makeResource()
+		const wrapper = await mountSortedListPage(listResource)
+
+		await sortButtons(wrapper)[1].trigger('click')
+
+		expect(listResource.update).toHaveBeenLastCalledWith({
+			orderBy: 'member asc',
+			start: 0,
+		})
+	})
+
+	it('flips between asc and desc across clicks on one column', async () => {
+		const listResource = makeResource()
+		const wrapper = await mountSortedListPage(listResource)
+		const button = () => sortButtons(wrapper)[0]
+
+		await button().trigger('click')
+		await button().trigger('click')
+
+		expect(listResource.update).toHaveBeenCalledTimes(2)
+		expect(listResource.update).toHaveBeenLastCalledWith({
+			orderBy: 'title desc',
+			start: 0,
+		})
+		expect(listResource.reload).toHaveBeenCalledTimes(2)
+	})
+
+	it('orders through a sort resource when the page keeps its own paging', async () => {
+		// Job Applications, Assignments and the submissions pages page and count by
+		// themselves; they hand over only the resource a sort needs.
+		const sortResource = makeResource()
+		mobile.value = false
+		const wrapper = await mountListPage({
+			layout: 'list',
+			columns: SORT_COLUMNS,
+			rows: ROWS,
+			sortResource,
+		})
+
+		await sortButtons(wrapper)[0].trigger('click')
+
+		expect(sortResource.update).toHaveBeenLastCalledWith({
+			orderBy: 'title asc',
+			start: 0,
+		})
+		expect(sortResource.reload).toHaveBeenCalledTimes(1)
+	})
+
+	it('offers no sort control when the page hands over no resource', async () => {
+		const wrapper = await mountSortedListPage()
+
+		expect(sortButtons(wrapper)).toHaveLength(0)
 	})
 })

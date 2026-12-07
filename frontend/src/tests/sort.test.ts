@@ -9,9 +9,13 @@
 import { describe, expect, it } from 'vitest'
 import {
 	compareValues,
+	firstDirectionOf,
+	isSortable,
 	nextSort,
+	orderKeyOf,
 	orderByFor,
 	sortRows,
+	type ListColumn,
 	type SortableColumn,
 } from '@/utils/sort'
 
@@ -180,5 +184,46 @@ describe('orderByFor', () => {
 		expect(
 			orderByFor(columns, { key: 'absent', direction: 'asc' }, 'modified desc')
 		).toBe('modified desc')
+	})
+})
+
+/**
+ * The list-column declarations behind the main list pages: a column names the
+ * server field it orders by (its `orderKey`, else its key) and the direction
+ * its first click opens with.
+ */
+describe('ListColumn sort declarations', () => {
+	const columns: { key: string; sortable?: ListColumn['sortable'] }[] = [
+		{ key: 'title' },
+		{ key: 'title', sortable: true },
+		{ key: 'title', sortable: false },
+		{ key: 'full_name', sortable: { orderKey: 'member' } },
+		{ key: 'modified', sortable: { defaultDirection: 'desc' } },
+		{
+			key: 'applied_on',
+			sortable: { orderKey: 'creation', defaultDirection: 'desc' },
+		},
+	]
+	const [plain, on, off, keyed, desc, both] = columns
+
+	it('orderKeyOf names the declared field, else the column key', () => {
+		expect(orderKeyOf(plain)).toBe('title')
+		expect(orderKeyOf(on)).toBe('title')
+		expect(orderKeyOf(keyed)).toBe('member')
+		expect(orderKeyOf(both)).toBe('creation')
+	})
+
+	it('firstDirectionOf opens descending only where the column asks', () => {
+		expect(firstDirectionOf(plain)).toBe('asc')
+		expect(firstDirectionOf(on)).toBe('asc')
+		expect(firstDirectionOf(desc)).toBe('desc')
+		expect(firstDirectionOf(both)).toBe('desc')
+	})
+
+	it('isSortable reads either declaration shape, and never a false one', () => {
+		expect(isSortable(plain)).toBe(false)
+		expect(isSortable(off)).toBe(false)
+		expect(isSortable(on)).toBe(true)
+		expect(isSortable(keyed)).toBe(true)
 	})
 })
