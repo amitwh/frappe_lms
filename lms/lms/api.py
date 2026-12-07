@@ -73,6 +73,7 @@ from lms.lms.doctype.course_lesson.course_lesson import save_progress
 from lms.lms.doctype.lms_certificate.lms_certificate import evaluates_certificate, get_latest_certificate
 from lms.lms.doctype.lms_certificate_evaluation.lms_certificate_evaluation import can_evaluate
 from lms.lms.html_sanitizer import sanitize_rich_text
+from lms.lms.participant_import import csv_preview, parse_participant_csv
 from lms.lms.permissions import (
 	administered_organisations,
 	can_enrol_member,
@@ -3918,6 +3919,21 @@ def get_bulk_enrollment_preview(
 	if not isinstance(purchased_certificate, bool | int) or purchased_certificate not in (0, 1):
 		frappe.throw(_("Purchased certificate must be true or false."))
 	return get_preview(doctype, docname, parse_members(members), bool(purchased_certificate))
+
+
+@frappe.whitelist()
+def preview_course_participants_csv(
+	course: str, csv_content: str, purchased_certificate: bool = False
+) -> dict:
+	"""What importing this CSV would do: a status per participant, the seats left and the price,
+	plus one error per row the parser could not read."""
+	if not isinstance(course, str) or not isinstance(csv_content, str):
+		frappe.throw(_("Invalid course or CSV."))
+	require_enroll_target("LMS Course", course)
+	if not isinstance(purchased_certificate, bool | int) or purchased_certificate not in (0, 1):
+		frappe.throw(_("Purchased certificate must be true or false."))
+	participants, row_errors = parse_participant_csv(csv_content)
+	return {**csv_preview(course, participants, bool(purchased_certificate)), "row_errors": row_errors}
 
 
 @frappe.whitelist()

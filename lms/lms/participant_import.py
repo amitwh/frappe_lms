@@ -1,0 +1,158 @@
+# Copyright (c) 2026, Frappe and Contributors
+# See license.txt
+"""Bulk course participants by CSV: parse the file and preview every row.
+
+The parser turns the uploaded text into participants and per-row errors; the
+preview resolves every participant against the existing users and the caller's
+organisation before anything is written, so the confirm step knows which rows
+would create a new account and which are refused.
+"""
+
+import csv
+import io
+
+import frappe
+from frappe import _
+from frappe.utils import validate_email_address
+
+from lms.lms.bulk_enrollment import get_preview, get_target_summary
+from lms.lms.permissions import (
+	administered_learners,
+	is_own_organisation_target,
+	organisation_of,
+)
+
+MAX_CSV_PARTICIPANTS: int = 500
+MAX_CSV_BYTES: int = 1_000_000
+
+BOM = "\ufeff"
+
+
+def parse_participant_csv(csv_content: str) -> tuple[list[dict], list[dict]]:
+	"""Split a CSV into participants and per-row errors.
+
+	A participant is `{"email": str, "full_name": str | None}`; an error is
+	`{"row": int, "email": str, "error": str}` with `row` the 1-based data-row
+	number, header excluded. The whole file is refused when it is larger than
+	MAX_CSV_BYTES or holds more than MAX_CSV_PARTICIPANTS unique emails.
+	"""
+	if len(csv_content.encode("utf-8")) > MAX_CSV_BYTES:
+		frappe.throw(
+			_("The CSV is larger than {0} bytes. Split it into smaller files.").format(MAX_CSV_BYTES),
+			frappe.ValidationError,
+		)
+
+	reader = csv.DictReader(io.StringIO(csv_content))
+	if reader.fieldnames:
+		# An Excel export starts the first header with a BOM, and real files
+		# carry stray spaces and capitalisation: read them all normalized.
+		reader.fieldnames = [(field or "").strip().lstrip(BOM).lower() for field in reader.fieldnames]
+	if "email" not in (reader.fieldnames or []):
+		frappe.throw(_("The CSV needs an email column."), frappe.ValidationError)
+	name_column = (
+		"full_name" if "full_name" in reader.fieldnames else ("name" if "name" in reader.fieldnames else None)
+	)
+
+	participants: list[dict] = []
+	row_errors: list[dict] = []
+	seen: set[str] = set()
+	for row_number, row in enumerate(reader, start=1):
+		email = (row.get("email") or "").strip()
+		full_name = (row.get(name_column) or "").strip() if name_column else ""
+		if not validate_email_address(email):
+			row_errors.append(
+				{"row": row_number, "email": email, "error": _("Invalid email {0}.").format(email)}
+			)
+			continue
+		if email.lower() in seen:
+			continue
+		seen.add(email.lower())
+		participants.append({"email": email, "full_name": full_name or None})
+		if len(participants) > MAX_CSV_PARTICIPANTS:
+			frappe.throw(
+				_("A CSV can add at most {0} participants at a time. Split the file.").format(
+					MAX_CSV_PARTICIPANTS
+				),
+				frappe.ValidationError,
+			)
+	return participants, row_errors
+
+
+def create_scope(course: str) -> str | None:
+	"""The organisation to create new participants into, when the caller may.
+
+	Only the Admin of the course's own organisation creates accounts: for
+	anybody else an unknown email keeps today's behavior of an error row.
+	"""
+	if is_own_organisation_target(course):
+		return organisation_of(course)
+	return None
+
+
+def csv_preview(course: str, participants: list[dict], purchased_certificate: bool = False) -> dict:
+	"""A preview row per participant, in the CSV's own order.
+
+	A participant whose user exists and is the caller's own person (any existing
+	user, when the caller is not an organisation Admin) comes from the regular
+	bulk preview. The rest are synthesized here: an unknown email is
+	`will_create` for an organisation Admin and `no_user` for anybody else, and
+	an existing user outside the caller's organisations is `refused`, with no
+	name resolved for them.
+	"""
+	if not participants:
+		return {"rows": [], **get_target_summary("LMS Course", course)}
+
+	scope = create_scope(course)
+	mine = {member.lower() for member in administered_learners()} if scope else None
+
+	User = frappe.qb.DocType("User")
+	existing = {
+		user.name.lower(): user
+		for user in frappe.qb.from_(User)
+		.select(User.name, User.enabled, User.full_name, User.user_image)
+		.where(User.name.isin([participant["email"] for participant in participants]))
+		.run(as_dict=True)
+	}
+
+	known = [
+		participant
+		for participant in participants
+		if participant["email"].lower() in existing and (mine is None or participant["email"].lower() in mine)
+	]
+	# get_preview keeps the members' own order, so the delegated rows can be
+	# stitched back into the CSV's order by position.
+	known_rows = iter(
+		get_preview(
+			"LMS Course", course, [participant["email"] for participant in known], purchased_certificate
+		)["rows"]
+		if known
+		else []
+	)
+
+	rows = []
+	for participant in participants:
+		email = participant["email"]
+		user = existing.get(email.lower())
+		if user and (mine is None or email.lower() in mine):
+			rows.append(next(known_rows))
+		elif not user:
+			rows.append(
+				{
+					"member": email,
+					"full_name": participant["full_name"] if scope else None,
+					"user_image": None,
+					"status": "will_create" if scope else "no_user",
+					"linkable_payments": [],
+				}
+			)
+		else:
+			rows.append(
+				{
+					"member": email,
+					"full_name": None,
+					"user_image": None,
+					"status": "refused",
+					"linkable_payments": [],
+				}
+			)
+	return {"rows": rows, **get_target_summary("LMS Course", course)}
