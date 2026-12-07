@@ -87,7 +87,7 @@
 				<input
 					ref="linkInput"
 					readonly
-					class="w-full rounded border border-surface-gray-4 bg-surface-gray-2 px-3 py-2 text-p-sm text-ink-gray-8"
+					class="w-full rounded border border-outline-gray-2 bg-surface-gray-2 px-3 py-2 text-p-sm text-ink-gray-8"
 					:value="linkFallback.link"
 					@click="selectLinkText"
 				/>
