@@ -157,6 +157,7 @@ import { computed, inject, ref, watch } from 'vue'
 import { Alert, Button, call, createResource, toast } from 'frappe-ui'
 import type { FrappeResourceError } from 'frappe-ui'
 import { resourceErrorMessage } from '@/utils/resource'
+import { certificatePdfUrl } from '@/utils/certificate'
 import { useRouter } from 'vue-router'
 import CertificationLinks from '@/components/CertificationLinks.vue'
 import ProgressBar from '@/components/ProgressBar.vue'
@@ -298,11 +299,7 @@ const certificate = createResource({
 		}
 	},
 	onSuccess(data: { name: string; template: string }) {
-		openExternal(
-			`/api/method/frappe.utils.print_format.download_pdf?doctype=LMS+Certificate&name=${
-				data.name
-			}&format=${encodeURIComponent(data.template)}&no_letterhead=1`
-		)
+		openExternal(certificatePdfUrl(data))
 	},
 }) as Resource<{ name: string; template: string } | null>
 

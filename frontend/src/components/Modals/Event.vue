@@ -191,6 +191,7 @@ import {
 import BooleanSwitch from '@/components/Controls/BooleanSwitch.vue'
 import { inject, reactive, watch, ref, computed } from 'vue'
 import { formatTime } from '@/utils'
+import { certificatePdfUrl } from '@/utils/certificate'
 import { formatTimezone } from '@/utils/timezone'
 import { getDateFormat } from '@/utils/format'
 import Link from '@/components/Controls/Link.vue'
@@ -385,11 +386,7 @@ watch(show, () => {
 })
 
 const openCertificate = (certificate) => {
-	openExternal(
-		`/api/method/frappe.utils.print_format.download_pdf?doctype=LMS+Certificate&name=${
-			certificate.name
-		}&format=${encodeURIComponent(certificate.template)}&no_letterhead=1`
-	)
+	openExternal(certificatePdfUrl(certificate))
 }
 
 const statusOptions = computed(() => {

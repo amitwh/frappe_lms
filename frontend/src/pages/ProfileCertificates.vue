@@ -31,6 +31,7 @@
 <script setup>
 import { createResource } from 'frappe-ui'
 import { inject, onMounted } from 'vue'
+import { certificatePdfUrl } from '@/utils/certificate'
 
 const dayjs = inject('$dayjs')
 const props = defineProps({
@@ -54,8 +55,5 @@ const certificates = createResource({
 	cache: ['certificates', props.profile.data?.username],
 })
 
-const certificateUrl = (certificate) =>
-	`/api/method/frappe.utils.print_format.download_pdf?doctype=LMS+Certificate&name=${
-		certificate.name
-	}&format=${encodeURIComponent(certificate.template)}&no_letterhead=1`
+const certificateUrl = certificatePdfUrl
 </script>

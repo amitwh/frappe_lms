@@ -40,6 +40,7 @@ import { useRouter } from 'vue-router'
 import { sessionStore } from '../../stores/session'
 import UpcomingEvaluations from '@/components/UpcomingEvaluations.vue'
 import { openExternal } from '@/utils/openExternal'
+import { certificatePdfUrl } from '@/utils/certificate'
 import { resourceErrorMessage } from '@/utils/resource'
 import type dayjsType from 'dayjs'
 import type { CertificationInfo, Resource, SessionUser } from '@/types'
@@ -112,11 +113,7 @@ const courses = computed(() => {
 const openCertificate = () => {
 	const cert = certificate.value
 	if (!cert) return
-	openExternal(
-		`/api/method/frappe.utils.print_format.download_pdf?doctype=LMS+Certificate&name=${
-			cert.name
-		}&format=${encodeURIComponent(cert.template)}&no_letterhead=1`
-	)
+	openExternal(certificatePdfUrl(cert))
 }
 
 const breadcrumbs = computed(() => [
