@@ -324,6 +324,5 @@ def send_branded_mail(
 		reply_to=reply_to or brand["support_email"],
 		wrapper=wrapper,
 		header=None,
-		bcc=bcc or None,
 		**kwargs,
 	)
