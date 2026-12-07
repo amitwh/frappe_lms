@@ -14,6 +14,7 @@ from unittest.mock import patch
 import frappe
 
 from lms.lms.branded_mail import (
+	BCC_COPY_TO,
 	BRAND_COLOUR,
 	DEFAULT_SUPPORT_EMAIL,
 	PREBUILT_WRAPPER,
@@ -228,6 +229,31 @@ class TestBrandedMail(BaseTestUtils):
 		self.assertEqual(kwargs["wrapper"], PREBUILT_WRAPPER)
 		self.assertIn("The message body.", kwargs["content"])
 		self.assertIn(f'embed="{WORDMARK_PATH}"', kwargs["content"])
+
+	def test_the_owner_copy_rides_along_by_default(self):
+		"""The standing BCC rule: every mail also lands in the owner's inbox."""
+		with patch("frappe.sendmail") as sendmail:
+			send_branded_mail(
+				recipients=["learner@example.com"],
+				subject="A branded subject",
+				template="progress_reminder",
+				args={"student_name": "Asha", "title": "Concrete technology", "route": "courses/x"},
+			)
+
+		self.assertIn(BCC_COPY_TO, sendmail.call_args.kwargs["recipients"])
+
+	def test_a_credential_link_mail_can_skip_the_owner_copy(self):
+		"""A password-setup or sign-in link is a live credential, so the owner's
+		copy would hold it too; those senders pass copy_owner=False."""
+		with patch("frappe.sendmail") as sendmail:
+			send_branded_mail(
+				recipients=["learner@example.com"],
+				subject="Set a new password",
+				message="<p>Set a new password with the button below.</p>",
+				copy_owner=False,
+			)
+
+		self.assertEqual(sendmail.call_args.kwargs["recipients"], ["learner@example.com"])
 
 	def test_the_site_url_is_absolute(self):
 		self.assertTrue(

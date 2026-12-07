@@ -233,6 +233,32 @@ def password_setup_link(user_name: str) -> str:
 	return f"{get_url().rstrip('/')}/update-password?key={key}"
 
 
+def _password_setup_markup(link: str) -> str:
+	"""The button paragraph and the raw-link paragraph a password-setup mail
+	carries, so the markup exists once for every sender that uses it."""
+	return (
+		'<p style="margin: 16px 0;"><a href="{0}" '
+		'style="background-color: #e5461f; color: #ffffff; padding: 10px 18px; '
+		'border-radius: 6px; text-decoration: none; font-weight: 600;">{1}</a></p>'
+		'<p style="word-break: break-all;">{0}</p>'
+	).format(link, _("Set your password"))
+
+
+def send_password_setup_mail(user_name: str, subject: str, intro: str, copy_owner: bool = False) -> None:
+	"""Mail one participant a one-click password-setup link.
+
+	`intro` is the paragraph above the button, already HTML written by the
+	caller, and is not escaped here. The link is a live credential, so the
+	owner's standing copy is skipped unless the caller asks for it.
+	"""
+	send_branded_mail(
+		recipients=user_name,
+		subject=subject,
+		message=f"<p>{intro}</p>" + _password_setup_markup(password_setup_link(user_name)),
+		copy_owner=copy_owner,
+	)
+
+
 def send_participant_invitations(created: list[str], course: str) -> None:
 	"""Mail every participant the import created; a failed send never fails the import.
 
@@ -264,12 +290,7 @@ def send_participant_invitations(created: list[str], course: str) -> None:
 						" button below, then sign in at {2}/lms with this email. If the link stops"
 						' working, use "Forgot Password" on the sign-in page.'
 					).format(args["participant_name"] or email, course_title, args["site_url"])
-					+ (
-						'<p style="margin: 16px 0;"><a href="{0}" '
-						'style="background-color: #e5461f; color: #ffffff; padding: 10px 18px; '
-						'border-radius: 6px; text-decoration: none; font-weight: 600;">{1}</a></p>'
-						'<p style="word-break: break-all;">{0}</p>'
-					).format(args["setup_link"], _("Set your password")),
+					+ _password_setup_markup(args["setup_link"]),
 					args=args,
 				)
 		except Exception:

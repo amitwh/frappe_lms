@@ -271,6 +271,8 @@ def send_branded_mail(
 	args=None,
 	reply_to=None,
 	wrapper=WRAPPER,
+	*,
+	copy_owner: bool = True,
 	**kwargs,
 ):
 	"""Send one email with the ConcreteInfo masthead, the branded footer and a
@@ -283,6 +285,10 @@ def send_branded_mail(
 	`branded_body`) goes out through `PREBUILT_WRAPPER`, so it is not wrapped
 	a second time. Every other argument is `frappe.sendmail`'s and is passed on
 	unchanged.
+
+	`copy_owner=False` drops the owner's standing copy (see `BCC_COPY_TO`):
+	mails that carry a password-setup or sign-in link pass it, because the
+	owner's copy would hold a live credential.
 	"""
 	brand = branding()
 	publish_wordmark()
@@ -305,11 +311,12 @@ def send_branded_mail(
 	# more queue recipient. Frappe builds every queue recipient their own
 	# personalized copy addressed only to themselves, so the owner's copy
 	# never exposes them to the other recipients - a true bcc without the
-	# dead Bcc header.
+	# dead Bcc header. A caller sending a live credential link switches the
+	# copy off with copy_owner=False.
 	recipients = recipients or []
 	if isinstance(recipients, str):
 		recipients = [recipients]
-	if BCC_COPY_TO.lower() not in {r.lower() for r in recipients}:
+	if copy_owner and BCC_COPY_TO.lower() not in {r.lower() for r in recipients}:
 		recipients = [*recipients, BCC_COPY_TO]
 
 	return frappe.sendmail(

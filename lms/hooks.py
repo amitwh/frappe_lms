@@ -454,6 +454,12 @@ signup_form_template = "lms.plugins.show_custom_signup"
 
 on_login = "lms.lms.user.on_login"
 
+# A failed password sign-in arms a guided message and a one-time setup mail:
+# before_login wraps the request's own LoginManager.fail for that purpose.
+before_login = "lms.lms.sign_in.before_login"
+# Called by the vendored audit trail when it refuses a sign-in for too many failures.
+after_login_locked = ["lms.lms.sign_in.after_login_locked"]
+
 get_site_info = "lms.activation.get_site_info"
 
 add_to_apps_screen = [
