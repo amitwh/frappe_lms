@@ -43,45 +43,92 @@
 					data-testid="enroll-main"
 					class="flex min-h-0 min-w-0 flex-1 flex-col"
 				>
-					<EnrollSelectStep
-						v-model:members="members"
-						v-model:paid="paid"
-						v-model:checking="checking"
-						:target="target"
+					<div
+						v-if="isCourse"
+						data-testid="enroll-csv"
+						class="flex shrink-0 items-center justify-between gap-2 pb-2 text-p-sm text-ink-gray-6"
 					>
-						<template #list="{ students, remove }">
-							<div
-								data-testid="enroll-list-row"
-								class="flex min-h-0 flex-1 gap-4"
+						<HeaderButton
+							variant="ghost"
+							icon="lucide-download"
+							:label="__('Download template')"
+							data-testid="csv-template"
+							@click="downloadParticipantCsvTemplate()"
+						/>
+						<span class="flex min-w-0 items-center gap-1.5">
+							<label
+								data-testid="csv-pick"
+								class="flex min-w-0 cursor-pointer items-center gap-1.5 font-medium text-ink-gray-7 hover:text-ink-gray-9"
 							>
+								<span
+									class="size-4 shrink-0"
+									:class="csvName ? 'lucide-file-text' : 'lucide-upload'"
+									aria-hidden="true"
+								/>
+								<span class="truncate">{{
+									csvName || __('Upload a CSV')
+								}}</span>
+								<input
+									type="file"
+									accept=".csv,text/csv"
+									class="hidden"
+									data-testid="csv-file"
+									@change="onCsvFile"
+								/>
+							</label>
+							<button
+								v-if="csvName"
+								type="button"
+								class="cursor-pointer text-ink-red-5"
+								:aria-label="__('Remove file')"
+								data-testid="csv-clear"
+								@click="clearCsv()"
+							>
+								<span class="lucide-x size-4" aria-hidden="true" />
+							</button>
+						</span>
+					</div>
+					<div class="flex min-h-0 flex-1 flex-col">
+						<EnrollSelectStep
+							v-model:members="members"
+							v-model:paid="paid"
+							v-model:checking="checking"
+							:target="target"
+						>
+							<template #list="{ students, remove }">
 								<div
-									data-testid="enroll-list"
-									class="flex min-h-0 min-w-0 flex-1 flex-col"
+									data-testid="enroll-list-row"
+									class="flex min-h-0 flex-1 gap-4"
 								>
-									<ErrorMessage
-										v-if="seatsMessage"
-										class="mb-2"
-										:message="seatsMessage"
-									/>
-									<EnrollStudentTable
-										v-model:ticked="ticked"
-										:rows="tableRows(students)"
-										:paid="paid"
-										:compact="panelShown || isMobile"
-										@remove="remove"
-										@reset="resetDetails"
-									/>
+									<div
+										data-testid="enroll-list"
+										class="flex min-h-0 min-w-0 flex-1 flex-col"
+									>
+										<ErrorMessage
+											v-if="seatsMessage"
+											class="mb-2"
+											:message="seatsMessage"
+										/>
+										<EnrollStudentTable
+											v-model:ticked="ticked"
+											:rows="tableRows(students)"
+											:paid="paid"
+											:compact="panelShown || isMobile"
+											@remove="remove"
+											@reset="resetDetails"
+										/>
+									</div>
+									<div
+										v-if="panelShown"
+										data-testid="payment-panel"
+										class="min-h-0 w-72 shrink-0 border-s border-outline-gray-1 ps-4"
+									>
+										<ReusePanel />
+									</div>
 								</div>
-								<div
-									v-if="panelShown"
-									data-testid="payment-panel"
-									class="min-h-0 w-72 shrink-0 border-s border-outline-gray-1 ps-4"
-								>
-									<ReusePanel />
-								</div>
-							</div>
-						</template>
-					</EnrollSelectStep>
+							</template>
+						</EnrollSelectStep>
+					</div>
 				</div>
 				<div v-else data-testid="payment-panel" class="min-h-0 w-full">
 					<ReusePanel />
@@ -157,6 +204,7 @@ import {
 	addressSummary,
 	buildSubmitParams,
 	canSubmitPayments,
+	downloadParticipantCsvTemplate,
 	effectivePayment,
 	enrollButtonLabel,
 	enrollOutcome,
@@ -192,6 +240,15 @@ import { resourceErrorMessage, submitResource } from '@/utils/resource'
 
 type RawResult = Parameters<typeof normalizeResult>[0]
 
+/** One row_errors entry from preview_course_participants_csv. */
+interface CsvRowError {
+	row: number
+	email: string
+	error: string
+}
+
+type CsvPreviewData = EnrollPreview & { row_errors?: CsvRowError[] }
+
 const [DefinePanel, ReusePanel] = createReusableTemplate()
 
 const props = defineProps<{
@@ -221,6 +278,8 @@ const seatsLeft = ref<number | null>(null)
 const panelOpen = ref<boolean>(false)
 const ticked = ref<string[]>([])
 const previewLoading = ref<boolean>(false)
+const csvContent = ref<string>('')
+const csvName = ref<string>('')
 const { isMobile } = useScreenSize()
 // Fixed so the dialog keeps its size from the spinner to the loaded list.
 const bodyHeight = computed<string>(() =>
@@ -228,6 +287,12 @@ const bodyHeight = computed<string>(() =>
 )
 
 const NONE = '—'
+
+const isCourse = computed<boolean>(() => props.target?.doctype === 'LMS Course')
+const csvActive = computed<boolean>(() => csvContent.value !== '')
+// A CSV import takes no payment args, so while a file is loaded the form
+// skips the payment flow entirely, whatever the switch says.
+const paying = computed<boolean>(() => paid.value && !csvActive.value)
 
 watch(
 	() => props.target?.paidKind,
@@ -256,17 +321,17 @@ const rowOf = (member: string): EnrollPreviewRow =>
 
 const pending = computed<boolean>(
 	() =>
-		paid.value &&
+		paying.value &&
 		members.value.some((member) => !rowByMember.value.has(keyOf(member)))
 )
 
 const visibleMembers = computed<string[]>(() => {
-	if (!paid.value) return members.value
+	if (!paying.value) return members.value
 	return members.value.filter((member) => isEnrollable(rowOf(member).status))
 })
 
 const submitMembers = computed<string[]>(() =>
-	paid.value
+	paying.value
 		? visibleMembers.value.filter((member) =>
 				rowByMember.value.has(keyOf(member))
 		  )
@@ -285,8 +350,17 @@ const batchSubmit = createResource({
 	url: 'lms.lms.api.add_students_to_batch',
 }) as unknown as Resource<RawResult>
 
+const csvPreview = createResource({
+	url: 'lms.lms.api.preview_course_participants_csv',
+}) as unknown as Resource<CsvPreviewData | null>
+
+const csvSubmit = createResource({
+	url: 'lms.lms.api.import_course_participants_csv',
+	method: 'POST',
+}) as unknown as Resource<RawResult>
+
 const submitting = computed<boolean>(
-	() => courseSubmit.loading || batchSubmit.loading
+	() => courseSubmit.loading || batchSubmit.loading || csvSubmit.loading
 )
 
 const busy = computed<boolean>(
@@ -319,15 +393,16 @@ const seatsExceeded = computed<boolean>(() =>
 )
 
 const seatsMessage = computed<string>(() => {
-	if (!paid.value || seatsLeft.value === null || !seatsExceeded.value) return ''
+	if (!paying.value || seatsLeft.value === null || !seatsExceeded.value)
+		return ''
 	const ready = rows.value.filter((row) => row.status === 'ready').length
 	const seats = Math.max(seatsLeft.value, 0)
 	return __('{0} seats left, {1} selected', [seats, ready])
 })
 
 const canEnroll = computed<boolean>(() => {
-	if (checking.value) return false
-	if (!paid.value) return members.value.length > 0
+	if (checking.value || previewLoading.value) return false
+	if (!paying.value) return members.value.length > 0
 	return (
 		!busy.value &&
 		submitMembers.value.length > 0 &&
@@ -342,6 +417,15 @@ const studentName = (member: string): string =>
 const kindBadge = (member: string): string | null => {
 	if (!paid.value || props.target?.paidKind !== 'certificate') return null
 	return rowOf(member).status === 'upgrade' ? __('Upgrade') : __('New')
+}
+
+/** What a CSV row says about itself; the paid-mode badge is the fallback. */
+const rowBadge = (row: EnrollPreviewRow | undefined): string | null => {
+	if (!row) return null
+	if (row.badge) return row.badge
+	if (row.status === 'will_create') return __('New user')
+	if (row.status === 'refused') return __('Refused')
+	return null
 }
 
 const tableRows = (students: StudentOption[]): StudentRow[] => {
@@ -362,7 +446,7 @@ const tableRows = (students: StudentOption[]): StudentRow[] => {
 				billing: linking ? NONE : addressSummary(payment.address) || NONE,
 				needsAddress: !linking && !hasAddress(payment.address),
 				incomplete: isIncomplete(member),
-				badge: kindBadge(member),
+				badge: rowBadge(row) ?? kindBadge(member),
 			}
 		})
 }
@@ -387,7 +471,7 @@ const total = computed<string>(() =>
 	)
 )
 
-const panelShown = computed<boolean>(() => paid.value && panelOpen.value)
+const panelShown = computed<boolean>(() => paying.value && panelOpen.value)
 
 /** The only student stands for everyone, so the panel always names them. */
 const panelRows = computed<EnrollPreviewRow[]>(() => {
@@ -425,13 +509,13 @@ const commonAddressUsed = computed<boolean>(() =>
 
 const statusText = computed<string>(() => {
 	const count = visibleMembers.value.length
-	if (!paid.value) return studentCountLabel(count)
+	if (!paying.value) return studentCountLabel(count)
 	return [studentCountLabel(count), total.value].filter(Boolean).join(' · ')
 })
 
 /** The students still missing details, unless that is all of them. */
 const incompleteMembers = computed<string[]>(() => {
-	if (!paid.value) return []
+	if (!paying.value) return []
 	const incomplete = visibleMembers.value.filter(isIncomplete)
 	return incomplete.length < visibleMembers.value.length ? incomplete : []
 })
@@ -450,7 +534,7 @@ const detailsMembers = computed<string[]>(() => {
 })
 
 const detailsLabel = computed<string>(() => {
-	if (!paid.value || panelOpen.value || busy.value) return ''
+	if (!paying.value || panelOpen.value || busy.value) return ''
 	if (!visibleMembers.value.length) return ''
 	const named = detailsMembers.value.length
 		? detailsMembers.value
@@ -468,7 +552,7 @@ const detailsLabel = computed<string>(() => {
 
 const needsAddress = computed<boolean>(
 	() =>
-		paid.value &&
+		paying.value &&
 		visibleMembers.value.some(
 			(member) =>
 				choices.value[member]?.mode !== 'link' &&
@@ -629,6 +713,84 @@ const loadPreview = async () => {
 	if (id === previewId) previewLoading.value = false
 }
 
+/** A row the CSV parser could not read; it is listed but never enrollable. */
+const csvErrorRow = (entry: CsvRowError): EnrollPreviewRow => ({
+	member: entry.email || '',
+	full_name: null,
+	user_image: null,
+	status: 'refused',
+	linkable_payments: [],
+	badge: __('Invalid email'),
+})
+
+const applyCsvPreview = (data: CsvPreviewData) => {
+	const next = [...data.rows, ...(data.row_errors ?? []).map(csvErrorRow)]
+	members.value = next.map((row) => row.member)
+	rows.value = next
+	seatsLeft.value = data.seats_left
+	seedPayments(data)
+}
+
+const runCsvPreview = async () => {
+	const target = props.target
+	if (!target || !csvContent.value) return
+	const id = ++previewId
+	previewLoading.value = true
+	await submitResource(
+		csvPreview,
+		{
+			course: target.name,
+			csv_content: csvContent.value,
+			purchased_certificate: target.paidKind === 'certificate',
+		},
+		{
+			onSuccess(data) {
+				if (id !== previewId || !data) return
+				applyCsvPreview(data)
+			},
+			onError(err: FrappeResourceError) {
+				if (id !== previewId) return
+				toast.error(resourceErrorMessage(err, __('Could not load students')))
+			},
+		}
+	)
+	if (id === previewId) previewLoading.value = false
+}
+
+const onCsvFile = async (event: Event) => {
+	const input = event.target as HTMLInputElement
+	const file = input.files?.[0]
+	// Reset the input so picking the same file again fires change.
+	input.value = ''
+	if (!file) return
+	csvName.value = file.name
+	csvContent.value = await file.text()
+	await runCsvPreview()
+}
+
+/** The import is done or abandoned: back to the paste flow, keeping real emails. */
+const clearCsv = () => {
+	if (!csvContent.value && !csvName.value) return
+	csvContent.value = ''
+	csvName.value = ''
+	members.value = members.value.filter(Boolean)
+}
+
+// Before the members watch below, so a wipe lands first and a leftover list
+// re-previews through the normal endpoint, where created users now resolve.
+watch(csvActive, (active) => {
+	if (!active) {
+		previewId++
+		rows.value = []
+		seatsLeft.value = null
+	}
+})
+
+watch(
+	() => props.target?.name,
+	() => clearCsv()
+)
+
 const without = <T>(record: Record<string, T>, kept: Set<string>) =>
 	Object.fromEntries(
 		Object.entries(record).filter(([member]) => kept.has(keyOf(member)))
@@ -652,6 +814,8 @@ watch(paid, (on) => {
 	rows.value = []
 	ticked.value = []
 	panelOpen.value = false
+	// The payment flow and a loaded CSV don't mix; the file gives way.
+	clearCsv()
 	if (on) loadPreview()
 })
 
@@ -671,7 +835,16 @@ const afterEnroll = (data: RawResult) => {
 	toast[outcome.type](outcome.message, {
 		description: outcome.description || undefined,
 	})
-	const failed = new Set(result.errors.map((item) => keyOf(item.member)))
+	// Parse-level errors carry no member; they must not count as leftover
+	// students to retry.
+	const failed = new Set(
+		result.errors
+			.filter((item) => item.member)
+			.map((item) => keyOf(item.member))
+	)
+	// Leftover rows re-preview through the normal endpoint, where accounts the
+	// import created now resolve.
+	clearCsv()
 	if (!failed.size) {
 		emit('close')
 		return
@@ -682,6 +855,25 @@ const afterEnroll = (data: RawResult) => {
 const enroll = () => {
 	const target = props.target
 	if (!target || submitting.value || !canEnroll.value) return
+	if (csvActive.value) {
+		submitResource(
+			csvSubmit,
+			{
+				course: target.name,
+				csv_content: csvContent.value,
+				purchased_certificate: target.paidKind === 'certificate',
+			},
+			{
+				onSuccess: afterEnroll,
+				onError(err: FrappeResourceError) {
+					toast.error(
+						resourceErrorMessage(err, __('Could not enroll students'))
+					)
+				},
+			}
+		)
+		return
+	}
 	const resource = target.doctype === 'LMS Course' ? courseSubmit : batchSubmit
 	submitResource(
 		resource,

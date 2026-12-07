@@ -17,6 +17,24 @@ import type {
 
 export const MAX_STUDENTS = 50
 
+/** The most participants one CSV import may carry (the server's cap too). */
+export const MAX_CSV_STUDENTS = 500
+
+/** The two-row shape a participant CSV is expected to follow. */
+export const PARTICIPANT_CSV_TEMPLATE =
+	'email,full_name\nlearner1@example.com,Learner One\nlearner2@example.com,Learner Two'
+
+/** Saves the sample CSV so an admin sees the columns the import expects. */
+export const downloadParticipantCsvTemplate = (): void => {
+	const blob = new Blob([PARTICIPANT_CSV_TEMPLATE], { type: 'text/csv' })
+	const url = URL.createObjectURL(blob)
+	const link = document.createElement('a')
+	link.href = url
+	link.download = 'participants-template.csv'
+	link.click()
+	URL.revokeObjectURL(url)
+}
+
 type Flag = number | boolean | undefined
 
 export const parseEmailList = (text: string): string[] => {
@@ -95,7 +113,7 @@ export const paidByDefault = (kind: PaidKind | null): boolean =>
 	kind === 'course' || kind === 'batch'
 
 export const isEnrollable = (status: EnrollStatus): boolean =>
-	status === 'ready' || status === 'upgrade'
+	status === 'ready' || status === 'upgrade' || status === 'will_create'
 
 export const exceedsSeats = (
 	rows: readonly EnrollPreviewRow[],
@@ -109,10 +127,12 @@ export const exceedsSeats = (
 export const normalizeResult = (raw: {
 	added: string[]
 	upgraded?: string[]
+	created?: string[]
 	errors: BulkEnrollError[]
 }): BulkEnrollResult => ({
 	added: raw.added,
 	upgraded: raw.upgraded ?? [],
+	created: raw.created ?? [],
 	errors: raw.errors,
 })
 
@@ -130,19 +150,29 @@ const upgradedLabel = (n: number): string =>
 		? __('1 student upgraded to certificate')
 		: __('{0} students upgraded to certificate', [n])
 
+const createdLabel = (n: number): string =>
+	n === 1
+		? __('1 new account was created')
+		: __('{0} new accounts were created', [n])
+
 const failedLabel = (n: number): string =>
 	n === 1
 		? __('1 student could not be enrolled')
 		: __('{0} students could not be enrolled', [n])
 
 export const enrollOutcome = (result: BulkEnrollResult): EnrollOutcome => {
+	const created = result.created ?? []
 	const done = [
 		result.added.length ? enrolledLabel(result.added.length) : '',
 		result.upgraded.length ? upgradedLabel(result.upgraded.length) : '',
 	].filter(Boolean)
 	const [first, ...rest] = result.errors
 	if (!first) {
-		return { type: 'success', message: done.join(', '), description: '' }
+		return {
+			type: 'success',
+			message: done.join(', '),
+			description: created.length ? createdLabel(created.length) : '',
+		}
 	}
 	const failed = failedLabel(result.errors.length)
 	const reason = rest.length

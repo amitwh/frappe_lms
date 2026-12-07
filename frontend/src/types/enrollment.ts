@@ -7,6 +7,10 @@ export type EnrollStatus =
 	| 'disabled'
 	| 'upgrade'
 	| 'certificate_purchased'
+	/** No User exists yet; a CSV import by an org admin creates one. */
+	| 'will_create'
+	/** The user exists but belongs to another organisation. */
+	| 'refused'
 
 export interface LinkablePayment {
 	name: string
@@ -21,6 +25,8 @@ export interface EnrollPreviewRow {
 	user_image: string | null
 	status: EnrollStatus
 	linkable_payments: LinkablePayment[]
+	/** Set only on CSV rows the table must flag (e.g. an unreadable email). */
+	badge?: string | null
 }
 
 export interface EnrollPreview {
@@ -104,6 +110,8 @@ export interface BulkEnrollError {
 export interface BulkEnrollResult {
 	added: string[]
 	upgraded: string[]
+	/** Accounts a CSV import created before enrolling; normalizeResult sets it. */
+	created?: string[]
 	errors: BulkEnrollError[]
 }
 

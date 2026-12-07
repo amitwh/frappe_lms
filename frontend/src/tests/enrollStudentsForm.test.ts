@@ -114,12 +114,16 @@ import EnrollStudentsForm from '@/components/Enrollment/EnrollStudentsForm.vue'
 const PREVIEW = 'lms.lms.api.get_bulk_enrollment_preview'
 const COURSE = 'lms.lms.api.enroll_students_in_course'
 const BATCH = 'lms.lms.api.add_students_to_batch'
+const CSV_PREVIEW = 'lms.lms.api.preview_course_participants_csv'
+const CSV_IMPORT = 'lms.lms.api.import_course_participants_csv'
 
 type FakeResource = { loading: boolean; submit: ReturnType<typeof vi.fn> }
 const resources: Record<string, FakeResource> = {
 	[PREVIEW]: reactive({ loading: false, submit: vi.fn() }),
 	[COURSE]: reactive({ loading: false, submit: vi.fn() }),
 	[BATCH]: reactive({ loading: false, submit: vi.fn() }),
+	[CSV_PREVIEW]: reactive({ loading: false, submit: vi.fn() }),
+	[CSV_IMPORT]: reactive({ loading: false, submit: vi.fn() }),
 }
 createResourceMock.mockImplementation(
 	(options: { url: string }) => resources[options.url],
@@ -1063,7 +1067,7 @@ describe('EnrollStudentsForm', () => {
 		await select(wrapper, AB)
 		respond(COURSE, { added: AB, errors: [] })
 		await click(wrapper, 'enroll-submit')
-		const result = { added: AB, upgraded: [], errors: [] }
+		const result = { added: AB, upgraded: [], created: [], errors: [] }
 		expect(wrapper.emitted('enrolled')).toEqual([[result]])
 		expect(toastMock.success).toHaveBeenCalledWith('2 students enrolled', {
 			description: undefined,

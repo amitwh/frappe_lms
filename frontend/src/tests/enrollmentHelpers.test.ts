@@ -189,10 +189,11 @@ describe('enrollment helpers', () => {
 		expect(exceedsSeats(rows, seats)).toBe(over)
 	})
 
-	it('normalizeResult defaults upgraded to an empty list', () => {
+	it('normalizeResult defaults upgraded and created to an empty list', () => {
 		expect(normalizeResult({ added: ['a'], errors: [] })).toEqual({
 			added: ['a'],
 			upgraded: [],
+			created: [],
 			errors: [],
 		})
 	})
