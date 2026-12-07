@@ -21,6 +21,10 @@ BRAND_COLOUR = "#e5461f"
 # the owner's inbox, deduplicated against the recipients so a mail to the
 # owner never arrives twice.
 BCC_COPY_TO = "amit@concreteinfo.in"
+# The envelope identity the SMTP relay owns (Hostinger mailbox, ci-app-mail):
+# a From of the support email is refused as "not owned by user", so the
+# mailbox is the default sender and the support email stays the reply-to.
+MAIL_FROM = "noreply@concreteinfo.co.in"
 BRAND_GREY = "#6b7280"
 
 DEFAULT_SUPPORT_EMAIL = "amit@concreteinfo.in"
@@ -312,7 +316,7 @@ def send_branded_mail(
 
 	return frappe.sendmail(
 		recipients=recipients,
-		sender=sender,
+		sender=sender or MAIL_FROM,
 		subject=subject,
 		message=message,
 		content=content,
