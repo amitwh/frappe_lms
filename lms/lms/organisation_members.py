@@ -103,7 +103,7 @@ def get_organisation_members() -> dict:
 	return {"readonly": readonly, "members": members}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def add_organisation_member(
 	organisation: str,
 	role: str,
@@ -177,7 +177,7 @@ def add_organisation_member(
 	return {"member": user.name, "role": role, "created_user": created_user, "organisation": organisation}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def set_organisation_member_active(organisation: str, member: str, active: bool) -> dict:
 	"""Switch a membership's active flag; the doctype keeps the User's tenant link in step.
 
