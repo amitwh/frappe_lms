@@ -5,6 +5,7 @@ import {
 	invitesSettingsPage,
 	membersSettingsPage,
 } from '@/components/Settings/Members/members'
+import OrganisationMembers from '@/components/Settings/Organisation/OrganisationMembers.vue'
 import { emailAccountsPage } from '@/components/Settings/EmailAccount/emailAccounts'
 import { emailTemplateSettingsPage } from '@/components/Settings/EmailTemplate/emailTemplate'
 import { sidebarSettingsPage } from '@/components/Settings/Sidebar/sidebar'
@@ -325,6 +326,12 @@ export const settingsTree: SettingsGroup[] = [
 				icon: 'lucide-user',
 				records: true,
 				page: membersSettingsPage,
+			},
+			{
+				label: __('Organisation'),
+				slug: 'organisation',
+				icon: 'lucide-building-2',
+				page: { kind: 'custom', component: markRaw(OrganisationMembers) },
 			},
 			{
 				label: __('Invites'),
