@@ -12,6 +12,11 @@ import { FrappeUI, setConfig, frappeRequest } from 'frappe-ui'
 import { telemetryPlugin } from '@framework/ui/telemetry/index'
 import { registerDirectives } from './directives'
 import { dedupeToasts } from '@/utils/toastDedupe'
+import { installApiNamespace } from './apiNamespace'
+
+// The imports above are evaluated before this body runs, so this is the first
+// chance to put the namespace on before the calls below issue any request.
+installApiNamespace()
 
 let pinia = createPinia()
 let app = createApp(App)
