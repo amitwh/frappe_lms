@@ -1,6 +1,6 @@
 # Copyright (c) 2026, Frappe and Contributors
 # See license.txt
-"""Bulk course participants by CSV: parse the file and preview every row.
+"""Bulk course participants by CSV: parse the file, preview every row and create the new participants.
 
 The parser turns the uploaded text into participants and per-row errors; the
 preview resolves every participant against the existing users and the caller's
@@ -13,10 +13,11 @@ import io
 
 import frappe
 from frappe import _
-from frappe.utils import validate_email_address
+from frappe.utils import escape_html, random_string, validate_email_address
 
 from lms.lms.bulk_enrollment import get_preview, get_target_summary
 from lms.lms.permissions import (
+	ORGANISATION_LEARNER,
 	administered_learners,
 	is_own_organisation_target,
 	organisation_of,
@@ -87,6 +88,39 @@ def create_scope(course: str) -> str | None:
 	if is_own_organisation_target(course):
 		return organisation_of(course)
 	return None
+
+
+def create_participant(email: str, full_name: str | None, organisation: str) -> str:
+	"""Create the User and their Learner membership of the organisation; the User's name.
+
+	The new account mirrors sign_up's, and the membership row is what makes them
+	the organisation's person. Both inserts run inside the caller's savepoint, so
+	a row that fails halfway leaves nothing behind.
+	"""
+	user = frappe.get_doc(
+		{
+			"doctype": "User",
+			"email": email,
+			"first_name": escape_html(full_name or email.split("@", 1)[0]),
+			"enabled": 1,
+			"new_password": random_string(10),
+			"user_type": "Website User",
+		}
+	)
+	user.flags.ignore_permissions = True
+	user.flags.ignore_password_policy = True
+	user.insert()
+
+	frappe.get_doc(
+		{
+			"doctype": "LMS Organisation Member",
+			"organisation": organisation,
+			"member": user.name,
+			"role": ORGANISATION_LEARNER,
+			"active": 1,
+		}
+	).insert(ignore_permissions=True)
+	return user.name
 
 
 def csv_preview(course: str, participants: list[dict], purchased_certificate: bool = False) -> dict:

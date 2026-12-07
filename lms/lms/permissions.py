@@ -2246,6 +2246,7 @@ ORGANISATION_ROLES = (ORGANISATION_ADMIN_ROLE, ORGANISATION_SUPERVISOR_ROLE)
 # The authority a membership row carries in an organisation.
 ORGANISATION_ADMIN = "Admin"
 ORGANISATION_SUPERVISOR = "Supervisor"
+ORGANISATION_LEARNER = "Learner"
 
 # The ConcreteInfo staff who run the LMS for us: they place courses and batches
 # in an organisation on a client's behalf, so they may name any organisation.

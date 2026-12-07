@@ -50,6 +50,7 @@ from lms.lms.branded_mail import (
 	send_branded_mail,
 )
 from lms.lms.bulk_enrollment import (
+	MAX_BULK_ENROLL_MEMBERS,
 	can_enroll_others,
 	can_record_payments,
 	enroll_each,
@@ -73,7 +74,12 @@ from lms.lms.doctype.course_lesson.course_lesson import save_progress
 from lms.lms.doctype.lms_certificate.lms_certificate import evaluates_certificate, get_latest_certificate
 from lms.lms.doctype.lms_certificate_evaluation.lms_certificate_evaluation import can_evaluate
 from lms.lms.html_sanitizer import sanitize_rich_text
-from lms.lms.participant_import import csv_preview, parse_participant_csv
+from lms.lms.participant_import import (
+	create_participant,
+	create_scope,
+	csv_preview,
+	parse_participant_csv,
+)
 from lms.lms.permissions import (
 	administered_organisations,
 	can_enrol_member,
@@ -3903,6 +3909,85 @@ def enroll_students_in_course(
 		"added": outcomes.get("added", []),
 		"upgraded": outcomes.get("upgraded", []),
 		"errors": errors,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def import_course_participants_csv(
+	course: str, csv_content: str, purchased_certificate: bool = False
+) -> dict:
+	"""Create the CSV's unknown participants and enroll every row in the course.
+
+	Unknown emails become users of the course's organisation, for an organisation
+	Admin only; a row that cannot be created or enrolled is reported in `errors`
+	with the rest of the file unaffected -- creation and enrollment run one
+	savepoint per participant. Rows the parser could not read are reported last.
+	"""
+	if not isinstance(course, str) or not isinstance(csv_content, str):
+		frappe.throw(_("Invalid course or CSV."))
+	if not frappe.db.exists("LMS Course", course):
+		frappe.throw(_("Invalid course."))
+	if not can_enroll_others("LMS Course", course):
+		frappe.throw(_("You cannot enroll students in this course."), frappe.PermissionError)
+	if not isinstance(purchased_certificate, bool | int) or purchased_certificate not in (0, 1):
+		frappe.throw(_("Purchased certificate must be true or false."))
+
+	participants, row_errors = parse_participant_csv(csv_content)
+	scope = create_scope(course)
+
+	User = frappe.qb.DocType("User")
+	known = (
+		{
+			row.name.lower()
+			for row in frappe.qb.from_(User)
+			.select(User.name)
+			.where(User.name.isin([participant["email"] for participant in participants]))
+			.run(as_dict=True)
+		}
+		if participants
+		else set()
+	)
+
+	names = {participant["email"].lower(): participant["full_name"] for participant in participants}
+	unknowns = [
+		participant["email"] for participant in participants if participant["email"].lower() not in known
+	]
+
+	def create_one(email: str) -> str:
+		if not scope:
+			frappe.throw(
+				_("Only the participants of your own organisation can be created."),
+				frappe.ValidationError,
+			)
+		create_participant(email, names.get(email.lower()), scope)
+		return "created"
+
+	outcomes, create_errors = enroll_each(unknowns, create_one)
+	knowns = [participant["email"] for participant in participants if participant["email"].lower() in known]
+	members = knowns + outcomes.get("created", [])
+
+	# enroll_students_in_course caps one call at MAX_BULK_ENROLL_MEMBERS, so the
+	# members go in one chunk per cap and the results merge in order.
+	added: list[str] = []
+	upgraded: list[str] = []
+	enroll_errors: list[dict] = []
+	for start in range(0, len(members), MAX_BULK_ENROLL_MEMBERS):
+		result = enroll_students_in_course(
+			course,
+			members[start : start + MAX_BULK_ENROLL_MEMBERS],
+			purchased_certificate=purchased_certificate,
+		)
+		added.extend(result["added"])
+		upgraded.extend(result["upgraded"])
+		enroll_errors.extend(result["errors"])
+
+	return {
+		"created": outcomes.get("created", []),
+		"added": added,
+		"upgraded": upgraded,
+		"errors": create_errors
+		+ enroll_errors
+		+ [{"member": row_error.get("email") or "", "error": row_error["error"]} for row_error in row_errors],
 	}
 
 

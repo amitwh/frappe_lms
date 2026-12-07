@@ -3,19 +3,25 @@
 
 import frappe
 
-from lms.lms.api import enroll_students_in_course, preview_course_participants_csv
+from lms.lms.api import (
+	enroll_students_in_course,
+	import_course_participants_csv,
+	preview_course_participants_csv,
+)
 from lms.lms.participant_import import (
 	MAX_CSV_BYTES,
 	MAX_CSV_PARTICIPANTS,
+	create_participant,
 	create_scope,
 	csv_preview,
 	parse_participant_csv,
 )
+from lms.lms.permissions import administered_learners, is_organisation_admin, is_organisation_supervisor
 from lms.lms.test_helpers import BaseTestUtils
 
 
 class TestCsvParticipantImport(BaseTestUtils):
-	"""The parser and the preview of the course participants CSV import."""
+	"""The parser, the preview and the import of the course participants CSV."""
 
 	@classmethod
 	def setUpClass(cls):
@@ -86,6 +92,9 @@ class TestCsvParticipantImport(BaseTestUtils):
 
 	def _row(self, rows, member):
 		return next(row for row in rows if row["member"] == member)
+
+	def _error_for(self, result, member):
+		return next((error for error in result["errors"] if error["member"] == member), None)
 
 	# Parsing
 	# -------
@@ -190,3 +199,123 @@ class TestCsvParticipantImport(BaseTestUtils):
 		enroll_students_in_course(self.course, [self.learner])
 		preview = csv_preview(self.course, [{"email": self.learner, "full_name": "CSV Learner"}])
 		self.assertEqual(self._row(preview["rows"], self.learner)["status"], "enrolled")
+
+	# Import
+	# ------
+
+	def test_import_creates_enrolls_and_joins_the_organisation(self):
+		self._as(self.admin)
+		email = f"csv-created-{self.hash}@example.com"
+		result = import_course_participants_csv(self.course, f"email,full_name\n{email},Created One\n")
+		self.assertEqual(result["errors"], [])
+		self.assertEqual(result["created"], [email])
+		self.assertEqual(result["added"], [email])
+		self.assertEqual(result["upgraded"], [])
+
+		user = frappe.db.get_value("User", email, ["user_type", "enabled"], as_dict=True)
+		self.assertEqual(user.user_type, "Website User")
+		self.assertTrue(user.enabled)
+
+		member = frappe.db.get_value(
+			"LMS Organisation Member",
+			{"member": email, "organisation": self.org_a},
+			["role", "active"],
+			as_dict=True,
+		)
+		self.assertEqual(member.role, "Learner")
+		self.assertTrue(member.active)
+		self.assertTrue(frappe.db.exists("LMS Enrollment", {"course": self.course, "member": email}))
+
+	def test_an_author_cannot_create_users(self):
+		self._as(self.author)
+		result = import_course_participants_csv(
+			self.course, f"email,full_name\n{self.unknown},Stranger\n{self.learner},CSV Learner\n"
+		)
+		self.assertEqual(result["created"], [])
+		self.assertFalse(frappe.db.exists("User", self.unknown))
+		self.assertIn(self.learner, result["added"])
+		self.assertEqual(len(result["errors"]), 1)
+		self.assertEqual(result["errors"][0]["member"], self.unknown)
+
+	def test_import_refuses_another_orgs_user(self):
+		self._as(self.admin)
+		result = import_course_participants_csv(self.course, f"email,full_name\n{self.outsider},Outsider\n")
+		self.assertEqual(result["created"], [])
+		self.assertEqual(result["added"], [])
+		self.assertEqual(len(result["errors"]), 1)
+		self.assertEqual(result["errors"][0]["member"], self.outsider)
+		self.assertFalse(
+			frappe.db.exists("LMS Organisation Member", {"member": self.outsider, "organisation": self.org_a})
+		)
+		self.assertFalse(frappe.db.exists("LMS Enrollment", {"course": self.course, "member": self.outsider}))
+
+	def test_a_failed_creation_rolls_back_the_whole_row(self):
+		self._as(self.admin)
+		doomed = f"csv-doomed-{self.hash}@example.com"
+		sibling = f"csv-sibling-{self.hash}@example.com"
+		# The email has no User yet but org_a already counts it, so the row's
+		# membership insert hits the controller's duplicate check -- after the
+		# User was created. The savepoint has to take the User back with the row.
+		frappe.get_doc(
+			{
+				"doctype": "LMS Organisation Member",
+				"organisation": self.org_a,
+				"member": doomed,
+				"role": "Learner",
+				"active": 1,
+			}
+		).insert(ignore_permissions=True, ignore_links=True)
+
+		result = import_course_participants_csv(
+			self.course, f"email,full_name\n{doomed},Doomed\n{sibling},Sibling\n"
+		)
+		self.assertEqual(result["created"], [sibling])
+		self.assertEqual(result["added"], [sibling])
+		self.assertEqual(len(result["errors"]), 1)
+		self.assertEqual(result["errors"][0]["member"], doomed)
+		self.assertFalse(frappe.db.exists("User", doomed))
+
+	def test_import_writes_nothing_when_cap_exceeded(self):
+		self._as(self.admin)
+		content = "email,full_name\n" + "".join(
+			f"bulk{i}-{self.hash}@example.com,User {i}\n" for i in range(MAX_CSV_PARTICIPANTS + 1)
+		)
+		before = frappe.db.count("User")
+		with self.assertRaises(frappe.ValidationError):
+			import_course_participants_csv(self.course, content)
+		self.assertEqual(frappe.db.count("User"), before)
+
+	def test_duplicate_emails_enroll_once(self):
+		self._as(self.admin)
+		email = f"csv-twice-{self.hash}@example.com"
+		result = import_course_participants_csv(
+			self.course, f"email,full_name\n{email},Twice\n{email.upper()},Twice Again\n"
+		)
+		self.assertEqual(result["created"], [email])
+		self.assertEqual(result["added"], [email])
+		self.assertEqual(frappe.db.count("LMS Enrollment", {"course": self.course, "member": email}), 1)
+
+	def test_a_disabled_user_is_reported_not_recreated(self):
+		self._as(self.admin)
+		email = f"csv-disabled-{self.hash}@example.com"
+		self._create_user(email, "CSV", "Disabled", ["LMS Student"])
+		frappe.db.set_value("User", email, "enabled", 0)
+
+		result = import_course_participants_csv(self.course, f"email,full_name\n{email},Disabled One\n")
+		self.assertEqual(result["created"], [])
+		error = self._error_for(result, email)
+		self.assertIsNotNone(error)
+		self.assertIn("disabled", error["error"])
+
+	def test_a_learner_row_carries_no_authority(self):
+		self._as(self.admin)
+		email = f"csv-plain-{self.hash}@example.com"
+		create_participant(email, "Plain One", self.org_a)
+		self.assertTrue(
+			frappe.db.exists(
+				"LMS Organisation Member", {"member": email, "organisation": self.org_a, "active": 1}
+			)
+		)
+		self.assertFalse(is_organisation_admin(email))
+		self.assertFalse(is_organisation_supervisor(email))
+		self.assertIn(email, administered_learners())
