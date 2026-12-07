@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AddMemberDialog: typeof import('./src/components/Settings/Organisation/AddMemberDialog.vue')['default']
     AddressModal: typeof import('./src/components/Settings/Transactions/AddressModal.vue')['default']
     AdminAnalytics: typeof import('./src/components/Analytics/AdminAnalytics.vue')['default']
     AnalyticsPreviewPane: typeof import('./src/components/Dashboard/AnalyticsPreviewPane.vue')['default']
@@ -135,6 +136,7 @@ declare module 'vue' {
     NotPermitted: typeof import('./src/components/NotPermitted.vue')['default']
     NumberChartGraph: typeof import('./src/components/NumberChartGraph.vue')['default']
     OptionRow: typeof import('./src/components/Assessment/OptionRow.vue')['default']
+    OrganisationMembers: typeof import('./src/components/Settings/Organisation/OrganisationMembers.vue')['default']
     PageBody: typeof import('./src/components/Layouts/PageBody.vue')['default']
     PageHeader: typeof import('./src/components/Layouts/PageHeader.vue')['default']
     PageModal: typeof import('./src/components/Modals/PageModal.vue')['default']
