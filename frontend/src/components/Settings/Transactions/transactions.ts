@@ -233,6 +233,7 @@ export const columns: SettingsListColumn[] = [
 		type: 'stacked',
 		primary: (row) => row.billing_name,
 		secondary: (row) => row.member,
+		sortValue: (row) => row.billing_name,
 	},
 	{
 		key: 'amount',
@@ -242,6 +243,9 @@ export const columns: SettingsListColumn[] = [
 		type: 'text',
 		width: '8rem',
 		value: (row) => formatAmount(row.amount, row.currency),
+		// The number, not the formatted cell: a currency symbol would make the
+		// collator read it as text.
+		sortValue: (row) => row.amount,
 	},
 	{
 		key: 'status',
@@ -250,6 +254,10 @@ export const columns: SettingsListColumn[] = [
 		},
 		type: 'badge',
 		width: '10rem',
+		// The first badge's label, as the column reads; on the server the order
+		// is the boolean the badge is drawn from.
+		sortValue: (row) => (row.payment_received ? __('Paid') : __('Unpaid')),
+		sortKey: 'payment_received',
 		badges: (row) => {
 			const badges = []
 			// An unpaid row used to draw nothing here, so a transaction awaiting

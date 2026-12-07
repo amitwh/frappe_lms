@@ -7,6 +7,7 @@
 		:loading="list.loading"
 		:has-next-page="list.hasNextPage"
 		v-model:search="list.search"
+		:list-resource="list.resource"
 		searchable
 		:empty-name="__('Coupons')"
 		empty-icon="lucide-ticket"

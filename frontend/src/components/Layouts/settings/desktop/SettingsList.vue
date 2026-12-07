@@ -66,8 +66,11 @@
 					:row-key="rowKey"
 					:row-status="rowStatus"
 					:has-next-page="hasNextPage"
+					:sort="sort"
+					:server-sort="Boolean(listResource)"
 					@row-click="emit('rowClick', $event)"
 					@load-more="emit('loadMore')"
+					@update:sort="onSort"
 				>
 					<template v-if="$slots.cell" #cell="cellProps">
 						<slot name="cell" v-bind="cellProps" />
@@ -110,6 +113,7 @@ import { Button, FormControl, LoadingIndicator } from 'frappe-ui'
 import EmptyStateLayout from '@/components/Layouts/EmptyStateLayout.vue'
 import SettingsLayout from '@/components/Layouts/settings/desktop/SettingsLayout.vue'
 import SettingsTable from '@/components/Layouts/settings/desktop/SettingsTable.vue'
+import { orderByFor, type SortState } from '@/utils/sort'
 import type { SettingsListColumn, SettingsListRow } from '@/types'
 
 const props = withDefaults(
@@ -144,6 +148,16 @@ const props = withDefaults(
 		emptyContent?: { component: Component }
 		/** Greys out the rows and disables New, for the `#banner` slot to explain. */
 		disabled?: boolean
+		/**
+		 * Hand over the doctype list resource and the server sorts — the list is
+		 * paged, so rows past the loaded page are out of the browser's reach. A
+		 * sort goes out as `update({ orderBy, start: 0 })` and then `reload()`.
+		 * Without it the table sorts the rows already loaded.
+		 */
+		listResource?: {
+			update: (options: Record<string, unknown>) => void
+			reload: () => unknown
+		}
 	}>(),
 	{
 		description: '',
@@ -179,6 +193,24 @@ const emit = defineEmits<{
 const onEmptyContentPick = (hint: string): void => emit('new', hint)
 
 const search = defineModel<string>('search', { default: '' })
+
+// The sort the header last asked for. Held as a model so a page can keep it
+// beside the search term it also owns; null until the first click, and the
+// table reflects whatever lands here.
+const sort = defineModel<SortState | null>('sort', { default: null })
+
+// There is no returning to the server's own order — the first click already
+// sets an order — so the fallback orderBy is the empty string and the update
+// always names a real field.
+const onSort = (next: SortState | null): void => {
+	sort.value = next
+	if (!props.listResource) return
+	props.listResource.update({
+		orderBy: orderByFor(props.columns, next, ''),
+		start: 0,
+	})
+	props.listResource.reload()
+}
 
 // Mirrors the template's own `v-else-if` chain: true exactly when the
 // `emptyContent` branch is the one that will draw. Drives hiding New and the

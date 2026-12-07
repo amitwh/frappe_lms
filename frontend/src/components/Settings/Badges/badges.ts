@@ -83,6 +83,7 @@ const columns: SettingsListColumn[] = [
 		width: 'minmax(0, 1.6fr)',
 		primary: (row) => row.title,
 		avatar: (row) => ({ image: row.image, label: row.title }),
+		sortValue: (row) => row.title,
 	},
 	{
 		key: 'reference_doctype',
@@ -90,6 +91,9 @@ const columns: SettingsListColumn[] = [
 			return __('Awarded For')
 		},
 		type: 'badge',
+		// The pill's label, as the column reads; the server orders by the raw
+		// doctype, which is what the label is drawn from.
+		sortValue: (row) => awardedFor(row.reference_doctype).label,
 		badges: (row) => [awardedFor(row.reference_doctype)],
 	},
 	{
@@ -103,6 +107,7 @@ const columns: SettingsListColumn[] = [
 		checked: (row) => Boolean(row.enabled),
 		ariaLabel: (row) => __('Enable {0}').format(row.title),
 		onChange: toggleEnabled,
+		sortValue: (row) => Boolean(row.enabled),
 	},
 	{
 		key: 'actions',

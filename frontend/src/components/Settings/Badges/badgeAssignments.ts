@@ -31,6 +31,9 @@ const columns: SettingsListColumn[] = [
 		primary: (row) => row.member_name || row.member,
 		secondary: (row) => row.member_username,
 		avatar: (row) => ({ image: row.member_image, label: row.member_name }),
+		// The primary text; `member_name` is fetched, not stored, so the server
+		// orders by the user the row is about.
+		sortValue: (row) => row.member_name || row.member,
 	},
 	{
 		key: 'badge',
@@ -39,6 +42,7 @@ const columns: SettingsListColumn[] = [
 		},
 		type: 'text',
 		value: (row) => row.badge,
+		sortValue: (row) => row.badge,
 	},
 	{
 		key: 'issued_on',
@@ -48,6 +52,9 @@ const columns: SettingsListColumn[] = [
 		type: 'text',
 		value: (row: SettingsListRow) =>
 			row.issued_on ? dayjs(row.issued_on).format('DD MMM YYYY') : '',
+		// The raw value: the formatted cell sorts as text, and a missing date
+		// sorts after the issued ones.
+		sortValue: (row) => row.issued_on,
 	},
 	{
 		key: 'actions',

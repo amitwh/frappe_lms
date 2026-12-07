@@ -8,7 +8,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import type { SettingsListColumn } from '@/types'
+import type { SettingsListColumn, SettingsListRow } from '@/types'
 
 vi.mock('frappe-ui', () => ({
 	Avatar: {
@@ -44,6 +44,13 @@ vi.mock('frappe-ui/list', () => ({
 	ListHeaderCell: {
 		template: `<div data-testid="header-cell"><slot /></div>`,
 	},
+	// The controlled sort cell: the table owns the rules, the cell draws the
+	// state it is given and reports clicks back.
+	ListHeaderCellSort: {
+		props: ['direction'],
+		emits: ['click'],
+		template: `<button data-testid="sort-header" :data-direction="direction" @click="$emit('click', $event)"><slot /></button>`,
+	},
 	ListRows: {
 		props: ['items', 'rowKey'],
 		template: `<div><template v-for="item in items" :key="item.name"><slot :item="item" /></template></div>`,
@@ -55,12 +62,15 @@ vi.mock('frappe-ui/list', () => ({
 	ListCell: { template: `<div data-testid="cell"><slot /></div>` },
 }))
 
-vi.mock('@/components/Layouts/SettingsLayout.vue', () => ({
-	default: {
-		props: ['title', 'description', 'showBack'],
-		template: `<div><div data-testid="title">{{ title }}</div><slot name="header-actions" /><slot name="header-bottom" /><slot /></div>`,
-	},
-}))
+vi.mock(
+	'@/components/Layouts/settings/desktop/SettingsLayout.vue',
+	() => ({
+		default: {
+			props: ['title', 'description', 'showBack'],
+			template: `<div><div data-testid="title">{{ title }}</div><slot name="header-actions" /><slot name="header-bottom" /><slot /></div>`,
+		},
+	})
+)
 
 vi.mock('@/components/Layouts/EmptyStateLayout.vue', () => ({
 	default: {
@@ -79,7 +89,7 @@ vi.stubGlobal('__', translate)
 	return args.reduce((out, arg, i) => out.replace(`{${i}}`, arg), String(this))
 }
 
-import SettingsList from '@/components/Layouts/SettingsList.vue'
+import SettingsList from '@/components/Layouts/settings/desktop/SettingsList.vue'
 
 const toggled: any[] = []
 
@@ -137,6 +147,47 @@ const build = (props: Record<string, any> = {}) =>
 		global: { mocks: { __: translate } },
 	})
 
+// One sortable column beside a plain one, over rows handed in scrambled, so
+// a sort is visible wherever it happens.
+const sortableColumns: SettingsListColumn[] = [
+	{
+		key: 'account',
+		label: 'Account',
+		type: 'stacked',
+		primary: (row) => row.account_name,
+		sortValue: (row) => row.account_name,
+	},
+	{
+		key: 'plain',
+		label: 'Plain',
+		type: 'text',
+		value: (row) => row.plain,
+	},
+]
+
+const scrambledRows: SettingsListRow[] = [
+	{ name: 'row-2', account_name: 'Zulu', plain: 'same' },
+	{ name: 'row-1', account_name: 'alpha', plain: 'same' },
+	{ name: 'row-3', account_name: 'Mango', plain: 'same' },
+]
+
+const buildSortable = (props: Record<string, any> = {}) =>
+	mount(SettingsList, {
+		props: {
+			title: 'Zoom',
+			columns: sortableColumns,
+			rows: scrambledRows,
+			...props,
+		},
+		global: { mocks: { __: translate } },
+	})
+
+const accountOrder = (wrapper: any): string[] =>
+	wrapper
+		.findAll('[data-testid="row"]')
+		.map((row: any) => row.find('[data-testid="cell"]').text())
+		.map((text: string) => text.trim())
+
 describe('SettingsList', () => {
 	it('opens the row on click', async () => {
 		const wrapper = build()
@@ -186,5 +237,52 @@ describe('SettingsList', () => {
 
 		const noMatch = build({ rows: [], emptyName: 'Coupons', search: 'zzz' })
 		expect(noMatch.get('[data-testid="empty"]').text()).toContain('zzz')
+	})
+
+	it('gives a column without sortValue no sort control', () => {
+		const wrapper = build()
+
+		expect(wrapper.findAll('[data-testid="sort-header"]')).toHaveLength(0)
+		expect(wrapper.findAll('[data-testid="header-cell"]')).toHaveLength(5)
+	})
+
+	it('sorts the loaded rows when a sortable header is clicked', async () => {
+		const wrapper = buildSortable()
+
+		await wrapper.get('[data-testid="sort-header"]').trigger('click')
+
+		expect(accountOrder(wrapper)).toEqual(['alpha', 'Mango', 'Zulu'])
+		expect(
+			wrapper.get('[data-testid="sort-header"]').attributes('data-direction')
+		).toBe('asc')
+	})
+
+	it('flips the sort on a second click', async () => {
+		const wrapper = buildSortable()
+
+		await wrapper.get('[data-testid="sort-header"]').trigger('click')
+		await wrapper.get('[data-testid="sort-header"]').trigger('click')
+
+		expect(accountOrder(wrapper)).toEqual(['Zulu', 'Mango', 'alpha'])
+		expect(
+			wrapper.get('[data-testid="sort-header"]').attributes('data-direction')
+		).toBe('desc')
+	})
+
+	it('sends a sort to the list resource and back to the first page', async () => {
+		const update = vi.fn()
+		const reload = vi.fn()
+		const wrapper = buildSortable({ listResource: { update, reload } })
+
+		await wrapper.get('[data-testid="sort-header"]').trigger('click')
+
+		expect(update).toHaveBeenCalledWith({ orderBy: 'account asc', start: 0 })
+		// update first, reload after: the order the request goes out in.
+		expect(update.mock.invocationCallOrder[0]).toBeLessThan(
+			reload.mock.invocationCallOrder[0]
+		)
+		// The server is paged and owns the order, so the loaded rows are
+		// left exactly as they arrived.
+		expect(accountOrder(wrapper)).toEqual(['Zulu', 'alpha', 'Mango'])
 	})
 })

@@ -6,6 +6,7 @@
 		:loading="list.loading"
 		:has-next-page="list.hasNextPage"
 		v-model:search="list.search"
+		:list-resource="list.resource"
 		searchable
 		:new-label="showForm ? __('Close') : __('New')"
 		:empty-name="__('Categories')"
@@ -220,6 +221,7 @@ const columns: SettingsListColumn[] = [
 		label: __('Category'),
 		type: 'stacked',
 		primary: (row) => row.category,
+		sortValue: (row) => row.category,
 	},
 	{
 		key: 'creation',
@@ -227,6 +229,8 @@ const columns: SettingsListColumn[] = [
 		type: 'text',
 		width: '12rem',
 		value: (row) => dayjs(row.creation).format('DD MMM YYYY'),
+		// The raw timestamp: the formatted cell would sort as text.
+		sortValue: (row) => row.creation,
 	},
 	{
 		key: 'actions',

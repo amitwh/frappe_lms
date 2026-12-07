@@ -291,12 +291,16 @@ const columns = computed<SettingsListColumn[]>(() => {
 			type: 'stacked',
 			primary: (row) => row.member_name,
 			secondary: (row) => row.email,
+			// Every row is already loaded, so the browser sorts them; there is
+			// no paged list resource here for a server to order through.
+			sortValue: (row) => row.member_name,
 		},
 		{
 			key: 'role',
 			label: __('Role'),
 			type: 'badge',
 			badges: (row) => [roleBadge(row)],
+			sortValue: (row) => row.role,
 		},
 		{
 			key: 'signed_in',
@@ -309,6 +313,8 @@ const columns = computed<SettingsListColumn[]>(() => {
 			label: __('Status'),
 			type: 'badge',
 			badges: statusBadges,
+			// The membership's own state, which the badge is drawn from.
+			sortValue: (row) => row.active,
 		},
 	]
 	if (!readOnly.value) {

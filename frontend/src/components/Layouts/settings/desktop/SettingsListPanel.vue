@@ -32,6 +32,7 @@
 		:empty-icon="page.empty?.icon"
 		:empty-content="page.emptyContent"
 		:disabled="dependencyUnmet"
+		:list-resource="doctypeList?.resource"
 		flush
 		@new="openCreate"
 		@load-more="list.loadMore()"

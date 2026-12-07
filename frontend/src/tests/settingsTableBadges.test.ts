@@ -13,7 +13,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import type { BadgeColumn, SettingsListRow } from '@/types'
+import type { BadgeColumn, SettingsListRow, StackedColumn } from '@/types'
 
 vi.mock('frappe-ui', () => ({
 	Avatar: {
@@ -42,6 +42,13 @@ vi.mock('frappe-ui/list', () => ({
 	List: { template: `<div data-testid="list" v-bind="$attrs"><slot /></div>` },
 	ListHeader: { template: `<div data-testid="header"><slot /></div>` },
 	ListHeaderCell: { template: `<div data-testid="header-cell"><slot /></div>` },
+	// The controlled sort cell: the table owns the rules, the cell draws the
+	// state it is given and reports clicks back.
+	ListHeaderCellSort: {
+		props: ['direction'],
+		emits: ['click'],
+		template: `<button data-testid="sort-header" :data-direction="direction" @click="$emit('click', $event)"><slot /></button>`,
+	},
 	ListRows: {
 		props: ['items', 'rowKey'],
 		template: `<div><template v-for="item in items" :key="item.name"><slot :item="item" /></template></div>`,
@@ -62,7 +69,7 @@ vi.stubGlobal('__', translate)
 	return args.reduce((out, arg, i) => out.replace(`{${i}}`, arg), String(this))
 }
 
-import SettingsTable from '@/components/Layouts/SettingsTable.vue'
+import SettingsTable from '@/components/Layouts/settings/desktop/SettingsTable.vue'
 
 const channelsColumn = (over: Partial<BadgeColumn> = {}): BadgeColumn => ({
 	key: 'channels',
@@ -126,5 +133,83 @@ describe('SettingsTable: badge cell', () => {
 		expect(summary.textContent).toContain('#channel-4')
 		expect(summary.textContent).toContain('#channel-5')
 		expect(summary.textContent).not.toContain('#channel-3')
+	})
+})
+
+/**
+ * The sortable header. The rows a settings list holds are one page of a
+ * paged server query as often as not, so the same click has to do two
+ * different things: reorder what was loaded, or hand the sort to whoever
+ * pages — and never both.
+ */
+describe('SettingsTable: sorting', () => {
+	const sortableColumn = (over: Partial<StackedColumn> = {}): StackedColumn => ({
+		key: 'account',
+		label: 'Account',
+		type: 'stacked',
+		primary: (row: SettingsListRow) => row.account,
+		sortValue: (row: SettingsListRow) => row.account,
+		...over,
+	})
+
+	const build = (columns: StackedColumn[], props: Record<string, any> = {}) =>
+		mount(SettingsTable, {
+			props: {
+				columns,
+				rows: [
+					{ name: 'row-2', account: 'Zulu' },
+					{ name: 'row-1', account: 'alpha' },
+					{ name: 'row-3', account: 'Mango' },
+				],
+				...props,
+			},
+			global: { mocks: { __: translate } },
+		})
+
+	const accountOrder = (wrapper: any): string[] =>
+		wrapper
+			.findAll('[data-testid="row"]')
+			.map((row: any) => row.find('[data-testid="cell"]').text())
+			.map((text: string) => text.trim())
+
+	it('sorts the rows in the browser and flips on the second click', async () => {
+		const wrapper = build([sortableColumn()])
+
+		await wrapper.get('[data-testid="sort-header"]').trigger('click')
+		expect(accountOrder(wrapper)).toEqual(['alpha', 'Mango', 'Zulu'])
+		expect(
+			wrapper.get('[data-testid="sort-header"]').attributes('data-direction')
+		).toBe('asc')
+
+		await wrapper.get('[data-testid="sort-header"]').trigger('click')
+		expect(accountOrder(wrapper)).toEqual(['Zulu', 'Mango', 'alpha'])
+		expect(
+			wrapper.get('[data-testid="sort-header"]').attributes('data-direction')
+		).toBe('desc')
+	})
+
+	it('keeps the rows as they came when the server sorts, and reports the sort', async () => {
+		const wrapper = build([sortableColumn()], { serverSort: true })
+
+		await wrapper.get('[data-testid="sort-header"]').trigger('click')
+
+		expect(accountOrder(wrapper)).toEqual(['Zulu', 'alpha', 'Mango'])
+		expect(wrapper.emitted('update:sort')).toEqual([
+			[{ key: 'account', direction: 'asc' }],
+		])
+	})
+
+	it('gives a column without sortValue no sort control', () => {
+		const plainColumn = (over: Partial<StackedColumn> = {}): StackedColumn => ({
+			key: 'plain',
+			label: 'Plain',
+			type: 'stacked',
+			primary: (row: SettingsListRow) => row.account,
+			...over,
+		})
+		const wrapper = build([plainColumn()])
+
+		expect(wrapper.findAll('[data-testid="sort-header"]')).toHaveLength(0)
+		expect(wrapper.findAll('[data-testid="header-cell"]')).toHaveLength(1)
 	})
 })

@@ -82,6 +82,11 @@ export interface SettingsListView<TRow = Record<string, any>> {
 
 export interface SettingsListSource<TRow = Record<string, any>>
 	extends SettingsListView<TRow> {
+	/**
+	 * The frappe-ui list resource itself. Settings sections hand it to
+	 * `SettingsList` as `list-resource`, so a header sort reaches the server —
+	 * the list is paged, and only the server can order rows it has not sent.
+	 */
 	resource: SettingsListResource<TRow>
 	applyFilters: (filters: SettingsListFilters) => Promise<unknown>
 	remove: (

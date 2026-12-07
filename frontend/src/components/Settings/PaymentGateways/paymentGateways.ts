@@ -81,6 +81,10 @@ export const columns: SettingsListColumn[] = [
 		type: 'stacked',
 		primary: (row) => row.name,
 		secondary: settingsDoctype,
+		// The row's name is the sort key on the server; `gateway` is this
+		// column's own name for it, not a field.
+		sortValue: (row) => row.name,
+		sortKey: 'name',
 	},
 	{
 		key: 'actions',

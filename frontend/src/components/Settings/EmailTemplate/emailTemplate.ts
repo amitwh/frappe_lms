@@ -27,6 +27,10 @@ const columns: SettingsListColumn[] = [
 		type: 'stacked',
 		primary: (row) => templateLabel(row),
 		secondary: (row) => row.subject,
+		// The record's name; `template` is this column's own name for it, and
+		// the doctype is autonamed "Prompt", so the name is the stored field.
+		sortValue: templateLabel,
+		sortKey: 'name',
 	},
 	{
 		key: 'actions',

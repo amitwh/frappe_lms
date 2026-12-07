@@ -121,6 +121,7 @@ export const couponColumns: SettingsListColumn[] = [
 		type: 'stacked',
 		width: 'minmax(0, 1.4fr)',
 		primary: (row) => row.code,
+		sortValue: (row) => row.code,
 	},
 	{
 		key: 'discount',
@@ -129,6 +130,8 @@ export const couponColumns: SettingsListColumn[] = [
 		},
 		type: 'text',
 		value: discountLabel,
+		// No sortValue: the cell reads a percentage for one discount type and an
+		// amount for the other, and no single field orders both honestly.
 	},
 	{
 		key: 'expires_on',
@@ -137,6 +140,8 @@ export const couponColumns: SettingsListColumn[] = [
 		},
 		type: 'text',
 		value: expiryLabel,
+		// The raw value, so a coupon with no expiry sorts after the dated ones.
+		sortValue: (row) => row.expires_on,
 	},
 	{
 		key: 'redeemed',
@@ -146,6 +151,10 @@ export const couponColumns: SettingsListColumn[] = [
 		type: 'text',
 		width: '6rem',
 		value: redeemedLabel,
+		// The count, which every row has; the usage limit beside it is a ceiling,
+		// not the thing being counted up.
+		sortValue: (row) => row.redemption_count || 0,
+		sortKey: 'redemption_count',
 	},
 	{
 		// A switch, not a status badge: whether a code still works is a thing to
@@ -160,6 +169,7 @@ export const couponColumns: SettingsListColumn[] = [
 		checked: (row) => Boolean(row.enabled),
 		ariaLabel: (row) => __('Enable {0}').format(row.code),
 		onChange: toggleEnabled,
+		sortValue: (row) => Boolean(row.enabled),
 	},
 	{
 		key: 'actions',

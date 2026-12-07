@@ -26,6 +26,9 @@ const columns: SettingsListColumn[] = [
 		type: 'stacked',
 		primary: (row) => calendarLabel(row),
 		secondary: (row) => row.user || '',
+		// The stored field; `calendar` is this column's own name for it.
+		sortValue: (row) => calendarLabel(row),
+		sortKey: 'calendar_name',
 	},
 	{
 		key: 'authorization',
@@ -41,6 +44,11 @@ const columns: SettingsListColumn[] = [
 				? { label: __('Authorized'), theme: 'green' }
 				: { label: __('Not authorized'), theme: 'gray' },
 		],
+		// The first badge's label, as the column reads; the server orders by
+		// the presence the badge is drawn from.
+		sortValue: (row) =>
+			row.authorization_code ? __('Authorized') : __('Not authorized'),
+		sortKey: 'authorization_code',
 	},
 	{
 		key: 'status',
@@ -53,6 +61,10 @@ const columns: SettingsListColumn[] = [
 				? { label: __('Enabled'), theme: 'green' }
 				: { label: __('Disabled'), theme: 'gray' },
 		],
+		// The first badge's label, as the column reads; the server orders by
+		// the flag the badge is drawn from.
+		sortValue: (row) => (row.enable ? __('Enabled') : __('Disabled')),
+		sortKey: 'enable',
 	},
 	{
 		key: 'actions',

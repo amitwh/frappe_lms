@@ -32,6 +32,15 @@ interface ColumnBase {
 	 * drift apart by the difference. `settingsList.test.ts` pins this.
 	 */
 	width?: string
+	/**
+	 * Makes the header a sort control and says what a row is ordered by in this column: text, a
+	 * number or a boolean; null sorts after everything. Absent leaves the column unsortable.
+	 */
+	sortValue?: (row: SettingsListRow) => string | number | boolean | null
+	/** The server field `orderBy` names when the server does the sorting. Defaults to `key`. */
+	sortKey?: string
+	/** The direction the first click sorts in. Defaults to 'asc'. */
+	sortDefault?: 'asc' | 'desc'
 }
 
 export interface StackedColumn extends ColumnBase {

@@ -80,6 +80,10 @@ const columns: SettingsListColumn[] = [
 		primary: (row) => accountLabel(row),
 		secondary: (row) => memberLabel(row),
 		avatar: (row) => ({ image: row.member_image, label: memberLabel(row) }),
+		// The stored field, which autoname makes the record's name; `account`
+		// is this column's own name for it.
+		sortValue: (row) => accountLabel(row),
+		sortKey: 'account_name',
 	},
 	{
 		key: 'calendar',
@@ -88,6 +92,10 @@ const columns: SettingsListColumn[] = [
 		},
 		type: 'text',
 		value: (row) => row.google_calendar || '',
+		// The stored field; `calendar` is this column's own name for it. A row
+		// with no calendar sorts after the linked ones.
+		sortValue: (row) => row.google_calendar || '',
+		sortKey: 'google_calendar',
 	},
 	{
 		key: 'enabled',
@@ -99,6 +107,7 @@ const columns: SettingsListColumn[] = [
 		checked: (row) => Boolean(row.enabled),
 		ariaLabel: (row) => __('Enable {0}').format(accountLabel(row)),
 		onChange: toggleEnabled,
+		sortValue: (row) => Boolean(row.enabled),
 	},
 	{
 		key: 'actions',

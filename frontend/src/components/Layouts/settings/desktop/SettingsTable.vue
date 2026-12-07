@@ -2,12 +2,25 @@
 	<div class="-mx-3 min-h-0 flex-1 overflow-y-auto" :style="scrollerStyle">
 		<List :columns="tracks" :row-height="ROW_HEIGHT_PX" class="list-row-px-3">
 			<ListHeader class="sticky top-0 z-10 bg-surface-elevation-1">
-				<ListHeaderCell v-for="column in columns" :key="column.key">
-					{{ column.label }}
-				</ListHeaderCell>
+				<template v-for="column in columns" :key="column.key">
+					<ListHeaderCellSort
+						v-if="'sortValue' in column && column.sortValue"
+						:direction="sortDirectionFor(column)"
+						@click="onSortClick(column)"
+					>
+						{{ column.label }}
+					</ListHeaderCellSort>
+					<ListHeaderCell v-else>
+						{{ column.label }}
+					</ListHeaderCell>
+				</template>
 			</ListHeader>
 			<div role="rowgroup">
-				<ListRows :items="rows" :row-key="rowKey" v-slot="{ item: row }">
+				<ListRows
+					:items="displayedRows"
+					:row-key="rowKey"
+					v-slot="{ item: row }"
+				>
 					<ListRow :class="ROW_CLASSES" @click="emit('rowClick', row)">
 						<ListCell
 							v-for="column in columns"
@@ -150,16 +163,28 @@
 //
 // An `actions` column renders its trigger only where the row has an action;
 // a trigger opening an empty menu answers nothing.
-import { computed } from 'vue'
+//
+// A column carrying `sortValue` turns its header into the sort control; the
+// rest stay plain labels. Whether the rows are reordered for it is the
+// caller's call: a paged list is ordered by the server and must not be
+// reordered again in the browser.
+import { computed, ref } from 'vue'
 import { Avatar, Badge, Button, Dropdown, Switch } from 'frappe-ui'
 import {
 	List,
 	ListCell,
 	ListHeader,
 	ListHeaderCell,
+	ListHeaderCellSort,
 	ListRow,
 	ListRows,
 } from 'frappe-ui/list'
+import {
+	nextSort,
+	sortRows,
+	type SortDirection,
+	type SortState,
+} from '@/utils/sort'
 import type {
 	BadgeColumn,
 	SettingsListBadge,
@@ -186,12 +211,25 @@ const props = withDefaults(
 		 * table sharing a page with other things above it wants a fixed window.
 		 */
 		visibleRows?: number
+		/**
+		 * The sort to reflect, handed down by a parent that owns it. Omitted, the
+		 * table keeps its own sort state.
+		 */
+		sort?: SortState | null
+		/**
+		 * The server already ordered these rows (a paged list can be sorted
+		 * nowhere else), so a header click only reports the sort instead of
+		 * reordering what was loaded.
+		 */
+		serverSort?: boolean
 	}>(),
 	{
 		rowKey: 'name',
 		hasNextPage: false,
 		rowStatus: undefined,
 		visibleRows: undefined,
+		sort: undefined,
+		serverSort: false,
 	}
 )
 
@@ -216,7 +254,46 @@ const scrollerStyle = computed(() =>
 const emit = defineEmits<{
 	rowClick: [row: SettingsListRow]
 	loadMore: []
+	/** The sort a header click landed on, for a parent that owns the state. */
+	'update:sort': [SortState | null]
 }>()
+
+// A table told what the sort is only reflects it; one left alone owns it.
+// `undefined` (the prop absent) is the uncontrolled case — a parent passing
+// an explicit null is still in charge, mid-clear included.
+const localSort = ref<SortState | null>(null)
+
+const currentSort = computed(() =>
+	props.sort === undefined ? localSort.value : props.sort
+)
+
+const sortDirectionFor = (column: SettingsListColumn): SortDirection | null => {
+	if (!('sortValue' in column) || !column.sortValue) return null
+	return currentSort.value?.key === column.key
+		? currentSort.value.direction
+		: null
+}
+
+// One click walks the cycle `nextSort` defines. The emit goes out either way,
+// so a controlling parent — and through SettingsList the server — hears it.
+const onSortClick = (column: SettingsListColumn): void => {
+	if (!('sortValue' in column) || !column.sortValue) return
+	const next = nextSort(
+		currentSort.value,
+		column.key,
+		column.sortDefault ?? 'asc'
+	)
+	if (props.sort === undefined) localSort.value = next
+	emit('update:sort', next)
+}
+
+// The rows on screen: the caller's order when the server did the sorting,
+// the sorted order of what was loaded otherwise.
+const displayedRows = computed(() =>
+	props.serverSort
+		? props.rows
+		: sortRows(props.rows, props.columns, currentSort.value)
+)
 
 const tracks = computed(() =>
 	props.columns.map((column) => {

@@ -46,6 +46,10 @@ const columns: SettingsListColumn[] = [
 		type: 'stacked',
 		primary: (row) => accountLabel(row),
 		secondary: (row) => row.account_id,
+		// The stored field, which autoname makes the record's name; `account`
+		// is this column's own name for it.
+		sortValue: (row) => accountLabel(row),
+		sortKey: 'account_name',
 	},
 	{
 		key: 'member',
@@ -55,6 +59,9 @@ const columns: SettingsListColumn[] = [
 		type: 'text',
 		value: (row) => row.member_name,
 		avatar: (row) => ({ image: row.member_image, label: row.member_name }),
+		// The name the cell shows; `member_name` is fetched, so the server
+		// orders by the user the account belongs to.
+		sortValue: (row) => row.member_name,
 	},
 	{
 		key: 'enabled',
@@ -66,6 +73,7 @@ const columns: SettingsListColumn[] = [
 		checked: (row) => Boolean(row.enabled),
 		ariaLabel: (row) => __('Enable {0}').format(accountLabel(row)),
 		onChange: toggleEnabled,
+		sortValue: (row) => Boolean(row.enabled),
 	},
 	{
 		key: 'actions',
