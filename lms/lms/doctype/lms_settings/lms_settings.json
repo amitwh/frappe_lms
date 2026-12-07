@@ -392,6 +392,12 @@
 			"options": "Email Template"
 		},
 		{
+			"fieldname": "participant_invitation_template",
+			"fieldtype": "Link",
+			"label": "Participant Invitation Template",
+			"options": "Email Template"
+		},
+		{
 			"default": "1",
 			"fieldname": "disable_signup",
 			"fieldtype": "Check",

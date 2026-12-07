@@ -79,6 +79,7 @@ from lms.lms.participant_import import (
 	create_scope,
 	csv_preview,
 	parse_participant_csv,
+	send_participant_invitations,
 )
 from lms.lms.permissions import (
 	administered_organisations,
@@ -3965,6 +3966,10 @@ def import_course_participants_csv(
 	outcomes, create_errors = enroll_each(unknowns, create_one)
 	knowns = [participant["email"] for participant in participants if participant["email"].lower() in known]
 	members = knowns + outcomes.get("created", [])
+
+	# The created users exist now, so their invitations go out before the
+	# enrollment phase; a failed send never fails the import.
+	send_participant_invitations(outcomes.get("created", []), course)
 
 	# enroll_students_in_course caps one call at MAX_BULK_ENROLL_MEMBERS, so the
 	# members go in one chunk per cap and the results merge in order.

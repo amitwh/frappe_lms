@@ -5,7 +5,8 @@
 The parser turns the uploaded text into participants and per-row errors; the
 preview resolves every participant against the existing users and the caller's
 organisation before anything is written, so the confirm step knows which rows
-would create a new account and which are refused.
+would create a new account and which are refused. The mail helpers send the
+created participants their invitation.
 """
 
 import csv
@@ -13,8 +14,9 @@ import io
 
 import frappe
 from frappe import _
-from frappe.utils import escape_html, random_string, validate_email_address
+from frappe.utils import escape_html, get_url, random_string, validate_email_address
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.bulk_enrollment import get_preview, get_target_summary
 from lms.lms.permissions import (
 	ORGANISATION_LEARNER,
@@ -192,3 +194,51 @@ def csv_preview(course: str, participants: list[dict], purchased_certificate: bo
 				}
 			)
 	return {"rows": rows, **get_target_summary("LMS Course", course)}
+
+
+def invitation_mail_args(user_name: str, course: str) -> dict:
+	"""The context the participant invitation mail renders with."""
+	return {
+		"participant_name": frappe.db.get_value("User", user_name, "full_name"),
+		"email": user_name,
+		"course_title": frappe.db.get_value("LMS Course", course, "title"),
+		"site_url": get_url().rstrip("/"),
+	}
+
+
+def send_participant_invitations(created: list[str], course: str) -> None:
+	"""Mail every participant the import created; a failed send never fails the import.
+
+	The Email Template comes from LMS Settings; without one a plain message with
+	the login link still goes out. Each send stands on its own, so one bad
+	recipient costs one line in the error log and the rest of the file is
+	unaffected.
+	"""
+	template = frappe.db.get_single_value("LMS Settings", "participant_invitation_template")
+	course_title = frappe.db.get_value("LMS Course", course, "title")
+	subject = _("You have been enrolled in {0}").format(course_title)
+	for email in created:
+		try:
+			args = invitation_mail_args(email, course)
+			if template:
+				send_branded_mail(
+					recipients=email,
+					subject=subject,
+					email_template=template,
+					args=args,
+				)
+			else:
+				send_branded_mail(
+					recipients=email,
+					subject=subject,
+					message=_(
+						"Welcome, {0}. You have been enrolled in {1}. Sign in at {2}/lms and use"
+						' "Forgot Password" on your first login to set your password with this'
+						" email."
+					).format(args["participant_name"] or email, course_title, args["site_url"]),
+					args=args,
+				)
+		except Exception:
+			frappe.log_error(
+				title="participant-invitation-mail", message=f"{email}\n\n{frappe.get_traceback()}"
+			)

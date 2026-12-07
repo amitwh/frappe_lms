@@ -1,6 +1,9 @@
 # Copyright (c) 2026, Frappe and Contributors
 # See license.txt
 
+from pathlib import Path
+from unittest.mock import patch
+
 import frappe
 
 from lms.lms.api import (
@@ -14,14 +17,16 @@ from lms.lms.participant_import import (
 	create_participant,
 	create_scope,
 	csv_preview,
+	invitation_mail_args,
 	parse_participant_csv,
+	send_participant_invitations,
 )
 from lms.lms.permissions import administered_learners, is_organisation_admin, is_organisation_supervisor
 from lms.lms.test_helpers import BaseTestUtils
 
 
 class TestCsvParticipantImport(BaseTestUtils):
-	"""The parser, the preview and the import of the course participants CSV."""
+	"""The parser, the preview, the import and the invitation mail of the CSV."""
 
 	@classmethod
 	def setUpClass(cls):
@@ -319,3 +324,65 @@ class TestCsvParticipantImport(BaseTestUtils):
 		self.assertFalse(is_organisation_admin(email))
 		self.assertFalse(is_organisation_supervisor(email))
 		self.assertIn(email, administered_learners())
+
+	# Invitation mail
+	# ---------------
+
+	def test_invitation_mail_args_shape(self):
+		args = invitation_mail_args(self.learner, self.course)
+		self.assertEqual(sorted(args), ["course_title", "email", "participant_name", "site_url"])
+		self.assertEqual(args["participant_name"], "CSV Learner")
+		self.assertEqual(args["email"], self.learner)
+		self.assertEqual(args["course_title"], frappe.db.get_value("LMS Course", self.course, "title"))
+		self.assertTrue(args["site_url"].startswith("http"))
+
+	def test_send_uses_the_settings_template(self):
+		template = frappe.get_doc(
+			{
+				"doctype": "Email Template",
+				"__newname": f"LMS Participant Invitation {self.hash}",
+				"name": f"LMS Participant Invitation {self.hash}",
+				"subject": "Enrolled in {{ course_title }}",
+				"use_html": 1,
+				"response_html": "<p>Dear {{ participant_name | e }},</p>",
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.delete_doc, "Email Template", template.name, force=1)
+		frappe.db.set_single_value("LMS Settings", "participant_invitation_template", template.name)
+		self.addCleanup(frappe.db.set_single_value, "LMS Settings", "participant_invitation_template", None)
+
+		with patch("lms.lms.participant_import.send_branded_mail") as mock_send:
+			send_participant_invitations([self.learner], self.course)
+
+		mock_send.assert_called_once()
+		call = mock_send.call_args.kwargs
+		self.assertEqual(call["recipients"], self.learner)
+		self.assertEqual(call["email_template"], template.name)
+		self.assertEqual(call["args"]["participant_name"], "CSV Learner")
+		self.assertEqual(call["args"]["email"], self.learner)
+		self.assertEqual(
+			call["args"]["course_title"], frappe.db.get_value("LMS Course", self.course, "title")
+		)
+		self.assertIn("site_url", call["args"])
+
+	def test_send_survives_a_mail_failure(self):
+		with patch("lms.lms.participant_import.send_branded_mail") as mock_send:
+			mock_send.side_effect = [Exception("smtp down"), None]
+			send_participant_invitations([self.learner, self.admin], self.course)
+		self.assertEqual(mock_send.call_count, 2)
+
+	def test_seed_patch_is_registered(self):
+		app_path = Path(frappe.get_app_path("lms"))
+		patches_txt = app_path.joinpath("patches.txt").read_text()
+		self.assertIn("lms.patches.v16_0.seed_participant_invitation_template", patches_txt)
+		self.assertTrue(
+			app_path.joinpath("patches", "v16_0", "seed_participant_invitation_template.py").is_file()
+		)
+
+	def test_the_endpoint_sends_invitations_after_creation(self):
+		self._as(self.admin)
+		email = f"csv-invited-{self.hash}@example.com"
+		with patch("lms.lms.api.send_participant_invitations") as mock_send:
+			result = import_course_participants_csv(self.course, f"email,full_name\n{email},Invited One\n")
+		self.assertEqual(result["created"], [email])
+		mock_send.assert_called_once_with([email], self.course)
