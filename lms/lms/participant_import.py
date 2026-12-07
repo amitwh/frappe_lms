@@ -119,7 +119,9 @@ def create_participant(email: str, full_name: str | None, organisation: str) -> 
 			"role": ORGANISATION_LEARNER,
 			"active": 1,
 		}
-	).insert(ignore_permissions=True)
+	).insert(
+		ignore_permissions=True
+	)  # nosemgrep: lms-unjustified-ignore-permissions - the endpoint authorised the caller with can_enroll_others; organisation roles have no desk and no DocPerm
 	return user.name
 
 
