@@ -39,8 +39,11 @@ vi.mock('frappe-ui', () => ({
 		props: ['image', 'label'],
 		template: `<span data-testid="avatar" />`,
 	},
+	// The real Dropdown opens a menu; the section's actions are reached by
+	// clicking an option, so the stub lays the options out as buttons.
 	Dropdown: {
-		template: `<div data-testid="dropdown" />`,
+		props: ['options', 'button'],
+		template: `<div data-testid="dropdown"><button v-for="o in options" :key="o.label" type="button" :data-label="o.label" @click="o.onClick && o.onClick()">{{ o.label }}</button></div>`,
 	},
 	Switch: {
 		props: ['modelValue', 'disabled'],
@@ -82,6 +85,8 @@ import OrganisationMembers from '@/components/Settings/Organisation/Organisation
 const GET = 'lms.lms.organisation_members.get_organisation_members'
 const ADD = 'lms.lms.organisation_members.add_organisation_member'
 const SET_ACTIVE = 'lms.lms.organisation_members.set_organisation_member_active'
+const SIGN_IN_LINK = 'lms.lms.organisation_members.get_member_sign_in_link'
+const RESEND = 'lms.lms.organisation_members.resend_member_invitation'
 
 const row = (overrides: Partial<OrgMemberRow> = {}): OrgMemberRow => ({
 	organisation: 'ORG-ACME',
@@ -93,6 +98,9 @@ const row = (overrides: Partial<OrgMemberRow> = {}): OrgMemberRow => ({
 	active: 1,
 	from_date: null,
 	to_date: null,
+	// Signed in, so the rows below only badge "Never signed in" when a test
+	// asks for it with an explicit null.
+	last_login: '2026-12-01 10:00:00',
 	user_enabled: 1,
 	...overrides,
 })
@@ -322,5 +330,151 @@ describe('OrganisationMembers', () => {
 		expect(toast.success).not.toHaveBeenCalled()
 		// The dialog stays open on a refusal, so the submission can be corrected.
 		expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+	})
+
+	// Signed in
+	// ---------
+
+	/** The cells of the table's nth row (0 is the header row), in column order. */
+	const rowCells = async (
+		wrapper: Awaited<ReturnType<typeof mountSection>>,
+		index: number
+	) =>
+		wrapper
+			.findAll('[role="row"]')
+			[index]
+			.findAll('[role="cell"]')
+			.map((cell) => cell.text())
+
+	it('never_signed_in_member_is_badged_and_read_never', async () => {
+		answer({
+	[GET]: () =>
+				Promise.resolve({
+					readonly: false,
+					members: [row({ last_login: null })],
+				}),
+		})
+		const wrapper = await mountSection()
+
+		expect(
+			wrapper
+				.findAll('[data-testid="badge"]')
+				.map((badge) => badge.text())
+		).toEqual(['Learner', 'Active', 'Never signed in'])
+		// The Signed in column, third cell of the data row: the word, not a date.
+		expect((await rowCells(wrapper, 1))[2]).toBe('Never')
+	})
+
+	it('signed_in_member_carries_no_never_badge', async () => {
+		answer({
+	[GET]: () => Promise.resolve({ readonly: false, members: [row()] }),
+		})
+		const wrapper = await mountSection()
+
+		expect(
+			wrapper
+				.findAll('[data-testid="badge"]')
+				.map((badge) => badge.text())
+		).not.toContain('Never signed in')
+		expect((await rowCells(wrapper, 1))[2]).toBe('01 Dec 2026')
+	})
+
+	// Handing over a sign-in link
+	// ---------------------------
+
+	it('copy_sign_in_link_calls_the_endpoint_and_writes_the_clipboard', async () => {
+		const LINK = 'https://lms.example.com/update-password?key=abc123'
+		const writeText = vi.fn().mockResolvedValue(undefined)
+		Object.defineProperty(navigator, 'clipboard', {
+			value: { writeText },
+			configurable: true,
+		})
+		answer({
+	[GET]: () => Promise.resolve({ readonly: false, members: [row()] }),
+	[SIGN_IN_LINK]: () => Promise.resolve({ link: LINK }),
+		})
+		const wrapper = await mountSection()
+
+		await wrapper.get('[data-label="Copy sign-in link"]').trigger('click')
+		await flushPromises()
+
+		expect(callMock).toHaveBeenCalledWith(SIGN_IN_LINK, {
+			organisation: 'ORG-ACME',
+			member: 'ada@acme.com',
+		})
+		expect(writeText).toHaveBeenCalledWith(LINK)
+		expect(toast.success).toHaveBeenCalledWith(
+			'Sign-in link copied. Send it to Ada Lovelace by WhatsApp or SMS. It works until it is used.'
+		)
+		// The automatic copy worked, so the fallback dialog never opens.
+		expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+	})
+
+	it('resend_invite_calls_the_endpoint_and_toasts', async () => {
+		answer({
+	[GET]: () => Promise.resolve({ readonly: false, members: [row()] }),
+	[RESEND]: () => Promise.resolve({ member: 'ada@acme.com', sent: 1 }),
+		})
+		const wrapper = await mountSection()
+
+		await wrapper.get('[data-label="Resend invite"]').trigger('click')
+		await flushPromises()
+
+		expect(callMock).toHaveBeenCalledWith(RESEND, {
+			organisation: 'ORG-ACME',
+			member: 'ada@acme.com',
+		})
+		expect(toast.success).toHaveBeenCalledWith(
+			'Invitation sent to ada@acme.com'
+		)
+	})
+
+	it('readonly_list_has_no_actions_column', async () => {
+		answer({
+	[GET]: () => Promise.resolve({ readonly: true, members: [row()] }),
+		})
+		const wrapper = await mountSection()
+
+		expect(wrapper.find('[data-testid="dropdown"]').exists()).toBe(false)
+		// The read columns stay: a Supervisor still reads who never signed in.
+		expect(
+			wrapper
+				.findAll('[role="columnheader"]')
+				.map((cell) => cell.text())
+		).toContain('Signed in')
+	})
+
+	it('the_never_signed_in_toggle_carries_the_count_and_filters', async () => {
+		answer({
+	[GET]: () =>
+				Promise.resolve({
+					readonly: false,
+					members: [
+						row(),
+						row({
+							member: 'bob@acme.com',
+							member_name: 'Bob Bool',
+							email: 'bob@acme.com',
+							last_login: null,
+						}),
+					],
+				}),
+		})
+		const wrapper = await mountSection()
+
+		const toggle = wrapper.get('[data-testid="org-never-toggle"]')
+		expect(toggle.text()).toBe('Never signed in: 1')
+		expect(toggle.attributes('aria-pressed')).toBe('false')
+
+		await toggle.trigger('click')
+		await flushPromises()
+
+		expect(
+			wrapper.get('[data-testid="org-never-toggle"]').attributes('aria-pressed')
+		).toBe('true')
+		// The header row plus the one member left: Bob, who never signed in.
+		expect(wrapper.findAll('[role="row"]')).toHaveLength(2)
+		expect(wrapper.text()).toContain('Bob Bool')
+		expect(wrapper.text()).not.toContain('Ada Lovelace')
 	})
 })

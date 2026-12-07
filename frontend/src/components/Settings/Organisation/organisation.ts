@@ -1,5 +1,6 @@
 import { call } from 'frappe-ui'
 import type { FrappeResourceError } from 'frappe-ui'
+import dayjs from '@/utils/dayjs'
 import { cleanError } from '@/utils'
 import type { SelectOption } from '@/types/settingsSchema'
 import type { SettingsListBadge } from '@/types'
@@ -23,6 +24,12 @@ export const ORG_ADD_METHOD =
 export const ORG_SET_ACTIVE_METHOD =
 	'lms.lms.organisation_members.set_organisation_member_active'
 
+export const ORG_SIGN_IN_LINK_METHOD =
+	'lms.lms.organisation_members.get_member_sign_in_link'
+
+export const ORG_RESEND_METHOD =
+	'lms.lms.organisation_members.resend_member_invitation'
+
 /**
  * The role a membership carries. Admin rows decide tenancy and are made at
  * the desk, so the add dialog never offers one.
@@ -39,6 +46,8 @@ export interface OrgMemberRow {
 	active: 0 | 1
 	from_date: string | null
 	to_date: string | null
+	/** When the member last signed in; null is someone who never got in. */
+	last_login: string | null
 	/** The User behind the membership; falsy means the account is disabled. */
 	user_enabled: 0 | 1
 }
@@ -78,6 +87,20 @@ export const setActive = (
 	active: 0 | 1
 ): Promise<{ member: string; active: 0 | 1 }> =>
 	call(ORG_SET_ACTIVE_METHOD, { organisation, member, active })
+
+/** A one-click password-setup link to hand to the member directly. */
+export const getSignInLink = (
+	organisation: string,
+	member: string
+): Promise<{ link: string }> =>
+	call(ORG_SIGN_IN_LINK_METHOD, { organisation, member })
+
+/** Mails the member a fresh password-setup link. */
+export const resendInvitation = (
+	organisation: string,
+	member: string
+): Promise<{ sent: number }> =>
+	call(ORG_RESEND_METHOD, { organisation, member })
 
 /** True when the server refused the caller for holding no organisation role. */
 export const isPermissionError = (error: unknown): boolean =>
@@ -139,7 +162,8 @@ export const roleBadge = (row: OrgMemberRow): SettingsListBadge => ({
 	theme: 'gray',
 })
 
-/** The membership state first, then the account note a disabled user carries. */
+/** The membership state first, then the account note a disabled user carries,
+ * then the note about a member who has never got in at all. */
 export const statusBadges = (row: OrgMemberRow): SettingsListBadge[] => {
 	const badges: SettingsListBadge[] = [
 		{
@@ -150,5 +174,19 @@ export const statusBadges = (row: OrgMemberRow): SettingsListBadge[] => {
 	if (!row.user_enabled) {
 		badges.push({ label: __('Account disabled'), theme: 'red' })
 	}
+	if (neverSignedIn(row)) {
+		badges.push({ label: __('Never signed in'), theme: 'amber' })
+	}
 	return badges
 }
+
+/** A member the server has never seen sign in: the ones an admin chases. */
+export const neverSignedIn = (row: OrgMemberRow): boolean => !row.last_login
+
+/** What the Signed in column reads: a word for the never-signed-in, a date for
+ * the rest, like the other settings pages format their dates. */
+export const signedInLabel = (row: OrgMemberRow): string =>
+	neverSignedIn(row) ? __('Never') : dayjs(row.last_login).format('DD MMM YYYY')
+
+export const neverSignedInCount = (rows: OrgMemberRow[]): number =>
+	rows.filter(neverSignedIn).length

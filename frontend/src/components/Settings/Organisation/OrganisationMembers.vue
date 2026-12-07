@@ -5,6 +5,14 @@
 	>
 		<template #header-actions>
 			<Button
+				v-if="!refused"
+				variant="subtle"
+				data-testid="org-never-toggle"
+				:aria-pressed="neverOnly"
+				:label="__('Never signed in: {0}').format(neverCount)"
+				@click="neverOnly = !neverOnly"
+			/>
+			<Button
 				v-if="!refused && !readOnly"
 				variant="solid"
 				data-testid="org-add"
@@ -27,19 +35,32 @@
 			<LoadingIndicator class="size-5 text-ink-gray-5" />
 		</div>
 		<div v-else data-testid="org-members-section">
-			<section
-				v-for="group in groups"
-				:key="group.organisation"
-				class="mb-8 last:mb-0"
+			<div
+				v-if="neverOnly && !groups.length"
+				data-testid="org-all-signed-in"
+				class="text-p-base text-ink-gray-6"
 			>
-				<div
-					class="mb-2 text-lg-semibold text-ink-gray-8"
-					data-testid="org-group-header"
+				{{ __('Everyone has signed in.') }}
+			</div>
+			<template v-else>
+				<section
+					v-for="group in groups"
+					:key="group.organisation"
+					class="mb-8 last:mb-0"
 				>
-					{{ group.organisation_name }}
-				</div>
-				<SettingsTable :columns="columns" :rows="group.rows" row-key="member" />
-			</section>
+					<div
+						class="mb-2 text-lg-semibold text-ink-gray-8"
+						data-testid="org-group-header"
+					>
+						{{ group.organisation_name }}
+					</div>
+					<SettingsTable
+						:columns="columns"
+						:rows="group.rows"
+						row-key="member"
+					/>
+				</section>
+			</template>
 		</div>
 
 		<AddMemberDialog
@@ -47,24 +68,61 @@
 			:organisations="orgOptions"
 			@added="load"
 		/>
+
+		<!-- Where the browser refuses the automatic copy, the link is shown
+		instead of lost: the admin copies it by hand. -->
+		<Dialog
+			v-model:open="linkDialog"
+			:title="__('Sign-in link for {0}').format(linkFallback.name)"
+			size="sm"
+		>
+			<div class="flex flex-col gap-3">
+				<p class="text-p-base text-ink-gray-6">
+					{{
+						__(
+							'Your browser did not let the page copy automatically. Copy the link below and send it to {0}.'
+						).format(linkFallback.name)
+					}}
+				</p>
+				<input
+					ref="linkInput"
+					readonly
+					class="w-full rounded border border-surface-gray-4 bg-surface-gray-2 px-3 py-2 text-p-sm text-ink-gray-8"
+					:value="linkFallback.link"
+					@click="selectLinkText"
+				/>
+			</div>
+			<template #actions>
+				<Button
+					variant="subtle"
+					:label="__('Close')"
+					@click="linkDialog = false"
+				/>
+			</template>
+		</Dialog>
 	</SettingsLayout>
 </template>
 
 <script setup lang="ts">
-import { Button, LoadingIndicator, toast } from 'frappe-ui'
+import { Button, Dialog, LoadingIndicator, toast } from 'frappe-ui'
 import type { FrappeResourceError } from 'frappe-ui'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import SettingsLayout from '@/components/Layouts/settings/desktop/SettingsLayout.vue'
 import SettingsTable from '@/components/Layouts/settings/desktop/SettingsTable.vue'
 import AddMemberDialog from '@/components/Settings/Organisation/AddMemberDialog.vue'
 import {
 	getMembers,
+	getSignInLink,
 	groupMembersByOrganisation,
 	isPermissionError,
+	neverSignedIn,
+	neverSignedInCount,
 	organisationOptions,
 	orgMemberError,
+	resendInvitation,
 	roleBadge,
 	setActive,
+	signedInLabel,
 	statusBadges,
 } from '@/components/Settings/Organisation/organisation'
 import type { OrgMemberRow } from '@/components/Settings/Organisation/organisation'
@@ -72,9 +130,11 @@ import type { SettingsListColumn } from '@/types'
 
 // Settings > Organisation: the members of every organisation the caller
 // administers, one table per organisation, with the two writes the desk
-// otherwise owns — adding a person, and pausing a membership. A Supervisor
-// reads the same list without the writes; a caller with no org role gets the
-// refusal. Three files per page (config, section, dialog), like Members.
+// otherwise owns — adding a person, and pausing a membership — plus the two
+// hand-offs for a member who never signed in: a sign-in link to copy, and a
+// fresh invitation by mail. A Supervisor reads the same list without the
+// writes; a caller with no org role gets the refusal. Three files per page
+// (config, section, dialog), like Members.
 
 defineProps<{ label: string }>()
 
@@ -87,7 +147,16 @@ const rows = ref<OrgMemberRow[]>([])
 const toggling = ref<string | null>(null)
 const showDialog = ref(false)
 
-const groups = computed(() => groupMembersByOrganisation(rows.value))
+// The filter the header toggle drives: only the members who never signed in.
+const neverOnly = ref(false)
+const neverCount = computed(() => neverSignedInCount(rows.value))
+const groups = computed(() =>
+	groupMembersByOrganisation(
+		neverOnly.value
+			? rows.value.filter((row) => neverSignedIn(row))
+			: rows.value
+	)
+)
 
 // What the add dialog can file a member under: the orgs these rows name,
 // which is the caller's administered orgs (a Moderator's: all of them).
@@ -145,8 +214,75 @@ const toggleActive = async (row: OrgMemberRow, value: boolean) => {
 	}
 }
 
-// The write column exists only where writes exist: a Supervisor's list keeps
-// the three read columns, so there is no toggle to reach for and fail.
+// The members with an action in flight, so a second click on the same row's
+// action waits until the server has answered the first. Two members can be
+// served at once; one member cannot.
+const pending = new Set<string>()
+
+// Where the automatic copy is refused, the dialog shows the link so it can be
+// copied by hand.
+const linkDialog = ref(false)
+const linkFallback = ref<{ name: string; link: string }>({ name: '', link: '' })
+const linkInput = ref<HTMLInputElement | null>(null)
+
+// Opened with the link pre-selected, so one Ctrl-C or Cmd-C copies it.
+watch(linkDialog, (open) => {
+	if (!open) return
+	nextTick(() => linkInput.value?.select())
+})
+
+// Clicking inside the field collapses the selection; one click puts it back.
+const selectLinkText = () => linkInput.value?.select()
+
+const showLinkInDialog = (name: string, link: string) => {
+	linkFallback.value = { name, link }
+	linkDialog.value = true
+}
+
+const copySignInLink = async (row: OrgMemberRow) => {
+	if (pending.has(row.member)) return
+	pending.add(row.member)
+	try {
+		const { link } = await getSignInLink(row.organisation, row.member)
+		try {
+			await navigator.clipboard.writeText(link)
+			toast.success(
+				__(
+					'Sign-in link copied. Send it to {0} by WhatsApp or SMS. It works until it is used.'
+				).format(row.member_name)
+			)
+		} catch {
+			// The clipboard needs a secure context and a granted permission, so
+			// this is the expected way for it to say no; showing the link is the
+			// fallback, not a swallowed error.
+			showLinkInDialog(row.member_name, link)
+		}
+	} catch (error) {
+		toast.error(
+			orgMemberError(error as FrappeResourceError, __('Could not do that'))
+		)
+	} finally {
+		pending.delete(row.member)
+	}
+}
+
+const resendInvite = async (row: OrgMemberRow) => {
+	if (pending.has(row.member)) return
+	pending.add(row.member)
+	try {
+		await resendInvitation(row.organisation, row.member)
+		toast.success(__('Invitation sent to {0}').format(row.email))
+	} catch (error) {
+		toast.error(
+			orgMemberError(error as FrappeResourceError, __('Could not do that'))
+		)
+	} finally {
+		pending.delete(row.member)
+	}
+}
+
+// The write columns exist only where writes exist: a Supervisor's list keeps
+// the read columns, so there is no toggle or menu to reach for and fail.
 const columns = computed<SettingsListColumn[]>(() => {
 	const base: SettingsListColumn[] = [
 		{
@@ -161,6 +297,12 @@ const columns = computed<SettingsListColumn[]>(() => {
 			label: __('Role'),
 			type: 'badge',
 			badges: (row) => [roleBadge(row)],
+		},
+		{
+			key: 'signed_in',
+			label: __('Signed in'),
+			type: 'text',
+			value: (row) => signedInLabel(row),
 		},
 		{
 			key: 'status',
@@ -178,6 +320,23 @@ const columns = computed<SettingsListColumn[]>(() => {
 			ariaLabel: (row) => __('Membership of {0}').format(row.member_name),
 			disabled: (row) => toggling.value === row.member,
 			onChange: (row, value) => toggleActive(row, value),
+		})
+		base.push({
+			key: 'actions',
+			type: 'actions',
+			ariaLabel: (row) => __('Actions for {0}').format(row.member_name),
+			options: (row) => [
+				{
+					label: __('Copy sign-in link'),
+					icon: 'lucide-copy',
+					onClick: () => copySignInLink(row),
+				},
+				{
+					label: __('Resend invite'),
+					icon: 'lucide-send',
+					onClick: () => resendInvite(row),
+				},
+			],
 		})
 	}
 	return base

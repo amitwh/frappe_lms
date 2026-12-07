@@ -4,18 +4,20 @@
 
 An org Admin sees the people of the organisations they administer, adds an
 existing user or a brand-new person (account, membership and welcome mail in
-one step), and switches a membership's active flag. A Supervisor sees the same
-rows read-only; ConcreteInfo's Moderators see every organisation. Admin
-memberships themselves stay a desk matter: an Admin row decides tenancy, so
-these endpoints refuse to assign it.
+one step), switches a membership's active flag, and hands a member who never
+signed in a password-setup link or a fresh invitation mail. A Supervisor sees
+the same rows read-only; ConcreteInfo's Moderators see every organisation.
+Admin memberships themselves stay a desk matter: an Admin row decides tenancy,
+so these endpoints refuse to assign it.
 """
 
 import frappe
 from frappe import _
-from frappe.utils import cint, escape_html, random_string, validate_email_address
+from frappe.utils import cint, escape_html, get_url, random_string, validate_email_address
 
-from lms.lms.branded_mail import send_branded_mail
+from lms.lms.branded_mail import app_name
 from lms.lms.bulk_enrollment import require_user
+from lms.lms.participant_import import password_setup_link, send_password_setup_mail
 from lms.lms.permissions import (
 	ORGANISATION_LEARNER,
 	ORGANISATION_SUPERVISOR,
@@ -35,8 +37,9 @@ def get_organisation_members() -> dict:
 	A Moderator reads every organisation. An org Admin reads the organisations
 	they administer; a Supervisor reads theirs too, but the response is marked
 	readonly. Each row carries the member's email and enabled flag, so the UI
-	knows when an account itself is switched off. A caller with no organisation
-	role at all is refused.
+	knows when an account itself is switched off, and the member's last sign-in,
+	so the UI can spot the people who never got in. A caller with no
+	organisation role at all is refused.
 	"""
 	user = frappe.session.user
 	if user == "Guest":
@@ -79,7 +82,7 @@ def get_organisation_members() -> dict:
 		for row in frappe.get_all(
 			"User",
 			filters={"name": ("in", sorted({row.member for row in rows if row.member}))},
-			fields=["name", "email", "enabled"],
+			fields=["name", "email", "enabled", "last_login"],
 		)
 	}
 
@@ -97,6 +100,7 @@ def get_organisation_members() -> dict:
 				"active": bool(row.active),
 				"from_date": row.from_date,
 				"to_date": row.to_date,
+				"last_login": member.last_login if member else None,
 				"user_enabled": bool(member.enabled) if member else False,
 			}
 		)
@@ -153,13 +157,16 @@ def add_organisation_member(
 		else:
 			user = _create_member_user(email, full_name)
 			created_user = True
-			send_branded_mail(
-				recipients=email,
+			send_password_setup_mail(
+				user_name=email,
 				subject=_("Welcome to {0}").format(organisation_row.organisation_name),
-				message=_(
-					'Your {0} account has been created. Use "Forgot Password" on the login page'
-					" to set your password with this email."
-				).format(organisation_row.organisation_name),
+				intro=_(
+					"Your {0} account has been created. Set your password once with the button"
+					" below, then sign in at {1}/lms with this email."
+				).format(escape_html(organisation_row.organisation_name), get_url().rstrip("/"))
+				+ " "
+				+ _('If the link stops working, use "Forgot Password" on the sign-in page.'),
+				copy_owner=False,
 			)
 
 	frappe.get_doc(
@@ -200,6 +207,49 @@ def set_organisation_member_active(organisation: str, member: str, active: bool)
 	return {"member": member, "active": bool(active)}
 
 
+@frappe.whitelist(methods=["POST"])
+def get_member_sign_in_link(organisation: str, member: str) -> dict:
+	"""A one-click password-setup link for a member, to hand over directly.
+
+	The link lets whoever holds it set this member's password, so it is for the
+	organisation's own people only; anybody else who could ask for it is
+	refused. Each call issues a new link and replaces any earlier one, so only
+	the link handed out last works. The issue itself lands in the Activity Log,
+	so an Admin handing links to people who never signed in leaves a trail.
+	"""
+	_require_member(organisation, member)
+	frappe.get_doc(
+		{
+			"doctype": "Activity Log",
+			"user": frappe.session.user,
+			"status": "Success",
+			"subject": _("Sign-in link issued for {0} ({1})").format(member, organisation),
+		}
+	).insert(
+		ignore_permissions=True
+	)  # nosemgrep: lms-unjustified-ignore-permissions - the endpoint authorised the caller as the organisation's Admin; organisation roles have no desk and no DocPerm
+	return {"member": member, "link": password_setup_link(member)}
+
+
+@frappe.whitelist(methods=["POST"])
+def resend_member_invitation(organisation: str, member: str) -> dict:
+	"""Mail the member a fresh one-click password-setup link.
+
+	Each call mails a new link and replaces any earlier one, so only the link
+	in the last mail works.
+	"""
+	_require_member(organisation, member)
+	send_password_setup_mail(
+		user_name=member,
+		subject=_("Set your password to sign in to {0}").format(app_name()),
+		intro=_(
+			"You are a member of {0}. Set your password with the button below, then"
+			" sign in at {1}/lms with this email."
+		).format(escape_html(organisation), get_url().rstrip("/")),
+	)
+	return {"member": member, "sent": 1}
+
+
 def _may_manage(organisation: str) -> None:
 	"""The caller administers this organisation, or moderates the site.
 
@@ -210,6 +260,25 @@ def _may_manage(organisation: str) -> None:
 		not has_moderator_role() and organisation not in administered_organisations()
 	):
 		frappe.throw(_("You do not administer this organisation."), frappe.PermissionError)
+
+
+def _require_member(organisation: str, member: str) -> None:
+	"""The caller manages this organisation and the named person is one of its
+	members on an enabled account.
+
+	`_may_manage` speaks first, so a Supervisor and another organisation's
+	Admin are refused with the permission error before anything about the
+	member is said. The member checks run in that order too: a caller who may
+	manage the organisation is told only whether the person belongs to it and
+	their account works — both already visible on the section's own list.
+	"""
+	_may_manage(organisation)
+	if not frappe.db.exists("LMS Organisation Member", {"organisation": organisation, "member": member}):
+		frappe.throw(
+			_("No membership row for {0} in {1}.").format(member, organisation), frappe.ValidationError
+		)
+	if not frappe.db.exists("User", {"name": member, "enabled": 1}):
+		frappe.throw(_("This member has no enabled account."), frappe.ValidationError)
 
 
 def _create_member_user(email: str, full_name: str | None) -> frappe._dict:
