@@ -1,0 +1,152 @@
+# Organisation progress, nudges and certificate records — design, 08/12/2026
+
+Approved in principle on 08/12/2026 ("add and fix all as per your recommendation"). The choices
+below are the builder's, made to be corrected.
+
+## Why
+
+The first client cohort (67 members, 2 courses) is being run by hand: 24 people have never signed
+in, each link is copied and sent one at a time, and the sponsor's question ("where is each of my
+people?") can only be answered course by course. The fork already has a per-course dashboard with
+manual reminders and manual certificate issue (`lms/lms/dashboard/course.py`). What is missing is
+the view across an organisation's courses, the same nudges on a schedule, and certificates with an
+expiry rule and a record a client can file.
+
+## Goals, non-goals
+
+- Goals: one organisation page with every member against every course; exports of that grid and of
+  the certificates; scheduled nudges for people who never sign in or stop; a validity rule for
+  certificates and a bulk issue; a WhatsApp hand-off for the sign-in link.
+- Non-goals: sending WhatsApp automatically (the estate has no WhatsApp Business API; the product
+  prepares the message and a person presses send); a second sign-in method; changing the rule that
+  a person may belong to two organisations (tested, deliberate; left as it is).
+
+## Decisions
+
+1. **Nudges are opt-in per organisation.** Nothing is mailed on deploy. An organisation's Admin
+   switches each nudge on.
+2. **A nudge never overwrites a live sign-in link.** The same rule as the failed-sign-in help: if
+   the account holds an unexpired setup link, the never-signed-in nudge is a mail without a link.
+3. **Every nudge is a row** (`LMS Nudge`), which gives the interval, the "last nudged" column and a
+   record of what was sent to whom.
+4. **Certificate expiry comes from the course** (`certificate_validity_months`, 0 = no expiry) and is
+   filled in at issue only when no date was given by hand.
+5. **Exports reuse the course dashboard's file mechanism** (`send_analytics`); CSV is added for both
+   exports because a sponsor's HR often wants a plain sheet.
+6. **The owner is not copied on mails that carry a setup link** (the invitation now carries one;
+   the password-reset mail was already excepted).
+
+## Backend contracts
+
+### `lms/lms/dashboard/organisation.py`
+
+Access for all three: the caller is a Moderator, or an Admin or Supervisor of the organisation
+(the same readers as `get_organisation_members`); anyone else is refused.
+
+```
+get_organisation_dashboard(organisation) -> {
+  organisation, organisation_name,
+  members: {total, signed_in, never_signed_in, active_7d, stalled, completed, certified},
+  courses: [{name, title, enrolled, started, completed, certified, total_lessons}],
+  certificates: {valid, expiring_90d, expired},
+  nudges: {never_signed_in, after_days, stalled, interval_days, weekly_digest}
+}
+```
+
+- members: active membership rows of the organisation (every role, as on the members screen).
+- stalled: signed in, enrolled in at least one of the organisation's courses, last active more than
+  14 days ago (`INACTIVE_AFTER_DAYS`) and not finished with every enrolled course.
+- certificates: of the organisation, by `expiry_date`: expired, expiring within 90 days, valid.
+
+```
+get_organisation_progress(organisation, course=None, stage=None, search=None,
+                          start=0, page_length=50, order_by=None, order="asc") -> {
+  total,
+  courses: [course name, ...],
+  rows: [{
+    member, member_name, role, stage, last_login, last_active, last_nudge, mobile_no,
+    progress: {<course>: {enrolled, lessons_completed, total_lessons, percent,
+                         completed_on, certificate, certificate_expires}}
+  }]
+}
+```
+
+- stage, one per member: `never_signed_in` (no last sign-in), `stalled`, `not_started` (signed in,
+  enrolled, no lesson done), `in_progress`, `completed` (every enrolled course done), `certified`.
+- `order_by` is one of the fixed keys `member_name`, `last_login`, `last_active`, `last_nudge`,
+  `progress:<course>`; anything else is refused. Paging as on the settings lists.
+
+```
+export_organisation_progress(organisation, course, stage, search, order_by, order,
+                             file_format="xlsx" | "csv")
+```
+The grid of `get_organisation_progress` without the paging limit, one sheet.
+
+### `lms/lms/organisation_certificates.py`
+
+```
+issue_organisation_certificates(organisation, course) POST -> {issued, skipped}
+export_organisation_records(organisation, file_format="xlsx" | "csv")
+```
+
+- The issue runs the per-student issue (`issue_course_certificate`'s rules: certification enabled,
+  every lesson done, no certificate yet, the caller may certify that learner) over the
+  organisation's active members; a member who fails a rule is counted as skipped, never an error.
+- The record has one row per certificate of the organisation: member, course, issue date, expiry
+  date, status (Valid / Expiring within 90 days / Expired / No expiry), verification link.
+- `LMS Course.certificate_validity_months` (Int, 0 = no expiry). Every path that inserts a
+  certificate sets `expiry_date` from it when none is given. `expiry_date` before `issue_date` is
+  refused.
+
+### `lms/lms/nudges.py`
+
+```
+send_nudges()            daily, 10:00 IST (scheduler_events "cron")
+send_weekly_digest()     Mondays, 09:30 IST (scheduler_events "cron")
+set_organisation_nudges(organisation, nudge_never_signed_in, nudge_after_days,
+                        nudge_stalled, nudge_interval_days, weekly_digest) POST -> the settings
+```
+
+- `LMS Organisation` gains: `nudge_never_signed_in` (Check, 0), `nudge_after_days` (Int, 2),
+  `nudge_stalled` (Check, 0), `nudge_interval_days` (Int, 7), `weekly_digest` (Check, 0).
+- `LMS Nudge`: organisation, member, kind (`Never signed in` / `Stalled`), course, sent_on, note.
+- Never signed in: an active Learner on an enabled account with no sign-in, a member for
+  `nudge_after_days` or more, no nudge of that kind in the last `nudge_interval_days`, and no
+  sign-in-help mail in the last 15 minutes. With no live link: the setup mail with a link (the
+  "Resend invite" text, no owner copy). With a live link: `sign_in_reminder`, no link.
+- Stalled: a learner inactive for 14 days in one of the organisation's courses and not finished:
+  the course reminder (`progress_reminder`), at most one per member and course per
+  `nudge_interval_days`; the sender is the organisation.
+- The digest goes to the organisation's active Admins: `get_organisation_dashboard` as a mail.
+- A failure for one person is logged (`frappe.log_error`) and the job goes on.
+
+### Members (`lms/lms/organisation_members.py`, `lms/lms/participant_import.py`)
+
+- `get_organisation_members` rows gain `mobile_no` and `last_nudge`.
+- `set_organisation_member_phone(organisation, member, phone)` POST: a Member or Supervisor may
+  set it for their own people; a Moderator for anyone. 6 to 15 digits once spaces, dashes,
+  brackets and a leading plus are removed.
+- `whatsapp_link(member) -> {"link", "url"}` POST (the caller may manage the organisation): issues a
+  sign-in link (the existing `get_member_sign_in_link`, with its Activity Log row) and returns it
+  with `https://wa.me/<phone>?text=<message>`. The message: a greeting with the member's first
+  name, the link, the day it stops working, and where to sign in.
+- The CSV import takes an optional `phone` column, written to the new user's `mobile_no`.
+- `send_participant_invitations` passes `copy_owner=False` on both branches.
+
+## Frontend
+
+- **Settings → Organisation progress** (new settings item next to Organisation): four KPI cards
+  (members, never signed in, stalled, certificates valid / expiring); filters by course, stage and
+  search; the member × course grid with sortable columns (name, last sign-in, last active, last
+  nudge, one column per course) and paging; "Export" (grid, certificates) as xlsx or csv; "Issue
+  certificates" on a course column; an "Automations" card with the four switches and the two day
+  counts, saved through `set_organisation_nudges`.
+- **Members screen**: the phone number under each name, a "Set phone" action, "Last nudged" beside
+  the sign-in state, and for a member with a phone a "Send link on WhatsApp" action that opens the
+  hand-off URL in a new tab.
+
+## Left out on purpose
+
+- Automatic WhatsApp (no business API on the estate).
+- Expiring-certificate mails to learners (the dashboard flags them to the Admin first).
+- The two-organisation membership rule (see non-goals).
