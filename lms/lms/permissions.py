@@ -2958,3 +2958,28 @@ def nudge_has_permission(doc, ptype="read", user=None) -> bool:
 		and bool(doc.get("organisation"))
 		and doc.organisation in user_organisations(user)
 	)
+
+
+def certificate_query_conditions(user=None) -> str:
+	"""A certificate list shows the caller published certificates and, published
+	or not, the certificates of the learners of their organisations.
+
+	The counterpart of the certificate doctype's ``has_permission`` read branch,
+	as SQL: the same rule every list of certificates is narrowed by, built with
+	the query builder so a list of learners needs no hand-escaping.
+	"""
+	user = user or frappe.session.user
+	roles = frappe.get_roles(user)
+	if (
+		is_site_administrator(user)
+		or "Moderator" in roles
+		or "Course Creator" in roles
+		or "Batch Evaluator" in roles
+	):
+		return ""
+	certificate = frappe.qb.DocType("LMS Certificate")
+	learners = organisation_learners(user)
+	if not learners:
+		return _render(certificate.published == 1)
+	# The certificates of the learners of the caller's organisation, published or not.
+	return _render(Bracket((certificate.published == 1) | certificate.member.isin(learners)))

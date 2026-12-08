@@ -12,7 +12,7 @@ the batch never ran, and the certificate would read as a completed course."""
 import frappe
 from frappe.utils import add_days, getdate, nowdate
 
-from lms.lms.api import save_evaluation_details
+from lms.lms.api import get_user_certificates, save_evaluation_details
 from lms.lms.doctype.lms_certificate.lms_certificate import get_default_certificate_template
 from lms.lms.test_helpers import BaseTestUtils
 
@@ -38,6 +38,7 @@ class TestCertificateOrganisationScope(BaseTestUtils):
 			f"cos-other-learn-{hash}@example.com", "Co", "OtherLearner", ["LMS Student"]
 		).name
 		cls.moderator = cls._create_user(f"cos-mod-{hash}@example.com", "Co", "Moderator", ["Moderator"]).name
+		cls.outsider = cls._create_user(f"cos-out-{hash}@example.com", "Co", "Out", ["LMS Student"]).name
 
 		cls.org_a = cls._create_organisation(f"CertOrgA-{hash}")
 		cls.org_b = cls._create_organisation(f"CertOrgB-{hash}")
@@ -47,6 +48,9 @@ class TestCertificateOrganisationScope(BaseTestUtils):
 		cls._add_member(cls.org_b, cls.other_admin, "Admin")
 		cls._add_member(cls.org_a, cls.learner, "Supervisor")
 		cls._add_member(cls.org_b, cls.other_learner, "Supervisor")
+		# The profile endpoint looks a member up by username, not email.
+		cls.learner_username = f"cos-learner-{hash}"
+		frappe.db.set_value("User", cls.learner, "username", cls.learner_username)
 
 		cls.course = cls._course(f"Cert Org Course {hash}", organisation=cls.org_a)
 		cls.other_course = cls._course(f"Cert Other Course {hash}", organisation=cls.org_b)
@@ -272,3 +276,34 @@ class TestCertificateOrganisationScope(BaseTestUtils):
 		stored.member = self.other_learner
 		with self.assertRaises(frappe.PermissionError):
 			stored.save()
+
+	def test_the_admin_lists_their_organisations_certificates(self):
+		"""Regression: the list rule escaped a whole list of learners with one
+		frappe.db.escape call, so an organisation Admin's certificates tab
+		failed outright with a TypeError."""
+		# One per batch plus one course-level: the two a member may hold. The
+		# batch one is unpublished, so only the member rule puts it in reach.
+		batch_certificate = self._certificate(course=self.course, batch_name=self.batch, published=0)
+		batch_certificate.insert(ignore_permissions=True)
+		published = self._certificate(course=self.course, published=1)
+		published.insert(ignore_permissions=True)
+
+		frappe.set_user(self.admin)
+		rows = frappe.get_list("LMS Certificate", filters={"member": self.learner}, fields=["name"])
+		self.assertCountEqual([row.name for row in rows], [batch_certificate.name, published.name])
+
+		certificates = get_user_certificates(self.learner_username)
+		self.assertIsInstance(certificates, list)
+		self.assertCountEqual([row.name for row in certificates], [batch_certificate.name, published.name])
+
+	def test_an_outsider_lists_only_published_certificates(self):
+		"""A caller with no organisation role reads the published certificates
+		and nothing of the organisation's own."""
+		batch_certificate = self._certificate(course=self.course, batch_name=self.batch, published=0)
+		batch_certificate.insert(ignore_permissions=True)
+		published = self._certificate(course=self.course, published=1)
+		published.insert(ignore_permissions=True)
+
+		frappe.set_user(self.outsider)
+		rows = frappe.get_list("LMS Certificate", filters={"member": self.learner}, fields=["name"])
+		self.assertEqual([row.name for row in rows], [published.name])

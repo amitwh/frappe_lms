@@ -17,9 +17,9 @@ from lms.lms.permissions import (
 	can_author_course,
 	can_issue_organisation_certificate,
 	can_view_learner,
+	certificate_query_conditions,
 	is_organisation_record,
 	is_site_administrator,
-	organisation_learners,
 	organisation_of_batch,
 	organisation_of_course,
 )
@@ -516,15 +516,7 @@ def evaluates_certificate(course, batch_name, member, user):
 
 
 def get_permission_query_conditions(user):
-	user = user or frappe.session.user
-	roles = frappe.get_roles(user)
-	if "Moderator" in roles or "Course Creator" in roles or "Batch Evaluator" in roles:
-		return None
-	learners = organisation_learners(user)
-	if not learners:
-		return """(`tabLMS Certificate`.published = 1)"""
-	# The certificates of the learners of the caller's organisation, published or not.
-	return f"""(`tabLMS Certificate`.published = 1 or `tabLMS Certificate`.member in {frappe.db.escape(learners)})"""
+	return certificate_query_conditions(user)
 
 
 def on_doctype_update():
