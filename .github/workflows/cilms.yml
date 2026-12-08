@@ -74,7 +74,7 @@ jobs:
         working-directory: apps/lms/frontend
         run: |
           mkdir -p ../../../sites
-          echo '{}' > ../../../sites/common_site_config.json
+          echo '{"socketio_port": 9000}' > ../../../sites/common_site_config.json
           yarn build
 
   server:
@@ -143,6 +143,8 @@ jobs:
           PY
           uv pip install --python env/bin/python -r /tmp/lms-requirements.txt
           uv pip install --python env/bin/python --no-deps "pypdf~=7.2.0"
+          # What `pilot get-app` would have written: the app's line in the bench's list of apps.
+          grep -qx lms sites/apps.txt || echo lms >> sites/apps.txt
           pilot install-app frappe.local lms
 
       - name: Run the server tests
