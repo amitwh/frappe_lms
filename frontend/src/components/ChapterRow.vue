@@ -1,5 +1,9 @@
 <template>
-	<Disclosure v-slot="{ open }" :key="chapter.name" :defaultOpen="defaultOpen">
+	<Disclosure
+		v-slot="{ open }"
+		:key="chapter.name"
+		:defaultOpen="forceOpen ?? defaultOpen"
+	>
 		<div class="flex items-center w-full group">
 			<component
 				:is="headerComponent"
@@ -105,7 +109,7 @@
 		<DisclosurePanel v-if="!chapter.is_scorm_package">
 			<Draggable
 				:list="chapter.lessons"
-				:disabled="!allowEdit"
+				:disabled="!allowEdit || dragDisabled"
 				item-key="name"
 				group="items"
 				v-bind="outlineDragOptions"
@@ -246,12 +250,20 @@ const props = withDefaults(
 		inlineSelect?: boolean
 		editorLinks?: boolean
 		selectedLessonNumber?: string
+		// The outline's search, filter or sort is on: the rows are a derived view,
+		// so dragging lessons would write a view onto the course order.
+		dragDisabled?: boolean
+		// Forced disclosure state from Expand/Collapse all; null leaves the
+		// per-chapter default in charge.
+		forceOpen?: boolean | null
 	}>(),
 	{
 		allowEdit: false,
 		inlineSelect: false,
 		editorLinks: false,
 		selectedLessonNumber: '',
+		dragDisabled: false,
+		forceOpen: null,
 	}
 )
 

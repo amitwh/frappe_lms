@@ -22,13 +22,80 @@
 			</Button>
 		</div>
 		<div
+			v-if="allowEdit && outline.data?.length"
+			class="flex flex-wrap items-center gap-2 mb-4 px-2"
+		>
+			<FormControl
+				v-model="searchInput"
+				type="text"
+				:placeholder="__('Search lessons')"
+				:aria-label="__('Search lessons')"
+				class="w-full sm:w-56"
+				data-testid="outline-search"
+			>
+				<template #prefix>
+					<span class="lucide-search size-4 text-ink-gray-5" />
+				</template>
+			</FormControl>
+			<FormControl
+				v-model="kindFilter"
+				type="select"
+				:options="filterOptions"
+				:aria-label="__('Filter lessons')"
+				class="w-full sm:w-44"
+				data-testid="outline-filter"
+			/>
+			<FormControl
+				v-model="sortOrder"
+				type="select"
+				:options="sortOptions"
+				:aria-label="__('Sort lessons')"
+				class="w-full sm:w-36"
+				data-testid="outline-sort"
+			/>
+			<Button
+				:aria-label="__('Expand all')"
+				data-testid="outline-expand-all"
+				@click="expandAll"
+			>
+				{{ __('Expand all') }}
+			</Button>
+			<Button
+				:aria-label="__('Collapse all')"
+				data-testid="outline-collapse-all"
+				@click="collapseAll"
+			>
+				{{ __('Collapse all') }}
+			</Button>
+		</div>
+		<div
+			v-if="allowEdit && outline.data?.length"
+			class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3 px-2"
+		>
+			<span class="text-sm text-ink-gray-6" data-testid="outline-count">
+				{{ countLine }}
+			</span>
+			<template v-if="optionsActive">
+				<span class="text-sm text-ink-gray-6">
+					{{
+						__(
+							'Drag to reorder is off while the outline is searched, filtered or sorted.'
+						)
+					}}
+				</span>
+				<Button data-testid="outline-reset" @click="resetOutlineOptions">
+					{{ __('Show the course order') }}
+				</Button>
+			</template>
+		</div>
+		<div
 			:class="{
 				'border-2 rounded-5 py-2 px-2': showOutline && outline.data?.length,
 			}"
 		>
 			<Draggable
-				:list="outline.data"
-				:disabled="!allowEdit || chapterRenaming"
+				:list="visibleOutline"
+				:disabled="!allowEdit || chapterRenaming || optionsActive"
 				item-key="name"
 				group="chapters"
 				v-bind="outlineDragOptions"
@@ -37,7 +104,10 @@
 				<template #item="{ element: chapter }">
 					<div class="chapter-item">
 						<ChapterRow
+							:key="`${chapter.name}:${expandEpoch}`"
 							:chapter="chapter"
+							:forceOpen="expandState"
+							:dragDisabled="optionsActive"
 							:courseName="courseName"
 							:allowEdit="allowEdit"
 							:inlineSelect="inlineSelect"
@@ -63,10 +133,10 @@
 </template>
 
 <script setup lang="ts">
-import { Button, createResource, toast } from 'frappe-ui'
+import { Button, createResource, FormControl, toast } from 'frappe-ui'
 import type { FrappeResourceError } from 'frappe-ui'
 import { resourceErrorMessage } from '@/utils/resource'
-import { ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Draggable from 'vuedraggable'
 
@@ -142,6 +212,184 @@ const props = withDefaults(
 )
 
 defineExpose({ openChapterForm })
+
+// ---- Outline toolbar (course designer only) ----
+// get_lesson_icon (lms/lms/utils.py) stamps one icon on every lesson in the
+// outline; the labels are the names the lesson editor already uses for the
+// same kinds of content, so nothing new is coined here.
+const LESSON_KINDS = [
+	{ icon: 'icon-youtube', label: 'Video' },
+	{ icon: 'icon-quiz', label: 'Quiz' },
+	{ icon: 'icon-assignment', label: 'Assignment' },
+	{ icon: 'icon-code', label: 'Programming Exercise' },
+	{ icon: 'icon-list', label: 'Lesson' },
+] as const
+
+const searchInput = ref('')
+// Applied only after the 300 ms debounce below, so typing doesn't re-filter
+// the outline on every keystroke.
+const search = ref('')
+const kindFilter = ref('all')
+const sortOrder = ref('course')
+
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+watch(searchInput, (value) => {
+	if (searchTimer) clearTimeout(searchTimer)
+	searchTimer = setTimeout(() => {
+		search.value = value.trim()
+	}, 300)
+})
+onBeforeUnmount(() => {
+	if (searchTimer) clearTimeout(searchTimer)
+})
+
+const optionsActive = computed(
+	() =>
+		Boolean(search.value) ||
+		kindFilter.value !== 'all' ||
+		sortOrder.value !== 'course'
+)
+
+const presentKinds = computed(() => {
+	const kinds = new Set<string>()
+	for (const chapter of outline.data ?? []) {
+		for (const lesson of chapter.lessons ?? []) {
+			if (lesson.icon) kinds.add(lesson.icon)
+		}
+	}
+	return kinds
+})
+
+const hasScheduled = computed(() =>
+	(outline.data ?? []).some((c) => c.lessons?.some((l) => l.release_at))
+)
+
+const hasLocked = computed(() =>
+	(outline.data ?? []).some((c) => c.lessons?.some((l) => l.locked))
+)
+
+// Only kinds (and states) this course actually contains get an entry; an
+// option that would always match nothing is noise.
+const filterOptions = computed(() => {
+	const options = [{ label: __('All lessons'), value: 'all' }]
+	for (const kind of LESSON_KINDS) {
+		if (presentKinds.value.has(kind.icon)) {
+			options.push({
+				label: __(kind.label),
+				value: `kind:${kind.icon}`,
+			})
+		}
+	}
+	if (hasScheduled.value) {
+		options.push({ label: __('Scheduled lessons'), value: 'scheduled' })
+	}
+	if (hasLocked.value) {
+		options.push({ label: __('Locked lessons'), value: 'locked' })
+	}
+	return options
+})
+
+const sortOptions = computed(() => [
+	{ label: __('Course order'), value: 'course' },
+	{ label: __('Title A–Z'), value: 'title-asc' },
+	{ label: __('Title Z–A'), value: 'title-desc' },
+])
+
+// What the outline shows. With no search, filter or sort this is `outline.data`
+// itself — the very object, so the Draggable keeps reordering it in place as it
+// always has. Otherwise it is a fresh copy of chapters with fresh lesson lists
+// (the lesson objects are shared, so progress/completion updates still land):
+// Draggable would otherwise write a filtered view back onto the course order.
+const visibleOutline = computed<OutlineChapter[] | null>(() => {
+	const chapters = outline.data
+	if (!chapters || !optionsActive.value) return chapters
+
+	const query = search.value.toLowerCase()
+	const narrowed = Boolean(query) || kindFilter.value !== 'all'
+	const result: OutlineChapter[] = []
+	for (const chapter of chapters) {
+		let lessons = (chapter.lessons ?? []).filter((lesson) => {
+			if (query && !lesson.title.toLowerCase().includes(query)) return false
+			if (kindFilter.value.startsWith('kind:')) {
+				return lesson.icon === kindFilter.value.slice('kind:'.length)
+			}
+			if (kindFilter.value === 'scheduled' && !lesson.release_at) return false
+			if (kindFilter.value === 'locked' && !lesson.locked) return false
+			return true
+		})
+		if (sortOrder.value === 'title-asc') {
+			lessons = [...lessons].sort((a, b) => a.title.localeCompare(b.title))
+		} else if (sortOrder.value === 'title-desc') {
+			lessons = [...lessons].sort((a, b) => b.title.localeCompare(a.title))
+		}
+		if (narrowed && !lessons.length) continue
+		result.push({ ...chapter, lessons })
+	}
+	return result
+})
+
+const totalLessons = computed(() =>
+	(outline.data ?? []).reduce((sum, c) => sum + (c.lessons?.length ?? 0), 0)
+)
+
+const shownLessons = computed(() =>
+	optionsActive.value
+		? (visibleOutline.value ?? []).reduce(
+				(sum, c) => sum + (c.lessons?.length ?? 0),
+				0
+		  )
+		: totalLessons.value
+)
+
+// Four sentences rather than one with counts dropped in, so that "1 lesson in
+// 1 chapter" never reads "1 lessons in 1 chapters"; each stays translatable whole.
+const countLine = computed(() => {
+	const shown = shownLessons.value
+	const total = totalLessons.value
+	const chapters = (outline.data ?? []).length
+	if (shown < total) {
+		return total === 1
+			? __('{0} of 1 lesson').format(shown)
+			: __('{0} of {1} lessons').format(shown, total)
+	}
+	if (total === 1 && chapters === 1) return __('1 lesson in 1 chapter')
+	if (total === 1) return __('1 lesson in {0} chapters').format(chapters)
+	if (chapters === 1) return __('{0} lessons in 1 chapter').format(total)
+	return __('{0} lessons in {1} chapters').format(total, chapters)
+})
+
+function resetOutlineOptions() {
+	if (searchTimer) {
+		clearTimeout(searchTimer)
+		searchTimer = null
+	}
+	searchInput.value = ''
+	search.value = ''
+	kindFilter.value = 'all'
+	sortOrder.value = 'course'
+}
+
+// Expand/collapse all remounts every ChapterRow with a forced defaultOpen (the
+// headless Disclosure owns its state once mounted, so the only way in is a
+// remount via the changed key). A rename caught mid-flight dies with the row,
+// so release the chapter-drag lock it holds. The forced state then stays in
+// force until the next Expand all or Collapse all, so a chapter that comes
+// back after a search, or is added afterwards, arrives the way the designer
+// last asked every chapter to be.
+const expandState = ref<boolean | null>(null)
+const expandEpoch = ref(0)
+
+function expandAll() {
+	chapterRenaming.value = false
+	expandState.value = true
+	expandEpoch.value++
+}
+
+function collapseAll() {
+	chapterRenaming.value = false
+	expandState.value = false
+	expandEpoch.value++
+}
 
 const outline = createResource({
 	url: 'lms.lms.utils.get_course_outline',

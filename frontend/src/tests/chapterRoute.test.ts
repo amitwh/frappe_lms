@@ -7,8 +7,11 @@ import {
 	type Router,
 } from 'vue-router'
 import { defineComponent, h, reactive } from 'vue'
+import { translate } from './helpers/translate'
 
-vi.stubGlobal('__', (text: string) => text)
+// translate(), not an identity: CourseOutline's count line formats parameterized
+// messages through `__.format`, so `__` must keep that contract.
+vi.stubGlobal('__', translate)
 
 const { createResourceMock, passthrough } = vi.hoisted(() => {
 	// @/utils pulls in plyr, which touches matchMedia at import time.
@@ -151,7 +154,7 @@ const mountOutlineAndOutlet = async (router: Router) => {
 				stubs: { teleport: true },
 				// `mocks` lands on app.config.globalProperties, which is where
 				// CourseOutline reads $dialog from.
-				mocks: { __: (text: string) => text, $dialog: vi.fn() },
+				mocks: { __: translate, $dialog: vi.fn() },
 			},
 		}
 	)
