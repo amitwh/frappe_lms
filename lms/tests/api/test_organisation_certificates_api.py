@@ -217,6 +217,10 @@ class TestOrganisationCertificatesApi(BaseTestUtils):
 			formatdate(expires, "dd/MM/yyyy"),
 			status,
 			f"{get_url().rstrip('/')}/lms/certificates/verify",
+			# The code is printed on the certificate, so a filed record can be checked.
+			frappe.db.get_value(
+				"LMS Certificate", {"organisation": self.org, "member_name": member_name}, "verification_code"
+			),
 			published,
 		]
 
@@ -232,7 +236,7 @@ class TestOrganisationCertificatesApi(BaseTestUtils):
 		self.assertEqual(
 			result[len(EXCEL_MARK) :].splitlines(),
 			[
-				'"Member","Course","Issued on","Expires on","Status","Verification link","Published"',
+				'"Member","Course","Issued on","Expires on","Status","Verification link","Verification code","Published"',
 				self._expected_csv_line("Export Ay", nowdate(), add_days(nowdate(), 91), "Valid", "No"),
 				self._expected_csv_line(
 					"Export Bee", nowdate(), add_days(nowdate(), 30), "Expiring within 90 days", "No"
@@ -258,6 +262,11 @@ class TestOrganisationCertificatesApi(BaseTestUtils):
 		self.assertEqual(frappe.response.filename, f"{self.org_name}-certificates.xlsx")
 		# An xlsx file is a zip archive.
 		self.assertEqual(bytes(frappe.response.filecontent)[:2], b"PK")
+
+	def test_the_export_names_an_organisation_that_does_not_exist(self):
+		frappe.set_user(self.moderator)
+		with self.assertRaises(frappe.ValidationError):
+			export_organisation_records("No Such Organisation")
 
 	def test_the_export_is_refused_without_an_organisation_role(self):
 		self._export_certificates()

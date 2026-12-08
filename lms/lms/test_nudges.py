@@ -6,6 +6,8 @@ No mail leaves the site: `frappe.sendmail` is patched, and only the queue calls,
 their recipients and the `LMS Nudge` rows are checked.
 """
 
+from email import policy
+from email.parser import BytesParser
 from unittest.mock import patch
 
 import frappe
@@ -422,6 +424,31 @@ class TestNudges(BaseTestUtils):
 			call["subject"], _("Your week on {0}: {1}").format(app_name(), self.organisation_name)
 		)
 		content = call["content"]
+		self.assertIn(self.course_title, content)
+		self.assertIn("/lms/settings/organisation-progress", content)
+
+	def test_the_digest_renders_from_the_real_dashboard(self):
+		"""No stand-in for the numbers: the mail is built from the dashboard module
+		itself, so a field renamed on one side is caught here, on the other."""
+		self._switch_nudges(weekly=1)
+
+		self.assertEqual(send_weekly_digest(), {"sent": 1})
+
+		rows = frappe.get_all(
+			"Email Queue Recipient",
+			filters={"recipient": ("in", [self.org_admin, self.org_admin_2])},
+			pluck="parent",
+		)
+		# The queued message is MIME, quoted-printable: read its HTML parts, not the wire form.
+		content = " ".join(
+			part.get_content()
+			for name in rows
+			for part in BytesParser(policy=policy.default)
+			.parsebytes((frappe.db.get_value("Email Queue", name, "message") or "").encode())
+			.walk()
+			if part.get_content_type() == "text/html"
+		)
+		self.assertIn(self.organisation_name, content)
 		self.assertIn(self.course_title, content)
 		self.assertIn("/lms/settings/organisation-progress", content)
 

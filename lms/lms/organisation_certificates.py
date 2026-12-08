@@ -30,6 +30,7 @@ CERTIFICATE_HEADER = (
 	"Expires on",
 	"Status",
 	"Verification link",
+	"Verification code",
 	"Published",
 )
 
@@ -124,6 +125,10 @@ def export_organisation_records(organisation: str, file_format: str = "xlsx") ->
 		frappe.throw(_("You do not have an organisation role."), frappe.PermissionError)
 
 	organisation_name = frappe.db.get_value("LMS Organisation", organisation, "organisation_name")
+	if not organisation_name:
+		frappe.throw(
+			_("No organisation found with the name {0}.").format(organisation), frappe.ValidationError
+		)
 	send_grid(
 		filename_stem=f"{organisation_name} certificates",
 		header=[_(column) for column in CERTIFICATE_HEADER],
@@ -139,14 +144,22 @@ def _certificate_rows(organisation: str) -> list[list]:
 
 	The verification link is the public verify page. The code itself is typed
 	there and posted in the request body -- it never travels in a URL, so the
-	link carries no code either.
+	link carries no code; the code stands in a column of its own, as it does on
+	the certificate, so a sponsor can check a filed record line by line.
 	"""
 	today = getdate()
 	verify_link = f"{get_url().rstrip('/')}/lms/certificates/verify"
 	certificates = frappe.get_all(
 		"LMS Certificate",
 		filters={"organisation": organisation},
-		fields=["member_name", "course_title", "issue_date", "expiry_date", "published"],
+		fields=[
+			"member_name",
+			"course_title",
+			"issue_date",
+			"expiry_date",
+			"published",
+			"verification_code",
+		],
 		order_by="member_name asc, issue_date asc",
 	)
 	return [
@@ -157,6 +170,7 @@ def _certificate_rows(organisation: str) -> list[list]:
 			formatdate(certificate.expiry_date, "dd/MM/yyyy"),
 			_expiry_status(certificate.expiry_date, today),
 			verify_link,
+			certificate.verification_code,
 			_("Yes") if cint(certificate.published) else _("No"),
 		]
 		for certificate in certificates

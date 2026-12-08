@@ -27,6 +27,7 @@ from lms.lms.dashboard.course import (
 )
 from lms.lms.doctype.lms_certificate.lms_certificate import get_latest_certificate
 from lms.lms.downloads import send_grid
+from lms.lms.organisation_members import normalise_phone
 from lms.lms.permissions import user_organisations
 from lms.lms.utils import has_moderator_role
 
@@ -383,7 +384,7 @@ def _member_rows(organisation: str, courses: list, search=None) -> list[dict]:
 			"last_login": user.last_login,
 			"last_active": activity[name],
 			"last_nudge": nudges.get(name),
-			"mobile_no": user.mobile_no,
+			"mobile_no": normalise_phone(user.mobile_no),
 			"progress": progress[name],
 		}
 		row["stage"] = _member_stage(row, enrolled_on[name], inactive_before)
