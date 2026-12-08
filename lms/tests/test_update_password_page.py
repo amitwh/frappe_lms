@@ -110,17 +110,29 @@ class TestUpdatePasswordPage(FrappeTestCase):
 		self.assertEqual(context.link_state, "ready")
 		self.assertEqual(context.user_email, self.user.name)
 		self.assertEqual(context.user_first_name, FIRST_NAME)
-		self.assertFalse(context.has_password)
-		self.assertIn("Create your password", self.render(context))
+		self.assertTrue(context.first_setup)
+		self.shows(self.render(context), "Create your password")
 
+	def test_an_invited_participant_is_asked_to_create_a_password(self):
+		# The CSV import creates a participant's account with a random password nobody
+		# knows. The account holds a password, but for the learner this is a first setup.
 		doc = frappe.get_doc("User", self.user.name)
 		doc.new_password = "Eastern-Heron-42"
 		doc.flags.ignore_password_policy = True
 		doc.save()
 
 		context = self.get_page_context(self.raw_key)
-		self.assertTrue(context.has_password)
-		self.assertIn("Choose a new password", self.render(context))
+		self.assertTrue(context.first_setup)
+		html = self.render(context)
+		self.shows(html, "Create your password")
+		self.hides(html, "Choose a new password")
+
+	def test_someone_who_has_signed_in_is_asked_to_choose_a_new_password(self):
+		frappe.db.set_value("User", self.user.name, "last_login", now_datetime(), update_modified=False)
+
+		context = self.get_page_context(self.raw_key)
+		self.assertFalse(context.first_setup)
+		self.shows(self.render(context), "Choose a new password")
 
 	# A key that never was
 	# --------------------

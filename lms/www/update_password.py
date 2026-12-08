@@ -4,7 +4,6 @@ from html import unescape
 import frappe
 from frappe.core.doctype.navbar_settings.navbar_settings import get_app_logo
 from frappe.utils import cint, now_datetime, sha256_hash
-from frappe.utils.password import has_password
 
 from lms.lms.branded_mail import app_name
 
@@ -55,18 +54,18 @@ def _state_for_key(key, context):
 	link dies `reset_password_link_expiry_duration` seconds after it was
 	generated, and an empty or 0 duration means it never expires. `unknown` and
 	`expired` carry only the email; `ready` alone may show the name and whether
-	the account already holds a password.
+	this is the learner's first setup.
 	"""
 	user = frappe.db.get_value(
 		"User",
 		{"reset_password_key": sha256_hash(key)},
-		["name", "last_reset_password_key_generated_on"],
+		["name", "last_reset_password_key_generated_on", "last_login"],
 	)
 	if not user:
 		context.link_state = "unknown"
 		return
 
-	user_name, generated_on = user
+	user_name, generated_on, last_login = user
 	expiry = cint(frappe.get_system_settings("reset_password_link_expiry_duration"))
 	if expiry and now_datetime() > generated_on + timedelta(seconds=expiry):
 		context.link_state = "expired"
@@ -76,4 +75,6 @@ def _state_for_key(key, context):
 	context.link_state = "ready"
 	context.user_email = user_name
 	context.user_first_name = _first_name(user_name)
-	context.has_password = has_password(user_name)
+	# An invited participant's account is created with a random password nobody knows, so
+	# "has a password" cannot tell a first setup from a reset; a sign-in can.
+	context.first_setup = not last_login
