@@ -2282,9 +2282,22 @@ def organisation_memberships(user=None) -> list:
 	return active
 
 
+# The memberships that give a person a say over an organisation's other people.
+ORGANISATION_STAFF_ROLES = (ORGANISATION_ADMIN, ORGANISATION_SUPERVISOR)
+
+
 def user_organisations(user=None) -> list[str]:
-	"""The organisations the user is an active member of."""
-	return sorted({row.organisation for row in organisation_memberships(user)})
+	"""The organisations the user is an active Admin or Supervisor of.
+
+	A Learner's membership does not count. A learner belongs to an organisation
+	and holds no say over its people: counted here, that membership opened every
+	check built on this function to each of them (the course and batch dashboards,
+	and the organisation screens with those), which a learner of a client
+	organisation showed on the request path on 08-12-2026.
+	"""
+	return sorted(
+		{row.organisation for row in organisation_memberships(user) if row.role in ORGANISATION_STAFF_ROLES}
+	)
 
 
 def organisation_role_of(user, organisation: str | None) -> str | None:
