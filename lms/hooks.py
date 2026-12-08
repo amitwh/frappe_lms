@@ -102,7 +102,10 @@ def site_root_for_user(user):
 # ------------
 
 # before_install = "lms.install.before_install"
-after_install = "lms.install.after_install"
+after_install = [
+	"lms.install.after_install",
+	"lms.lms.gateway.ensure_gateway_client_if_enabled",
+]
 after_sync = "lms.install.after_sync"
 before_uninstall = "lms.install.before_uninstall"
 # On Frappe Cloud, the owner's first login finishes the desk wizard from the region saved at
@@ -142,6 +145,10 @@ after_migrate = [
 	# first mail goes out - the framework's own mails carry the footer too, and
 	# they do not go through the app's send sites.
 	"lms.lms.branded_mail.publish_wordmark",
+	# Also on migrate, and only where the site has opted in by setting `mcp_gateway_url`:
+	# a site that already has Learning gets the client from an update there, and a changed
+	# `mcp_gateway_url` is picked up. It returns early when the client is current.
+	"lms.lms.gateway.ensure_gateway_client_if_enabled",
 ]
 
 # Desk Notifications

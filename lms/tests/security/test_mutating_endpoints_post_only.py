@@ -85,6 +85,8 @@ READ_ONLY_ENDPOINTS = (
 	"lms.lms.api_media.get_media_playlist_file",
 	"lms.lms.api_media.get_media_segment",
 	"lms.lms.api_points.get_leaderboard",
+	# Redirects back to the MCP gateway, stores nothing.
+	"lms.lms.connector.return_to_connector",
 	# Course and batch dashboards: staff reads and file exports, nothing stored.
 	"lms.lms.dashboard.batch.export_batch_analytics",
 	"lms.lms.dashboard.batch.export_batch_students",
