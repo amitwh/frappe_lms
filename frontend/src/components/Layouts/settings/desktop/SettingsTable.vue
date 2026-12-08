@@ -51,6 +51,12 @@
 										>
 											{{ column.secondary(row) }}
 										</span>
+										<span
+											v-if="column.tertiary"
+											class="truncate text-p-sm text-ink-gray-6"
+										>
+											{{ column.tertiary(row) }}
+										</span>
 									</div>
 									<Badge
 										v-if="rowStatus?.(row)"
@@ -68,7 +74,15 @@
 										size="lg"
 										class="me-3 shrink-0"
 									/>
-									<span class="truncate">{{ column.value(row) }}</span>
+									<div class="flex min-w-0 flex-col">
+										<span class="truncate">{{ column.value(row) }}</span>
+										<span
+											v-if="column.note"
+											class="truncate text-p-sm text-ink-gray-6"
+										>
+											{{ column.note(row) }}
+										</span>
+									</div>
 								</template>
 
 								<template v-else-if="column.type === 'badge'">

@@ -267,9 +267,10 @@ describe('the participant CSV in the enroll form', () => {
 		}
 
 		const lines = (await blob!.text()).split('\n')
-		expect(lines[0]).toBe('email,full_name')
-		expect(lines[1]).toBe('learner1@example.com,Learner One')
-		expect(lines[2]).toBe('learner2@example.com,Learner Two')
+		expect(lines[0]).toBe('email,full_name,phone')
+		expect(lines[1]).toBe('learner1@example.com,Learner One,+919876543210')
+		// The last row carries no number, so the column reads as optional.
+		expect(lines[2]).toBe('learner2@example.com,Learner Two,')
 		expect(lines).toEqual(PARTICIPANT_CSV_TEMPLATE.split('\n'))
 		expect(anchor?.download).toBe('participants-template.csv')
 		expect(revoke).toHaveBeenCalledWith('blob:test-1')

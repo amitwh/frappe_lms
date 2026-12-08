@@ -48,6 +48,11 @@ export interface StackedColumn extends ColumnBase {
 	primary: (row: SettingsListRow) => string
 	/** Omit for a single line that still reads as the row's name. */
 	secondary?: (row: SettingsListRow) => string
+	/**
+	 * A third muted line under the secondary one, e.g. a member's phone
+	 * number. Null keeps the line off the row.
+	 */
+	tertiary?: (row: SettingsListRow) => string | null
 	avatar?: (row: SettingsListRow) => SettingsListAvatar
 	/** Draws the `leading` slot before the text, where the avatar would sit. */
 	leading?: boolean
@@ -56,6 +61,11 @@ export interface StackedColumn extends ColumnBase {
 export interface TextColumn extends ColumnBase {
 	type: 'text'
 	value: (row: SettingsListRow) => string
+	/**
+	 * A muted second line under the value, e.g. when a member was last
+	 * nudged. Null keeps the line off the row.
+	 */
+	note?: (row: SettingsListRow) => string | null
 	avatar?: (row: SettingsListRow) => SettingsListAvatar
 }
 

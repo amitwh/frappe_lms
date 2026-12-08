@@ -69,6 +69,47 @@
 			@added="load"
 		/>
 
+		<SetPhoneDialog
+			v-model:open="phoneDialog"
+			:organisation="phoneRow?.organisation ?? ''"
+			:member="phoneRow?.member ?? ''"
+			:member-name="phoneRow?.member_name ?? ''"
+			:phone="phoneRow?.mobile_no ?? null"
+			@saved="load"
+		/>
+
+		<!-- WhatsApp is opened by the person at the browser: the backend hands
+		over a wa.me URL with the fresh sign-in link typed in, nothing is sent
+		from here. Issuing the link retires any earlier one, so the
+		confirmation says so before the call goes out. -->
+		<Dialog
+			v-model:open="whatsappDialog"
+			:title="__('Send link on WhatsApp')"
+			size="sm"
+		>
+			<p class="text-p-base text-ink-gray-6">
+				{{
+					__(
+						'This issues a fresh sign-in link and opens WhatsApp with the message typed in. A link sent earlier stops working.'
+					)
+				}}
+			</p>
+			<template #actions>
+				<Button
+					variant="subtle"
+					:label="__('Cancel')"
+					@click="whatsappDialog = false"
+				/>
+				<Button
+					variant="solid"
+					data-testid="org-whatsapp-open"
+					:label="__('Open WhatsApp')"
+					:loading="whatsappOpening"
+					@click="openWhatsapp()"
+				/>
+			</template>
+		</Dialog>
+
 		<!-- Where the browser refuses the automatic copy, the link is shown
 		instead of lost: the admin copies it by hand. -->
 		<Dialog
@@ -110,31 +151,38 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import SettingsLayout from '@/components/Layouts/settings/desktop/SettingsLayout.vue'
 import SettingsTable from '@/components/Layouts/settings/desktop/SettingsTable.vue'
 import AddMemberDialog from '@/components/Settings/Organisation/AddMemberDialog.vue'
+import SetPhoneDialog from '@/components/Settings/Organisation/SetPhoneDialog.vue'
 import {
+	getMemberWhatsappLink,
 	getMembers,
 	getSignInLink,
 	groupMembersByOrganisation,
 	isPermissionError,
+	lastNudgeLine,
 	neverSignedIn,
 	neverSignedInCount,
 	organisationOptions,
 	orgMemberError,
+	phoneLine,
 	resendInvitation,
 	roleBadge,
 	setActive,
 	signedInLabel,
 	statusBadges,
+	whatsappReady,
 } from '@/components/Settings/Organisation/organisation'
 import type { OrgMemberRow } from '@/components/Settings/Organisation/organisation'
 import type { SettingsListColumn } from '@/types'
+import { openExternal } from '@/utils/openExternal'
 
 // Settings > Organisation: the members of every organisation the caller
 // administers, one table per organisation, with the two writes the desk
-// otherwise owns — adding a person, and pausing a membership — plus the two
-// hand-offs for a member who never signed in: a sign-in link to copy, and a
-// fresh invitation by mail. A Supervisor reads the same list without the
-// writes; a caller with no org role gets the refusal. Three files per page
-// (config, section, dialog), like Members.
+// otherwise owns — adding a person, and pausing a membership — plus the
+// hand-offs for a member who never signed in: a sign-in link to copy, a
+// fresh invitation by mail, and that link over WhatsApp, which needs the
+// member's phone number on their account first. A Supervisor reads the same
+// list without the writes; a caller with no org role gets the refusal.
+// Three files per page (config, section, dialog), like Members.
 
 defineProps<{ label: string }>()
 
@@ -281,6 +329,49 @@ const resendInvite = async (row: OrgMemberRow) => {
 	}
 }
 
+// The member the phone dialog is open for, and the one a WhatsApp hand-off
+// is confirmed for. A member without a number is sent to the phone dialog
+// instead: the endpoint refuses anyone it cannot reach on WhatsApp.
+const phoneRow = ref<OrgMemberRow | null>(null)
+const phoneDialog = ref(false)
+const whatsappRow = ref<OrgMemberRow | null>(null)
+const whatsappDialog = ref(false)
+const whatsappOpening = ref(false)
+
+const openSetPhone = (row: OrgMemberRow) => {
+	phoneRow.value = row
+	phoneDialog.value = true
+}
+
+const askWhatsapp = (row: OrgMemberRow) => {
+	if (!whatsappReady(row)) {
+		openSetPhone(row)
+		return
+	}
+	whatsappRow.value = row
+	whatsappDialog.value = true
+}
+
+const openWhatsapp = async () => {
+	const row = whatsappRow.value
+	if (!row || whatsappOpening.value) return
+	whatsappOpening.value = true
+	try {
+		const { url } = await getMemberWhatsappLink(row.organisation, row.member)
+		// The helper is the one place window.open is allowed: it clears the
+		// scheme allowlist and severs window.opener on the way.
+		openExternal(url)
+		whatsappDialog.value = false
+	} catch (error) {
+		toast.error(
+			orgMemberError(error as FrappeResourceError, __('Could not do that'))
+		)
+		console.error(error)
+	} finally {
+		whatsappOpening.value = false
+	}
+}
+
 // The write columns exist only where writes exist: a Supervisor's list keeps
 // the read columns, so there is no toggle or menu to reach for and fail.
 const columns = computed<SettingsListColumn[]>(() => {
@@ -291,6 +382,9 @@ const columns = computed<SettingsListColumn[]>(() => {
 			type: 'stacked',
 			primary: (row) => row.member_name,
 			secondary: (row) => row.email,
+			// The number a sign-in link can go over WhatsApp with, or the note
+			// that this member cannot be reached that way yet.
+			tertiary: phoneLine,
 			// Every row is already loaded, so the browser sorts them; there is
 			// no paged list resource here for a server to order through.
 			sortValue: (row) => row.member_name,
@@ -307,6 +401,9 @@ const columns = computed<SettingsListColumn[]>(() => {
 			label: __('Signed in'),
 			type: 'text',
 			value: (row) => signedInLabel(row),
+			// The date of the last nudge, beside the sign-in state, so an admin
+			// can tell a chased member from a chased-and-nudged one.
+			note: lastNudgeLine,
 			// The raw timestamp, newest first; a member who never signed in has
 			// none, so the empty value sorts after the dated ones.
 			sortValue: (row) => row.last_login ?? null,
@@ -345,6 +442,18 @@ const columns = computed<SettingsListColumn[]>(() => {
 					label: __('Resend invite'),
 					icon: 'lucide-send',
 					onClick: () => resendInvite(row),
+				},
+				{
+					label: __('Set phone'),
+					icon: 'lucide-phone',
+					onClick: () => openSetPhone(row),
+				},
+				{
+					label: whatsappReady(row)
+						? __('Send link on WhatsApp')
+						: __('Add a phone number for WhatsApp'),
+					icon: 'lucide-message-circle',
+					onClick: () => askWhatsapp(row),
 				},
 			],
 		})

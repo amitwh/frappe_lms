@@ -30,6 +30,12 @@ export const ORG_SIGN_IN_LINK_METHOD =
 export const ORG_RESEND_METHOD =
 	'lms.lms.organisation_members.resend_member_invitation'
 
+export const ORG_SET_PHONE_METHOD =
+	'lms.lms.organisation_members.set_organisation_member_phone'
+
+export const ORG_WHATSAPP_LINK_METHOD =
+	'lms.lms.organisation_members.get_member_whatsapp_link'
+
 /**
  * The role a membership carries. Admin rows decide tenancy and are made at
  * the desk, so the add dialog never offers one.
@@ -50,6 +56,10 @@ export interface OrgMemberRow {
 	last_login: string | null
 	/** The User behind the membership; falsy means the account is disabled. */
 	user_enabled: 0 | 1
+	/** When the member was last nudged to sign in; null is someone never nudged. */
+	last_nudge: string | null
+	/** The member's phone number, digits only; null is someone unreachable over WhatsApp. */
+	mobile_no: string | null
 }
 
 export interface OrgMembersResult {
@@ -66,6 +76,8 @@ export interface AddMemberPayload {
 	/** With `email` and no `member`, the server creates the account. */
 	full_name?: string
 	email?: string
+	/** The member's phone number, so their sign-in link can go over WhatsApp. */
+	phone?: string
 }
 
 export interface AddMemberResult {
@@ -101,6 +113,28 @@ export const resendInvitation = (
 	member: string
 ): Promise<{ sent: number }> =>
 	call(ORG_RESEND_METHOD, { organisation, member })
+
+/**
+ * Keeps the member's phone number, so their sign-in link can go over
+ * WhatsApp. An empty `phone` clears it; anything else the server checks.
+ */
+export const setMemberPhone = (
+	organisation: string,
+	member: string,
+	phone: string
+): Promise<{ member: string; mobile_no: string | null }> =>
+	call(ORG_SET_PHONE_METHOD, { organisation, member, phone })
+
+/**
+ * The wa.me URL that opens WhatsApp with the member's fresh sign-in link
+ * typed in. Nothing is sent from here; the person at the browser presses
+ * send. Each call issues a new link, so an earlier one stops working.
+ */
+export const getMemberWhatsappLink = (
+	organisation: string,
+	member: string
+): Promise<{ member: string; phone: string; link: string; url: string }> =>
+	call(ORG_WHATSAPP_LINK_METHOD, { organisation, member })
 
 /** True when the server refused the caller for holding no organisation role. */
 export const isPermissionError = (error: unknown): boolean =>
@@ -187,6 +221,23 @@ export const neverSignedIn = (row: OrgMemberRow): boolean => !row.last_login
  * the rest, like the other settings pages format their dates. */
 export const signedInLabel = (row: OrgMemberRow): string =>
 	neverSignedIn(row) ? __('Never') : dayjs(row.last_login).format('DD MMM YYYY')
+
+/** The muted line under a member's email: their number, or the note that
+ * they cannot be handed a link over WhatsApp. */
+export const phoneLine = (row: OrgMemberRow): string =>
+	row.mobile_no || __('No phone number')
+
+/** When the member was last nudged, as a muted line beside the sign-in state;
+ * null keeps the line off a member never nudged. */
+export const lastNudgeLine = (row: OrgMemberRow): string | null =>
+	row.last_nudge
+		? __('Nudged {0}').format(dayjs(row.last_nudge).format('DD/MM/YYYY'))
+		: null
+
+/** Whether the row's WhatsApp hand-off can open WhatsApp today, or needs a
+ * number first. */
+export const whatsappReady = (row: OrgMemberRow): boolean =>
+	Boolean(row.mobile_no)
 
 export const neverSignedInCount = (rows: OrgMemberRow[]): number =>
 	rows.filter(neverSignedIn).length

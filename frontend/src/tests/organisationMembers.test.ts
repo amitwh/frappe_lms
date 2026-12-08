@@ -87,6 +87,8 @@ const ADD = 'lms.lms.organisation_members.add_organisation_member'
 const SET_ACTIVE = 'lms.lms.organisation_members.set_organisation_member_active'
 const SIGN_IN_LINK = 'lms.lms.organisation_members.get_member_sign_in_link'
 const RESEND = 'lms.lms.organisation_members.resend_member_invitation'
+const SET_PHONE = 'lms.lms.organisation_members.set_organisation_member_phone'
+const WHATSAPP_LINK = 'lms.lms.organisation_members.get_member_whatsapp_link'
 
 const row = (overrides: Partial<OrgMemberRow> = {}): OrgMemberRow => ({
 	organisation: 'ORG-ACME',
@@ -102,6 +104,10 @@ const row = (overrides: Partial<OrgMemberRow> = {}): OrgMemberRow => ({
 	// asks for it with an explicit null.
 	last_login: '2026-12-01 10:00:00',
 	user_enabled: 1,
+	// Neither nudged nor carrying a number, so the rows below only show the
+	// phone and nudge lines when a test asks for them explicitly.
+	last_nudge: null,
+	mobile_no: null,
 	...overrides,
 })
 
@@ -476,5 +482,232 @@ describe('OrganisationMembers', () => {
 		expect(wrapper.findAll('[role="row"]')).toHaveLength(2)
 		expect(wrapper.text()).toContain('Bob Bool')
 		expect(wrapper.text()).not.toContain('Ada Lovelace')
+	})
+
+	// Phone number and the last nudge
+	// -------------------------------
+
+	it('a_row_reads_its_phone_number_and_a_row_without_one_the_note', async () => {
+		answer({
+	[GET]: () =>
+				Promise.resolve({
+					readonly: false,
+					members: [
+						row({ mobile_no: '919876543210' }),
+						row({
+							member: 'bob@acme.com',
+							member_name: 'Bob Bool',
+							email: 'bob@acme.com',
+							mobile_no: null,
+						}),
+					],
+				}),
+		})
+		const wrapper = await mountSection()
+
+		// The member cell stacks the name, the email, then the number.
+		expect((await rowCells(wrapper, 1))[0]).toContain('919876543210')
+		expect(wrapper.text()).toContain('No phone number')
+	})
+
+	it('the_nudged_line_shows_only_for_a_member_with_a_last_nudge', async () => {
+		answer({
+	[GET]: () =>
+				Promise.resolve({
+					readonly: false,
+					members: [
+						row({ last_nudge: '2026-12-07 09:30:00' }),
+						row({
+							member: 'bob@acme.com',
+							member_name: 'Bob Bool',
+							email: 'bob@acme.com',
+							last_nudge: null,
+						}),
+					],
+				}),
+		})
+		const wrapper = await mountSection()
+
+		expect(wrapper.text()).toContain('Nudged 07/12/2026')
+		expect(wrapper.text()).not.toContain('Nudged 08/12/2026')
+		// Only the nudged member's row carries the line.
+		expect(
+			(await rowCells(wrapper, 1))[2].includes('Nudged 07/12/2026')
+		).toBe(true)
+		expect(
+			(await rowCells(wrapper, 2))[2].includes('Nudged')
+		).toBe(false)
+	})
+
+	// Setting the phone number
+	// ------------------------
+
+	it('set_phone_posts_the_number_and_reloads_the_list', async () => {
+		answer({
+	[GET]: () => Promise.resolve({ readonly: false, members: [row()] }),
+	[SET_PHONE]: () =>
+				Promise.resolve({ member: 'ada@acme.com', mobile_no: '9876543210' }),
+		})
+		const wrapper = await mountSection()
+
+		await wrapper.get('[data-label="Set phone"]').trigger('click')
+		expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+		await wrapper
+			.get('[data-field="Phone number"] input')
+			.setValue(' 98765 43210 ')
+		await wrapper.get('[data-testid="org-phone-save"]').trigger('click')
+		await flushPromises()
+
+		expect(callMock).toHaveBeenCalledWith(SET_PHONE, {
+			organisation: 'ORG-ACME',
+			member: 'ada@acme.com',
+			phone: '98765 43210',
+		})
+		expect(toast.success).toHaveBeenCalledWith('Phone number saved')
+		// The row is the list's truth, so the section re-reads it.
+		expect(callMock).toHaveBeenCalledTimes(3) // get, set, get again
+		expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+	})
+
+	it('an_empty_phone_posts_an_empty_phone_and_says_removed', async () => {
+		answer({
+	[GET]: () =>
+				Promise.resolve({ readonly: false, members: [row({ mobile_no: '9876543210' })] }),
+	[SET_PHONE]: () =>
+				Promise.resolve({ member: 'ada@acme.com', mobile_no: null }),
+		})
+		const wrapper = await mountSection()
+
+		await wrapper.get('[data-label="Set phone"]').trigger('click')
+		// The dialog opens with the number the row carries.
+		expect(
+			wrapper.get('[data-field="Phone number"] input').element as HTMLInputElement
+		).toHaveProperty('value', '9876543210')
+		await wrapper.get('[data-field="Phone number"] input').setValue('   ')
+		await wrapper.get('[data-testid="org-phone-save"]').trigger('click')
+		await flushPromises()
+
+		expect(callMock).toHaveBeenCalledWith(SET_PHONE, {
+			organisation: 'ORG-ACME',
+			member: 'ada@acme.com',
+			phone: '',
+		})
+		expect(toast.success).toHaveBeenCalledWith('Phone number removed')
+	})
+
+	it('a_number_the_server_refuses_shows_the_server_s_words', async () => {
+		const MESSAGE = 'Enter a phone number of 6 to 15 digits.'
+		answer({
+	[GET]: () => Promise.resolve({ readonly: false, members: [row()] }),
+	[SET_PHONE]: () => Promise.reject(failure('ValidationError', MESSAGE)),
+		})
+		const wrapper = await mountSection()
+
+		await wrapper.get('[data-label="Set phone"]').trigger('click')
+		await wrapper
+			.get('[data-field="Phone number"] input')
+			.setValue('abc 12')
+		await wrapper.get('[data-testid="org-phone-save"]').trigger('click')
+		await flushPromises()
+
+		expect(toast.error).toHaveBeenCalledWith(MESSAGE)
+		expect(toast.success).not.toHaveBeenCalled()
+		// The dialog stays open, so the number can be corrected.
+		expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+	})
+
+	// The hand-off over WhatsApp
+	// --------------------------
+
+	it('send_link_on_whatsapp_confirms_first_then_opens_the_returned_url', async () => {
+		const URL =
+			'https://wa.me/919876543210?text=Hello%20Ada%2C%20your%20sign-in%20link'
+		const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
+		answer({
+	[GET]: () =>
+				Promise.resolve({ readonly: false, members: [row({ mobile_no: '919876543210' })] }),
+	[WHATSAPP_LINK]: () =>
+				Promise.resolve({
+					member: 'ada@acme.com',
+					phone: '919876543210',
+					link: 'https://lms.example.com/update-password?key=abc123',
+					url: URL,
+				}),
+		})
+		const wrapper = await mountSection()
+
+		await wrapper.get('[data-label="Send link on WhatsApp"]').trigger('click')
+
+		// The confirmation comes first, and nothing is asked of the server yet.
+		expect(wrapper.get('[role="dialog"]').text()).toContain(
+			'A link sent earlier stops working'
+		)
+		expect(callMock).not.toHaveBeenCalledWith(WHATSAPP_LINK, expect.anything())
+
+		await wrapper.get('[data-testid="org-whatsapp-open"]').trigger('click')
+		await flushPromises()
+
+		expect(callMock).toHaveBeenCalledWith(WHATSAPP_LINK, {
+			organisation: 'ORG-ACME',
+			member: 'ada@acme.com',
+		})
+		expect(openSpy).toHaveBeenCalledTimes(1)
+		expect(openSpy).toHaveBeenCalledWith(URL, '_blank', 'noopener')
+	})
+
+	it('a_member_without_a_phone_is_sent_to_set_phone_instead', async () => {
+		answer({
+	[GET]: () =>
+				Promise.resolve({ readonly: false, members: [row({ mobile_no: null })] }),
+	[WHATSAPP_LINK]: () => Promise.reject(new Error('must not be called')),
+		})
+		const wrapper = await mountSection()
+
+		await wrapper.get('[data-label="Add a phone number for WhatsApp"]').trigger('click')
+
+		// The phone dialog is open and the WhatsApp endpoint was never asked.
+		expect(wrapper.find('[data-field="Phone number"] input').exists()).toBe(true)
+		expect(callMock).not.toHaveBeenCalledWith(WHATSAPP_LINK, expect.anything())
+		await flushPromises()
+		expect(callMock).not.toHaveBeenCalledWith(WHATSAPP_LINK, expect.anything())
+	})
+
+	// Adding a member with a phone number
+	// -----------------------------------
+
+	it('add_member_passes_the_phone_when_filled_and_nothing_when_empty', async () => {
+		answer({
+	[GET]: () => Promise.resolve({ readonly: false, members: [row()] }),
+	[ADD]: ADD_OK,
+		})
+		const wrapper = await mountSection()
+
+		await wrapper.get('[data-testid="org-add"]').trigger('click')
+		await wrapper.get('[data-field="Email"] input').setValue('ada@acme.com')
+		await wrapper
+			.get('[data-field="Phone number"] input')
+			.setValue('+91 98765 43210')
+		await wrapper.get('[data-testid="org-add-submit"]').trigger('click')
+		await flushPromises()
+
+		expect(callMock).toHaveBeenCalledWith(ADD, {
+			organisation: 'ORG-ACME',
+			role: 'Learner',
+			email: 'ada@acme.com',
+			phone: '+91 98765 43210',
+		})
+
+		// A second round with the field left empty sends no phone at all.
+		callMock.mockClear()
+		await wrapper.get('[data-testid="org-add"]').trigger('click')
+		await wrapper.get('[data-field="Email"] input').setValue('ada@acme.com')
+		await wrapper.get('[data-testid="org-add-submit"]').trigger('click')
+		await flushPromises()
+
+		expect(callMock).toHaveBeenCalledWith(ADD, {
+			organisation: 'ORG-ACME',
+			role: 'Learner',
+			email: 'ada@acme.com',
+		})
 	})
 })

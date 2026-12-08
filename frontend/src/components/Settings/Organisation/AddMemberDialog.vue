@@ -45,6 +45,13 @@
 				:label="__('Role')"
 				:options="addableRoleOptions()"
 			/>
+			<FormControl
+				v-model="phone"
+				:label="__('Phone number')"
+				type="text"
+				:placeholder="__('+91 98765 43210')"
+				autocomplete="off"
+			/>
 			<ErrorMessage :message="error" />
 		</div>
 		<template #actions>
@@ -98,6 +105,7 @@ const mode = ref<'existing' | 'new'>('existing')
 const member = ref('')
 const fullName = ref('')
 const email = ref('')
+const phone = ref('')
 const role = ref<string>('Learner')
 const organisation = ref('')
 const error = ref('')
@@ -116,6 +124,7 @@ watch(open, (isOpen) => {
 	member.value = ''
 	fullName.value = ''
 	email.value = ''
+	phone.value = ''
 	role.value = 'Learner'
 	error.value = ''
 	organisation.value = props.organisations[0]?.value ?? ''
@@ -159,6 +168,9 @@ const submit = async () => {
 			role: role.value as OrgRole,
 			email: address(),
 			...(isNew ? { full_name: name } : {}),
+			// The server checks the number, so an unfilled field sends nothing
+			// rather than an empty string to clear with.
+			...(phone.value.trim() ? { phone: phone.value.trim() } : {}),
 		})
 		// A new person is named from the form; an existing one arrives as the
 		// user the server filed them under.

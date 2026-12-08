@@ -20,9 +20,10 @@ export const MAX_STUDENTS = 50
 /** The most participants one CSV import may carry (the server's cap too). */
 export const MAX_CSV_STUDENTS = 500
 
-/** The two-row shape a participant CSV is expected to follow. */
+/** The two-row shape a participant CSV is expected to follow. `phone` is
+ * optional: a file without the column imports the same way. */
 export const PARTICIPANT_CSV_TEMPLATE =
-	'email,full_name\nlearner1@example.com,Learner One\nlearner2@example.com,Learner Two'
+	'email,full_name,phone\nlearner1@example.com,Learner One,+919876543210\nlearner2@example.com,Learner Two,'
 
 /** Saves the sample CSV so an admin sees the columns the import expects. */
 export const downloadParticipantCsvTemplate = (): void => {
