@@ -1,18 +1,24 @@
 # Copyright (c) 2026, Frappe and Contributors
 # See license.txt
 
+from datetime import timedelta
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 import frappe
-from frappe.utils import get_url, now_datetime
+from frappe.tests import IntegrationTestCase
+from frappe.utils import cint, format_date, get_url, now_datetime
 from frappe.utils.data import sha256_hash
 
 from lms.lms.organisation_members import (
 	add_organisation_member,
 	get_member_sign_in_link,
+	get_member_whatsapp_link,
 	get_organisation_members,
+	normalise_phone,
 	resend_member_invitation,
 	set_organisation_member_active,
+	set_organisation_member_phone,
 )
 from lms.lms.test_helpers import BaseTestUtils
 
@@ -123,6 +129,21 @@ class TestOrganisationMembersApi(BaseTestUtils):
 		# the datetime text it is stored as.
 		self.assertEqual(str(row["last_login"]), str(stamp))
 
+	def test_rows_carry_the_members_phone(self):
+		self._as(self.admin)
+		# A member with no number on their account leaves the field empty.
+		row = self._row(get_organisation_members()["members"], self.existing)
+		self.assertIsNone(row["mobile_no"])
+
+		frappe.db.set_value("User", self.existing, "mobile_no", "+91 98765 43210")
+		row = self._row(get_organisation_members()["members"], self.existing)
+		self.assertEqual(row["mobile_no"], "919876543210")
+
+		# A value that does not normalise is not shown as a number.
+		frappe.db.set_value("User", self.existing, "mobile_no", "not-a-number")
+		row = self._row(get_organisation_members()["members"], self.existing)
+		self.assertIsNone(row["mobile_no"])
+
 	def test_a_moderator_sees_every_organisation(self):
 		self._as(self.moderator)
 		result = get_organisation_members()
@@ -189,6 +210,56 @@ class TestOrganisationMembersApi(BaseTestUtils):
 		# The welcome carries a one-click setup link - a live credential - so the
 		# owner's standing copy stays out, exactly as for the invitation mails.
 		self.assertFalse(call["copy_owner"])
+
+	def test_a_new_person_is_created_with_the_phone_from_the_call(self):
+		self._as(self.admin)
+		email = f"om-phoned-{self.hash}@example.com"
+		with patch.object(frappe.db, "get_creation_count", return_value=999):
+			with patch("lms.lms.organisation_members.send_password_setup_mail"):
+				result = add_organisation_member(
+					organisation=self.org_a,
+					role="Learner",
+					email=email,
+					full_name="Phoned Person",
+					phone="98765 43210",
+				)
+		self.assertEqual(result["mobile_no"], "9876543210")
+		self.assertEqual(frappe.db.get_value("User", email, "mobile_no"), "9876543210")
+
+	def test_an_existing_user_without_a_number_gets_the_one_from_the_call(self):
+		self._as(self.admin)
+		self.assertIsNone(frappe.db.get_value("User", self.outsider, "mobile_no"))
+		result = add_organisation_member(
+			organisation=self.org_a, role="Learner", member=self.outsider, phone="+91 98765 43210"
+		)
+		self.assertEqual(result["mobile_no"], "919876543210")
+		self.assertEqual(frappe.db.get_value("User", self.outsider, "mobile_no"), "919876543210")
+
+	def test_an_existing_user_keeps_the_number_they_already_have(self):
+		self._as(self.admin)
+		frappe.db.set_value("User", self.outsider, "mobile_no", "9000000001")
+		result = add_organisation_member(
+			organisation=self.org_a, role="Learner", member=self.outsider, phone="9876543210"
+		)
+		self.assertEqual(result["mobile_no"], "9000000001")
+		self.assertEqual(frappe.db.get_value("User", self.outsider, "mobile_no"), "9000000001")
+
+	def test_an_invalid_phone_on_add_is_refused_and_writes_nothing(self):
+		self._as(self.admin)
+		email = f"om-badphone-{self.hash}@example.com"
+		with patch.object(frappe.db, "get_creation_count", return_value=999):
+			with patch("lms.lms.organisation_members.send_password_setup_mail") as mock_send:
+				with self.assertRaises(frappe.ValidationError) as context:
+					add_organisation_member(
+						organisation=self.org_a,
+						role="Learner",
+						email=email,
+						full_name="Bad Phone",
+						phone="abcde",
+					)
+		self.assertIn("6 to 15 digits", str(context.exception))
+		self.assertFalse(frappe.db.exists("User", email))
+		mock_send.assert_not_called()
 
 	def test_a_disabled_user_is_refused(self):
 		self._as(self.admin)
@@ -326,6 +397,154 @@ class TestOrganisationMembersApi(BaseTestUtils):
 		self.assertIn("no enabled account", str(context.exception))
 		self.assertIsNone(frappe.db.get_value("User", self.disabled, "reset_password_key"))
 
+	# Setting a member's phone number
+	# -------------------------------
+
+	def test_an_admin_sets_a_members_phone(self):
+		self._as(self.admin)
+		result = set_organisation_member_phone(
+			organisation=self.org_a, member=self.existing, phone="+91 98765 43210"
+		)
+		self.assertEqual(result, {"member": self.existing, "mobile_no": "919876543210"})
+		self.assertEqual(frappe.db.get_value("User", self.existing, "mobile_no"), "919876543210")
+		logs = frappe.get_all(
+			"Activity Log", filters={"user": self.admin, "subject": ("like", f"%{self.existing}%")}
+		)
+		self.assertEqual(len(logs), 1)
+
+	def test_a_moderator_sets_a_members_phone(self):
+		self._as(self.moderator)
+		result = set_organisation_member_phone(
+			organisation=self.org_a, member=self.existing, phone="98-7654 3210"
+		)
+		self.assertEqual(result["mobile_no"], "9876543210")
+		self.assertEqual(frappe.db.get_value("User", self.existing, "mobile_no"), "9876543210")
+
+	def test_a_blank_phone_clears_the_number(self):
+		self._as(self.admin)
+		set_organisation_member_phone(organisation=self.org_a, member=self.existing, phone="9876543210")
+		result = set_organisation_member_phone(organisation=self.org_a, member=self.existing, phone="")
+		self.assertIsNone(result["mobile_no"])
+		self.assertIsNone(frappe.db.get_value("User", self.existing, "mobile_no"))
+
+	def test_an_invalid_phone_is_refused_and_stores_nothing(self):
+		self._as(self.admin)
+		with self.assertRaises(frappe.ValidationError) as context:
+			set_organisation_member_phone(
+				organisation=self.org_a, member=self.existing, phone="call me maybe"
+			)
+		self.assertIn("6 to 15 digits", str(context.exception))
+		self.assertIsNone(frappe.db.get_value("User", self.existing, "mobile_no"))
+
+	def test_the_phone_is_refused_to_an_outsider_and_another_admin(self):
+		self._as(self.outsider)
+		with self.assertRaises(frappe.PermissionError):
+			set_organisation_member_phone(organisation=self.org_a, member=self.existing, phone="9876543210")
+		self._as(self.other_admin)
+		with self.assertRaises(frappe.PermissionError):
+			set_organisation_member_phone(organisation=self.org_a, member=self.existing, phone="9876543210")
+		self.assertIsNone(frappe.db.get_value("User", self.existing, "mobile_no"))
+
+	def test_a_phone_for_a_person_outside_the_organisation_is_refused(self):
+		self._as(self.admin)
+		with self.assertRaises(frappe.ValidationError) as context:
+			set_organisation_member_phone(organisation=self.org_a, member=self.outsider, phone="9876543210")
+		self.assertIn("No membership row", str(context.exception))
+		self.assertIsNone(frappe.db.get_value("User", self.outsider, "mobile_no"))
+
+	# Handing the sign-in link over WhatsApp
+	# --------------------------------------
+
+	def test_the_whatsapp_url_carries_the_message(self):
+		self._as(self.admin)
+		frappe.db.set_value("User", self.existing, "mobile_no", "+91 98765 43210")
+		expiry = cint(frappe.db.get_single_value("System Settings", "reset_password_link_expiry_duration"))
+		before = format_date(now_datetime() + timedelta(seconds=expiry))
+		result = get_member_whatsapp_link(organisation=self.org_a, member=self.existing)
+		after = format_date(now_datetime() + timedelta(seconds=expiry))
+
+		self.assertEqual(result["member"], self.existing)
+		self.assertEqual(result["phone"], "919876543210")
+		parsed = urlparse(result["url"])
+		self.assertEqual(f"{parsed.scheme}://{parsed.netloc}", "https://wa.me")
+		self.assertEqual(parsed.path, "/919876543210")
+		message = parse_qs(parsed.query)["text"][0]
+		self.assertEqual(message, result["message"])
+		self.assertIn("Hello Org, your sign-in link for", message)
+		self.assertIn(result["link"], message)
+		self.assertIn(f"{get_url().rstrip('/')}/lms", message)
+		if expiry:
+			self.assertTrue(before in message or after in message)
+		else:
+			self.assertIn("It does not expire.", message)
+		# The link in the message is the live one on the User, and its issue
+		# leaves the same Activity Log trail any sign-in link does.
+		key = result["link"].rsplit("key=", 1)[-1]
+		self.assertEqual(frappe.db.get_value("User", self.existing, "reset_password_key"), sha256_hash(key))
+		logs = frappe.get_all(
+			"Activity Log", filters={"user": self.admin, "subject": ("like", f"%{self.existing}%")}
+		)
+		self.assertEqual(len(logs), 1)
+
+	def test_a_link_without_an_expiry_says_it_does_not_expire(self):
+		self._as(self.admin)
+		frappe.db.set_value("User", self.existing, "mobile_no", "9876543210")
+		original = frappe.db.get_single_value(
+			"System Settings", "reset_password_link_expiry_duration", cache=False
+		)
+		frappe.db.set_single_value("System Settings", "reset_password_link_expiry_duration", 0)
+		frappe.db.value_cache.clear()
+		self.addCleanup(
+			frappe.db.set_single_value, "System Settings", "reset_password_link_expiry_duration", original
+		)
+		self.addCleanup(frappe.db.value_cache.clear)
+
+		result = get_member_whatsapp_link(organisation=self.org_a, member=self.existing)
+		self.assertIn("It does not expire.", result["message"])
+		self.assertNotIn("till", result["message"])
+
+	def test_a_second_whatsapp_link_replaces_the_first(self):
+		self._as(self.admin)
+		frappe.db.set_value("User", self.existing, "mobile_no", "9876543210")
+		first = get_member_whatsapp_link(organisation=self.org_a, member=self.existing)["link"]
+		second = get_member_whatsapp_link(organisation=self.org_a, member=self.existing)["link"]
+		self.assertNotEqual(first, second)
+		# The row holds the second key's hash, so the first link no longer opens
+		# the password form.
+		self.assertEqual(
+			frappe.db.get_value("User", self.existing, "reset_password_key"),
+			sha256_hash(second.rsplit("key=", 1)[-1]),
+		)
+		self.assertNotEqual(
+			frappe.db.get_value("User", self.existing, "reset_password_key"),
+			sha256_hash(first.rsplit("key=", 1)[-1]),
+		)
+
+	def test_a_whatsapp_link_for_a_member_without_a_phone_is_refused(self):
+		self._as(self.admin)
+		self.assertIsNone(frappe.db.get_value("User", self.existing, "mobile_no"))
+		with self.assertRaises(frappe.ValidationError) as context:
+			get_member_whatsapp_link(organisation=self.org_a, member=self.existing)
+		self.assertIn("no phone number", str(context.exception))
+		# Refused before anything was issued: the member holds no key.
+		self.assertIsNone(frappe.db.get_value("User", self.existing, "reset_password_key"))
+
+	def test_a_whatsapp_link_is_refused_to_a_supervisor_and_another_admin(self):
+		self._as(self.supervisor)
+		with self.assertRaises(frappe.PermissionError):
+			get_member_whatsapp_link(organisation=self.org_a, member=self.existing)
+		self._as(self.other_admin)
+		with self.assertRaises(frappe.PermissionError):
+			get_member_whatsapp_link(organisation=self.org_a, member=self.existing)
+		self.assertIsNone(frappe.db.get_value("User", self.existing, "reset_password_key"))
+
+	def test_a_whatsapp_link_for_a_person_outside_the_organisation_is_refused(self):
+		self._as(self.admin)
+		with self.assertRaises(frappe.ValidationError) as context:
+			get_member_whatsapp_link(organisation=self.org_a, member=self.outsider)
+		self.assertIn("No membership row", str(context.exception))
+		self.assertIsNone(frappe.db.get_value("User", self.outsider, "reset_password_key"))
+
 	# Mailing a member a fresh invitation
 	# -----------------------------------
 
@@ -354,3 +573,37 @@ class TestOrganisationMembersApi(BaseTestUtils):
 				resend_member_invitation(organisation=self.org_a, member=self.outsider)
 		self.assertIn("No membership row", str(context.exception))
 		helper.assert_not_called()
+
+
+class TestNormalisePhone(IntegrationTestCase):
+	"""The phone normalisation shared by the members' endpoints and the CSV import."""
+
+	def test_strips_spaces_dots_dashes_brackets_and_one_leading_plus(self):
+		self.assertEqual(normalise_phone("+91 98765 43210"), "919876543210")
+		self.assertEqual(normalise_phone("(022) 123 4567"), "0221234567")
+		self.assertEqual(normalise_phone("9876.543.210"), "9876543210")
+		self.assertEqual(normalise_phone("98-7654-3210"), "9876543210")
+		self.assertEqual(normalise_phone("[9876543210]"), "9876543210")
+
+	def test_a_bare_number_passes_through(self):
+		self.assertEqual(normalise_phone("9876543210"), "9876543210")
+
+	def test_six_digits_are_enough_and_fifteen_do_not_overflow(self):
+		self.assertEqual(normalise_phone("123456"), "123456")
+		self.assertEqual(normalise_phone("123456789012345"), "123456789012345")
+
+	def test_too_short_or_too_long_is_refused(self):
+		self.assertIsNone(normalise_phone("12345"))
+		self.assertIsNone(normalise_phone("1234567890123456"))
+
+	def test_letters_are_refused(self):
+		self.assertIsNone(normalise_phone("98765abcde"))
+		self.assertIsNone(normalise_phone("not-a-number"))
+
+	def test_blank_and_missing_are_none(self):
+		self.assertIsNone(normalise_phone(None))
+		self.assertIsNone(normalise_phone(""))
+		self.assertIsNone(normalise_phone("   "))
+
+	def test_a_plus_in_the_middle_is_refused(self):
+		self.assertIsNone(normalise_phone("9876+543210"))

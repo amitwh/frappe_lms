@@ -4,16 +4,29 @@
 
 An org Admin sees the people of the organisations they administer, adds an
 existing user or a brand-new person (account, membership and welcome mail in
-one step), switches a membership's active flag, and hands a member who never
-signed in a password-setup link or a fresh invitation mail. A Supervisor sees
-the same rows read-only; ConcreteInfo's Moderators see every organisation.
-Admin memberships themselves stay a desk matter: an Admin row decides tenancy,
-so these endpoints refuse to assign it.
+one step), switches a membership's active flag, keeps each member's phone
+number, and hands a member who never signed in a password-setup link, a fresh
+invitation mail, or that link over WhatsApp. A Supervisor sees the same rows
+read-only; ConcreteInfo's Moderators see every organisation. Admin
+memberships themselves stay a desk matter: an Admin row decides tenancy, so
+these endpoints refuse to assign it.
 """
+
+import re
+from datetime import timedelta
+from urllib.parse import quote
 
 import frappe
 from frappe import _
-from frappe.utils import cint, escape_html, get_url, random_string, validate_email_address
+from frappe.utils import (
+	cint,
+	escape_html,
+	format_date,
+	get_url,
+	now_datetime,
+	random_string,
+	validate_email_address,
+)
 from pypika import functions as fn
 
 from lms.lms.branded_mail import app_name
@@ -30,6 +43,25 @@ from lms.lms.utils import has_moderator_role
 # The roles an org Admin may hand out here; Admin decides tenancy and stays on the desk.
 ASSIGNABLE_ROLES = (ORGANISATION_LEARNER, ORGANISATION_SUPERVISOR)
 
+# What a hand-typed number carries around its digits: spaces, dots, dashes and
+# brackets, none of which a wa.me link can carry.
+PHONE_NOISE = re.compile(r"[\s.()\[\]-]")
+
+
+def normalise_phone(value: str | None) -> str | None:
+	"""The digits of a hand-typed phone number, or None when it is not one.
+
+	Spaces, dots, dashes, brackets and one leading "+" are stripped; what is
+	left must be 6 to 15 digits. Anything else — letters, a "+" inside, a
+	blank — comes back as None.
+	"""
+	if not value:
+		return None
+	digits = PHONE_NOISE.sub("", value.strip()).removeprefix("+")
+	if digits.isdigit() and 6 <= len(digits) <= 15:
+		return digits
+	return None
+
 
 @frappe.whitelist()
 def get_organisation_members() -> dict:
@@ -39,8 +71,9 @@ def get_organisation_members() -> dict:
 	they administer; a Supervisor reads theirs too, but the response is marked
 	readonly. Each row carries the member's email and enabled flag, so the UI
 	knows when an account itself is switched off, and the member's last sign-in,
-	so the UI can spot the people who never got in. A caller with no
-	organisation role at all is refused.
+	so the UI can spot the people who never got in. The member's phone number
+	rides along normalised, so the UI knows who can be handed a link over
+	WhatsApp. A caller with no organisation role at all is refused.
 	"""
 	user = frappe.session.user
 	if user == "Guest":
@@ -83,7 +116,7 @@ def get_organisation_members() -> dict:
 		for row in frappe.get_all(
 			"User",
 			filters={"name": ("in", sorted({row.member for row in rows if row.member}))},
-			fields=["name", "email", "enabled", "last_login"],
+			fields=["name", "email", "enabled", "last_login", "mobile_no"],
 		)
 	}
 	last_nudges = _last_nudges_by_member(rows)
@@ -105,6 +138,7 @@ def get_organisation_members() -> dict:
 				"last_login": member.last_login if member else None,
 				"user_enabled": bool(member.enabled) if member else False,
 				"last_nudge": last_nudges.get((row.organisation, row.member)),
+				"mobile_no": normalise_phone(member.mobile_no) if member else None,
 			}
 		)
 	return {"readonly": readonly, "members": members}
@@ -134,6 +168,7 @@ def add_organisation_member(
 	member: str | None = None,
 	full_name: str | None = None,
 	email: str | None = None,
+	phone: str | None = None,
 ) -> dict:
 	"""Add a person to an organisation, as a Learner or a Supervisor.
 
@@ -141,7 +176,10 @@ def add_organisation_member(
 	an existing, enabled User joins; with `email` alone a brand-new Website User
 	is created and mailed a welcome. Either way the membership row goes in
 	through the doctype, so the member's name and their tenant link stay in
-	step; a second active row for the same person is refused there.
+	step; a second active row for the same person is refused there. A `phone`
+	that normalises is written to the new person's account, and to an existing
+	one only when they have no number yet — an account's number is its owner's
+	to change, so it is never overwritten here.
 	"""
 	_may_manage(organisation)
 
@@ -164,6 +202,9 @@ def add_organisation_member(
 	if bool(member) == bool(email):
 		frappe.throw(_("Pass either a member or an email."), frappe.ValidationError)
 
+	# A bad number is refused before any account is created or mailed.
+	mobile_no = _checked_phone(phone)
+
 	if member:
 		user = require_user(member)
 		created_user = False
@@ -175,7 +216,7 @@ def add_organisation_member(
 			user = require_user(email)
 			created_user = False
 		else:
-			user = _create_member_user(email, full_name)
+			user = _create_member_user(email, full_name, mobile_no)
 			created_user = True
 			send_password_setup_mail(
 				user_name=email,
@@ -201,7 +242,17 @@ def add_organisation_member(
 		ignore_permissions=True
 	)  # nosemgrep: lms-unjustified-ignore-permissions - the endpoint authorised the caller as the organisation's Admin; organisation roles have no desk and no DocPerm
 
-	return {"member": user.name, "role": role, "created_user": created_user, "organisation": organisation}
+	if mobile_no and not frappe.db.get_value("User", user.name, "mobile_no"):
+		frappe.db.set_value("User", user.name, "mobile_no", mobile_no)
+		frappe.clear_document_cache("User", user.name)
+
+	return {
+		"member": user.name,
+		"role": role,
+		"created_user": created_user,
+		"organisation": organisation,
+		"mobile_no": frappe.db.get_value("User", user.name, "mobile_no"),
+	}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -228,6 +279,35 @@ def set_organisation_member_active(organisation: str, member: str, active: bool)
 
 
 @frappe.whitelist(methods=["POST"])
+def set_organisation_member_phone(organisation: str, member: str, phone: str | None = None) -> dict:
+	"""Keep the member's phone number, so their sign-in link can go over WhatsApp.
+
+	The caller must be the organisation's Admin, or a Moderator, and the person
+	must be one of its members on an enabled account. An empty or missing
+	`phone` clears the number; anything else must normalise to 6 to 15 digits.
+	The change lands in the Activity Log the way a sign-in link issue does, so
+	an Admin editing numbers leaves a trail.
+	"""
+	_may_manage(organisation)
+	_require_member(organisation, member)
+
+	mobile_no = _checked_phone(phone)
+	frappe.db.set_value("User", member, "mobile_no", mobile_no)
+	frappe.clear_document_cache("User", member)
+	frappe.get_doc(
+		{
+			"doctype": "Activity Log",
+			"user": frappe.session.user,
+			"status": "Success",
+			"subject": _("Phone number set for {0} ({1})").format(member, organisation),
+		}
+	).insert(
+		ignore_permissions=True
+	)  # nosemgrep: lms-unjustified-ignore-permissions - the endpoint authorised the caller as the organisation's Admin; organisation roles have no desk and no DocPerm
+	return {"member": member, "mobile_no": mobile_no}
+
+
+@frappe.whitelist(methods=["POST"])
 def get_member_sign_in_link(organisation: str, member: str) -> dict:
 	"""A one-click password-setup link for a member, to hand over directly.
 
@@ -249,6 +329,43 @@ def get_member_sign_in_link(organisation: str, member: str) -> dict:
 		ignore_permissions=True
 	)  # nosemgrep: lms-unjustified-ignore-permissions - the endpoint authorised the caller as the organisation's Admin; organisation roles have no desk and no DocPerm
 	return {"member": member, "link": password_setup_link(member)}
+
+
+@frappe.whitelist(methods=["POST"])
+def get_member_whatsapp_link(organisation: str, member: str) -> dict:
+	"""The wa.me URL that opens WhatsApp with the member's sign-in link typed in.
+
+	Where mail does not arrive — a client's gateway holds it — the Admin copies
+	the link over by hand. This prepares that copy: the Admin's browser opens
+	WhatsApp with the message already filled in and presses send. Nothing is
+	sent from here. The member needs a phone number on their account first
+	(`set_organisation_member_phone`). Calling this issues a fresh link, so any
+	earlier one stops working, and the issue lands in the Activity Log as any
+	sign-in link's does.
+	"""
+	_require_member(organisation, member)
+
+	mobile_no = normalise_phone(frappe.db.get_value("User", member, "mobile_no"))
+	if not mobile_no:
+		frappe.throw(_("This member has no phone number yet."), frappe.ValidationError)
+
+	link = get_member_sign_in_link(organisation=organisation, member=member)["link"]
+	message = " ".join(
+		[
+			_("Hello {0}, your sign-in link for {1} is: {2}").format(
+				escape_html(_member_first_name(member)), escape_html(app_name()), link
+			),
+			_link_lifetime_sentence(),
+			_("Set your password, then sign in at {0}/lms with this email.").format(get_url().rstrip("/")),
+		]
+	)
+	return {
+		"member": member,
+		"phone": mobile_no,
+		"link": link,
+		"url": f"https://wa.me/{mobile_no}?text=" + quote(message, safe=""),
+		"message": message,
+	}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -279,6 +396,32 @@ def _invitation_mail_text(organisation: str) -> tuple[str, str]:
 			" sign in at {1}/lms with this email."
 		).format(escape_html(organisation), get_url().rstrip("/")),
 	)
+
+
+def _checked_phone(phone: str | None) -> str | None:
+	"""The normalised number behind a `phone` argument from a caller.
+
+	A blank or missing value clears the number and returns None; anything else
+	that does not normalise is refused.
+	"""
+	mobile_no = normalise_phone(phone)
+	if mobile_no is None and phone and phone.strip():
+		frappe.throw(_("Enter a phone number of 6 to 15 digits."), frappe.ValidationError)
+	return mobile_no
+
+
+def _member_first_name(member: str) -> str:
+	"""The name the member is greeted by: their first name, else their full name."""
+	first_name, full_name = frappe.db.get_value("User", member, ["first_name", "full_name"])
+	return first_name or full_name or member
+
+
+def _link_lifetime_sentence() -> str:
+	"""The sentence that says how long the fresh link lives, in the site's own terms."""
+	expiry = cint(frappe.db.get_single_value("System Settings", "reset_password_link_expiry_duration"))
+	if not expiry:
+		return _("It does not expire.")
+	return _("It works till {0}.").format(format_date(now_datetime() + timedelta(seconds=expiry)))
 
 
 def _may_manage(organisation: str) -> None:
@@ -312,22 +455,23 @@ def _require_member(organisation: str, member: str) -> None:
 		frappe.throw(_("This member has no enabled account."), frappe.ValidationError)
 
 
-def _create_member_user(email: str, full_name: str | None) -> frappe._dict:
+def _create_member_user(email: str, full_name: str | None, mobile_no: str | None = None) -> frappe._dict:
 	"""A brand-new Website User for the organisation's person, the User doc.
 
 	The account mirrors create_participant's, and carries the same
 	user-creation-throttle bypass; the flag is scoped to this one insert.
 	"""
-	user = frappe.get_doc(
-		{
-			"doctype": "User",
-			"email": email,
-			"first_name": escape_html(full_name or email.split("@", 1)[0]),
-			"enabled": 1,
-			"new_password": random_string(10),
-			"user_type": "Website User",
-		}
-	)
+	values = {
+		"doctype": "User",
+		"email": email,
+		"first_name": escape_html(full_name or email.split("@", 1)[0]),
+		"enabled": 1,
+		"new_password": random_string(10),
+		"user_type": "Website User",
+	}
+	if mobile_no:
+		values["mobile_no"] = mobile_no
+	user = frappe.get_doc(values)
 	user.flags.ignore_permissions = True
 	user.flags.ignore_password_policy = True
 	was_in_import = frappe.flags.in_import

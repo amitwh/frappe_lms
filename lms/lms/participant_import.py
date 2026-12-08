@@ -35,11 +35,18 @@ BOM = "\ufeff"
 def parse_participant_csv(csv_content: str) -> tuple[list[dict], list[dict]]:
 	"""Split a CSV into participants and per-row errors.
 
-	A participant is `{"email": str, "full_name": str | None}`; an error is
-	`{"row": int, "email": str, "error": str}` with `row` the 1-based data-row
-	number, header excluded. The whole file is refused when it is larger than
-	MAX_CSV_BYTES or holds more than MAX_CSV_PARTICIPANTS unique emails.
+	A participant is `{"email": str, "full_name": str | None}`, with `"phone"`
+	alongside when the file carries a phone column, holding the normalised
+	number or None; an error is `{"row": int, "email": str, "error": str}` with
+	`row` the 1-based data-row number, header excluded. The whole file is
+	refused when it is larger than MAX_CSV_BYTES or holds more than
+	MAX_CSV_PARTICIPANTS unique emails.
 	"""
+	# At the function level: organisation_members imports this module's mail
+	# helpers, so a top-level import of its normalise_phone would turn the pair
+	# into a cycle.
+	from lms.lms.organisation_members import normalise_phone
+
 	if len(csv_content.encode("utf-8")) > MAX_CSV_BYTES:
 		frappe.throw(
 			_("The CSV is larger than {0} bytes. Split it into smaller files.").format(MAX_CSV_BYTES),
@@ -56,6 +63,7 @@ def parse_participant_csv(csv_content: str) -> tuple[list[dict], list[dict]]:
 	name_column = (
 		"full_name" if "full_name" in reader.fieldnames else ("name" if "name" in reader.fieldnames else None)
 	)
+	phone_column = "phone" if "phone" in reader.fieldnames else None
 
 	participants: list[dict] = []
 	row_errors: list[dict] = []
@@ -68,10 +76,27 @@ def parse_participant_csv(csv_content: str) -> tuple[list[dict], list[dict]]:
 				{"row": row_number, "email": email, "error": _("Invalid email {0}.").format(email)}
 			)
 			continue
+		phone = None
+		if phone_column:
+			phone_value = (row.get(phone_column) or "").strip()
+			if phone_value:
+				phone = normalise_phone(phone_value)
+				if not phone:
+					row_errors.append(
+						{
+							"row": row_number,
+							"email": email,
+							"error": _("Invalid phone {0}.").format(phone_value),
+						}
+					)
+					continue
 		if email.lower() in seen:
 			continue
 		seen.add(email.lower())
-		participants.append({"email": email, "full_name": full_name or None})
+		participant = {"email": email, "full_name": full_name or None}
+		if phone_column:
+			participant["phone"] = phone
+		participants.append(participant)
 		if len(participants) > MAX_CSV_PARTICIPANTS:
 			frappe.throw(
 				_("A CSV can add at most {0} participants at a time. Split the file.").format(
@@ -93,23 +118,26 @@ def create_scope(course: str) -> str | None:
 	return None
 
 
-def create_participant(email: str, full_name: str | None, organisation: str) -> str:
+def create_participant(email: str, full_name: str | None, organisation: str, phone: str | None = None) -> str:
 	"""Create the User and their Learner membership of the organisation; the User's name.
 
 	The new account mirrors sign_up's, and the membership row is what makes them
-	the organisation's person. Both inserts run inside the caller's savepoint, so
-	a row that fails halfway leaves nothing behind.
+	the organisation's person. `phone`, already normalised by the parser, goes
+	on the account so their invitation can travel over WhatsApp. Both inserts
+	run inside the caller's savepoint, so a row that fails halfway leaves
+	nothing behind.
 	"""
-	user = frappe.get_doc(
-		{
-			"doctype": "User",
-			"email": email,
-			"first_name": escape_html(full_name or email.split("@", 1)[0]),
-			"enabled": 1,
-			"new_password": random_string(10),
-			"user_type": "Website User",
-		}
-	)
+	values = {
+		"doctype": "User",
+		"email": email,
+		"first_name": escape_html(full_name or email.split("@", 1)[0]),
+		"enabled": 1,
+		"new_password": random_string(10),
+		"user_type": "Website User",
+	}
+	if phone:
+		values["mobile_no"] = phone
+	user = frappe.get_doc(values)
 	user.flags.ignore_permissions = True
 	user.flags.ignore_password_policy = True
 	# An authorised bulk import is Data Import's peer, so it carries the same
@@ -263,9 +291,10 @@ def send_participant_invitations(created: list[str], course: str) -> None:
 	"""Mail every participant the import created; a failed send never fails the import.
 
 	The Email Template comes from LMS Settings; without one a plain message with
-	a one-click password-setup link still goes out. Each send stands on its own,
-	so one bad recipient costs one line in the error log and the rest of the
-	file is unaffected.
+	a one-click password-setup link still goes out. The mail carries that link —
+	a live credential — so the owner's standing copy stays out, as with the
+	password-setup mail. Each send stands on its own, so one bad recipient costs
+	one line in the error log and the rest of the file is unaffected.
 	"""
 	template = frappe.db.get_single_value("LMS Settings", "participant_invitation_template")
 	course_title = frappe.db.get_value("LMS Course", course, "title")
@@ -280,6 +309,7 @@ def send_participant_invitations(created: list[str], course: str) -> None:
 					subject=subject,
 					email_template=template,
 					args=args,
+					copy_owner=False,
 				)
 			else:
 				send_branded_mail(
@@ -292,6 +322,7 @@ def send_participant_invitations(created: list[str], course: str) -> None:
 					).format(args["participant_name"] or email, course_title, args["site_url"])
 					+ _password_setup_markup(args["setup_link"]),
 					args=args,
+					copy_owner=False,
 				)
 		except Exception:
 			frappe.log_error(

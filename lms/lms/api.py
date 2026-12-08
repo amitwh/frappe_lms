@@ -3950,6 +3950,7 @@ def import_course_participants_csv(
 	)
 
 	names = {participant["email"].lower(): participant["full_name"] for participant in participants}
+	phones = {participant["email"].lower(): participant.get("phone") for participant in participants}
 	unknowns = [
 		participant["email"] for participant in participants if participant["email"].lower() not in known
 	]
@@ -3960,7 +3961,7 @@ def import_course_participants_csv(
 				_("Only the participants of your own organisation can be created."),
 				frappe.ValidationError,
 			)
-		create_participant(email, names.get(email.lower()), scope)
+		create_participant(email, names.get(email.lower()), scope, phones.get(email.lower()))
 		return "created"
 
 	outcomes, create_errors = enroll_each(unknowns, create_one)

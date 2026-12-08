@@ -107,11 +107,41 @@ class TestCsvParticipantImport(BaseTestUtils):
 	# -------
 
 	def test_parses_header_email_and_name(self):
-		participants, errors = parse_participant_csv(
-			"email,full_name,phone\nravi@example.com,Ravi Kumar,9876543210\n"
-		)
+		participants, errors = parse_participant_csv("email,full_name\nravi@example.com,Ravi Kumar\n")
 		self.assertEqual(errors, [])
 		self.assertEqual(participants, [{"email": "ravi@example.com", "full_name": "Ravi Kumar"}])
+
+	def test_parses_a_phone_column(self):
+		participants, errors = parse_participant_csv(
+			"email,full_name,phone\nravi@example.com,Ravi Kumar,+91 98765 43210\n"
+		)
+		self.assertEqual(errors, [])
+		self.assertEqual(
+			participants, [{"email": "ravi@example.com", "full_name": "Ravi Kumar", "phone": "919876543210"}]
+		)
+
+	def test_the_phone_header_is_matched_case_insensitively(self):
+		participants, errors = parse_participant_csv(
+			"email,full_name,PHONE\nravi@example.com,Ravi,9876543210\n"
+		)
+		self.assertEqual(errors, [])
+		self.assertEqual(participants[0]["phone"], "9876543210")
+
+	def test_a_blank_phone_cell_is_fine(self):
+		participants, errors = parse_participant_csv("email,full_name,phone\nravi@example.com,Ravi,\n")
+		self.assertEqual(errors, [])
+		self.assertEqual(participants, [{"email": "ravi@example.com", "full_name": "Ravi", "phone": None}])
+
+	def test_an_invalid_phone_is_a_row_error(self):
+		participants, errors = parse_participant_csv(
+			"email,full_name,phone\nravi@example.com,Ravi,9876543210\nbad@example.com,Bad Row,12345\n"
+		)
+		self.assertEqual(len(participants), 1)
+		self.assertEqual(participants[0]["email"], "ravi@example.com")
+		self.assertEqual(len(errors), 1)
+		self.assertEqual(errors[0]["row"], 2)
+		self.assertEqual(errors[0]["email"], "bad@example.com")
+		self.assertIn("12345", errors[0]["error"])
 
 	def test_accepts_name_as_alias_for_full_name(self):
 		participants, errors = parse_participant_csv("email,name\nravi@example.com,Ravi Kumar\n")
@@ -180,6 +210,27 @@ class TestCsvParticipantImport(BaseTestUtils):
 		self.assertIsNone(row["user_image"])
 		self.assertEqual(row["linkable_payments"], [])
 
+	def test_preview_passes_a_valid_phone_without_errors(self):
+		self._as(self.admin)
+		preview = preview_course_participants_csv(
+			self.course, f"email,full_name,phone\n{self.unknown},New Participant,9876543210\n"
+		)
+		self.assertEqual(preview["row_errors"], [])
+		row = self._row(preview["rows"], self.unknown)
+		self.assertEqual(row["status"], "will_create")
+		self.assertEqual(row["full_name"], "New Participant")
+
+	def test_preview_reports_an_invalid_phone(self):
+		self._as(self.admin)
+		preview = preview_course_participants_csv(
+			self.course, f"email,full_name,phone\n{self.unknown},New Participant,12345\n"
+		)
+		self.assertEqual(len(preview["row_errors"]), 1)
+		error = preview["row_errors"][0]
+		self.assertEqual(error["email"], self.unknown)
+		self.assertIn("12345", error["error"])
+		self.assertFalse(frappe.db.exists("User", self.unknown))
+
 	def test_preview_marks_unknown_emails_no_user_for_an_author(self):
 		self._as(self.author)
 		self.assertIsNone(create_scope(self.course))
@@ -232,6 +283,36 @@ class TestCsvParticipantImport(BaseTestUtils):
 		self.assertEqual(member.role, "Learner")
 		self.assertTrue(member.active)
 		self.assertTrue(frappe.db.exists("LMS Enrollment", {"course": self.course, "member": email}))
+
+	def test_import_creates_the_new_user_with_their_phone(self):
+		self._as(self.admin)
+		email = f"csv-phoned-{self.hash}@example.com"
+		result = import_course_participants_csv(
+			self.course, f"email,full_name,phone\n{email},Phoned One,98765 43210\n"
+		)
+		self.assertEqual(result["created"], [email])
+		self.assertEqual(frappe.db.get_value("User", email, "mobile_no"), "9876543210")
+
+	def test_import_ignores_the_phone_of_known_users(self):
+		self._as(self.admin)
+		result = import_course_participants_csv(
+			self.course, f"email,full_name,phone\n{self.learner},CSV Learner,9876543210\n"
+		)
+		self.assertEqual(result["created"], [])
+		self.assertIn(self.learner, result["added"])
+		self.assertIsNone(frappe.db.get_value("User", self.learner, "mobile_no"))
+
+	def test_an_invalid_phone_keeps_the_row_out_of_the_import(self):
+		self._as(self.admin)
+		email = f"csv-badphone-{self.hash}@example.com"
+		result = import_course_participants_csv(
+			self.course, f"email,full_name,phone\n{email},Bad Phone,abcdefgh\n"
+		)
+		self.assertEqual(result["created"], [])
+		self.assertFalse(frappe.db.exists("User", email))
+		error = self._error_for(result, email)
+		self.assertIsNotNone(error)
+		self.assertIn("abcdefgh", error["error"])
 
 	def test_an_author_cannot_create_users(self):
 		self._as(self.author)
@@ -392,6 +473,22 @@ class TestCsvParticipantImport(BaseTestUtils):
 		key = call["args"]["setup_link"].split("key=")[1]
 		self.assertEqual(frappe.db.get_value("User", self.learner, "reset_password_key"), sha256_hash(key))
 		self.assertTrue(frappe.db.get_value("User", self.learner, "last_reset_password_key_generated_on"))
+
+	def test_the_invitation_mail_is_not_copied_to_the_owner(self):
+		"""The invitation embeds a one-click set-password link - a live credential,
+		as with the password-reset mail - so the owner's standing copy stays out."""
+		frappe.db.set_single_value("LMS Settings", "participant_invitation_template", None)
+		self.addCleanup(frappe.db.set_single_value, "LMS Settings", "participant_invitation_template", None)
+
+		owner_address = f"owner-{self.hash}@example.com"
+		with patch.object(branded_mail, "BCC_COPY_TO", owner_address):
+			send_participant_invitations([self.learner], self.course)
+
+		parents = frappe.get_all("Email Queue Recipient", filters={"recipient": self.learner}, pluck="parent")
+		self.assertTrue(parents)
+		self.assertFalse(
+			frappe.db.exists("Email Queue Recipient", {"parent": ("in", parents), "recipient": owner_address})
+		)
 
 	def test_send_survives_a_mail_failure(self):
 		with patch("lms.lms.participant_import.send_branded_mail") as mock_send:
