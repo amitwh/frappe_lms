@@ -67,13 +67,14 @@ jobs:
         run: yarn test
 
       # The same build the distribution image runs; a page that stops compiling stops here.
-      # src/socket.js reads the bench's common site config, which every bench has and a bare checkout
-      # does not: an empty one is all the build needs.
+      # src/socket.js reads the bench's common site config, four levels up (the workspace root here,
+      # where a bench has its sites/): every bench has one, a bare checkout does not, and an empty one
+      # is all the build needs.
       - name: Production build
         working-directory: apps/lms/frontend
         run: |
-          mkdir -p ../../sites
-          echo '{}' > ../../sites/common_site_config.json
+          mkdir -p ../../../sites
+          echo '{}' > ../../../sites/common_site_config.json
           yarn build
 
   server:
@@ -124,11 +125,24 @@ jobs:
       - name: Set up the bench
         run: bash ${GITHUB_WORKSPACE}/.github/helper/install.sh
 
+      # Not `pilot get-app`: it resolves the app's dependencies against the bench, and this fork stamps
+      # each certificate with pypdf 7.2 while the framework pins 6.21 — a pair no resolver accepts. The
+      # image builds because pip is not asked to resolve there; this bench does the same for that one
+      # package and resolves the rest.
       - name: Install the app under test
         working-directory: /home/runner/pilot/benches/frappe-bench
         run: |
           export PATH="$HOME/pilot/bin:$HOME/.local/bin:$PATH"
-          pilot get-app "${GITHUB_WORKSPACE}" --branch "${GITHUB_SHA}" --skip-assets
+          git clone --quiet "${GITHUB_WORKSPACE}" apps/lms
+          uv pip install --python env/bin/python --no-deps -e apps/lms
+          python3 - apps/lms/pyproject.toml <<'PY' > /tmp/lms-requirements.txt
+          import sys, tomllib
+          for line in tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]:
+              if "frappe" not in line.lower() and "pypdf" not in line.lower():
+                  print(line)
+          PY
+          uv pip install --python env/bin/python -r /tmp/lms-requirements.txt
+          uv pip install --python env/bin/python --no-deps "pypdf~=7.2.0"
           pilot install-app frappe.local lms
 
       - name: Run the server tests
