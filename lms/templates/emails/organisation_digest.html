@@ -1,0 +1,39 @@
+<p>
+    {{ _("Here is how {0} did this week.").format(organisation_name | e) }}
+</p>
+<br>
+<p>
+    <b>{{ _("Members") }}</b><br>
+    {{ _("{0} in all, {1} signed in, {2} never signed in.").format(numbers.members.total, numbers.members.signed_in, numbers.members.never_signed_in) }}<br>
+    {{ _("{0} active in the last 7 days, {1} stalled, {2} completed, {3} certified.").format(numbers.members.active_7d, numbers.members.stalled, numbers.members.completed, numbers.members.certified) }}
+</p>
+<br>
+<p>
+    <b>{{ _("Courses") }}</b>
+</p>
+<table role="presentation" cellpadding="6" cellspacing="0" border="0" style="border-collapse: collapse; font-size: 14px;">
+    <tr style="text-align: left;">
+        <th style="border-bottom: 2px solid #e5461f;">{{ _("Course") }}</th>
+        <th style="border-bottom: 2px solid #e5461f;">{{ _("Enrolled") }}</th>
+        <th style="border-bottom: 2px solid #e5461f;">{{ _("Started") }}</th>
+        <th style="border-bottom: 2px solid #e5461f;">{{ _("Completed") }}</th>
+        <th style="border-bottom: 2px solid #e5461f;">{{ _("Certified") }}</th>
+    </tr>
+    {% for course in numbers.courses %}
+    <tr>
+        <td>{{ course.title | e }}</td>
+        <td style="text-align: right;">{{ course.enrolled }}</td>
+        <td style="text-align: right;">{{ course.started }}</td>
+        <td style="text-align: right;">{{ course.completed }}</td>
+        <td style="text-align: right;">{{ course.certified }}</td>
+    </tr>
+    {% endfor %}
+</table>
+<br>
+<p>
+    <b>{{ _("Certificates") }}</b> — {{ _("{0} valid, {1} expiring within 90 days, {2} expired.").format(numbers.certificates.valid, numbers.certificates.expiring_90d, numbers.certificates.expired) }}
+</p>
+<br>
+<p>
+    <a href="{{ site_url }}/lms/settings/organisation-progress">{{ _("See the full picture") }}</a>
+</p>

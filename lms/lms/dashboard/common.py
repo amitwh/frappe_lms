@@ -516,8 +516,17 @@ def _reminder_member(doctype: str, enrollment, field: str, value: str, missing: 
 
 
 def _send_reminder(
-	doctype: str, enrollment: str, member: str, title: str, route: str, up_next: str | None
+	doctype: str,
+	enrollment: str,
+	member: str,
+	title: str,
+	route: str,
+	up_next: str | None,
+	sender_name: str | None = None,
 ) -> dict:
+	"""One course reminder. `sender_name` names the sender in the mail: pass it
+	where no request carries a session user to name (a scheduled job, which runs
+	as Administrator); None keeps today's sender, the session user's full name."""
 	# INCR is atomic: of two quick clicks only the one that reads 1 sends. A key
 	# left without an expiry, e.g. by a crash after INCR, gets one on the next try.
 	key = frappe.cache.make_key(f"lms:progress_reminder:{doctype}:{enrollment}")
@@ -537,7 +546,9 @@ def _send_reminder(
 			template="progress_reminder",
 			args={
 				"student_name": student_name,
-				"sender_name": frappe.utils.get_fullname(frappe.session.user),
+				"sender_name": sender_name
+				if sender_name is not None
+				else frappe.utils.get_fullname(frappe.session.user),
 				"title": title,
 				"route": route,
 				"up_next": up_next,

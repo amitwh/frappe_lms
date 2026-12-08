@@ -14,6 +14,7 @@ so these endpoints refuse to assign it.
 import frappe
 from frappe import _
 from frappe.utils import cint, escape_html, get_url, random_string, validate_email_address
+from pypika import functions as fn
 
 from lms.lms.branded_mail import app_name
 from lms.lms.bulk_enrollment import require_user
@@ -85,6 +86,7 @@ def get_organisation_members() -> dict:
 			fields=["name", "email", "enabled", "last_login"],
 		)
 	}
+	last_nudges = _last_nudges_by_member(rows)
 
 	members = []
 	for row in rows:
@@ -102,9 +104,27 @@ def get_organisation_members() -> dict:
 				"to_date": row.to_date,
 				"last_login": member.last_login if member else None,
 				"user_enabled": bool(member.enabled) if member else False,
+				"last_nudge": last_nudges.get((row.organisation, row.member)),
 			}
 		)
 	return {"readonly": readonly, "members": members}
+
+
+def _last_nudges_by_member(rows) -> dict:
+	"""The newest `LMS Nudge.sent_on` per (organisation, member): one query for
+	every row, not one per member. A member never nudged reads as None."""
+	if not rows:
+		return {}
+	Nudge = frappe.qb.DocType("LMS Nudge")
+	query = (
+		frappe.qb.from_(Nudge)
+		.select(Nudge.organisation, Nudge.member, fn.Max(Nudge.sent_on).as_("last_nudge"))
+		.groupby(Nudge.organisation, Nudge.member)
+	)
+	organisations = sorted({row.organisation for row in rows})
+	if organisations:
+		query = query.where(Nudge.organisation.isin(organisations))
+	return {(row.organisation, row.member): row.last_nudge for row in query.run(as_dict=True)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -239,15 +259,26 @@ def resend_member_invitation(organisation: str, member: str) -> dict:
 	in the last mail works.
 	"""
 	_require_member(organisation, member)
-	send_password_setup_mail(
-		user_name=member,
-		subject=_("Set your password to sign in to {0}").format(app_name()),
-		intro=_(
+	subject, intro = _invitation_mail_text(organisation)
+	send_password_setup_mail(user_name=member, subject=subject, intro=intro)
+	return {"member": member, "sent": 1}
+
+
+def _invitation_mail_text(organisation: str) -> tuple[str, str]:
+	"""The subject and the intro of the invitation mail a member is sent.
+
+	Shared by this endpoint and the scheduled nudge, so a member is invited in
+	the same words whichever of the two mails it is. The organisation's name is
+	the only part anyone controls, so that is the only part escaped; the intro
+	is HTML for the caller, as `send_password_setup_mail` expects.
+	"""
+	return (
+		_("Set your password to sign in to {0}").format(app_name()),
+		_(
 			"You are a member of {0}. Set your password with the button below, then"
 			" sign in at {1}/lms with this email."
 		).format(escape_html(organisation), get_url().rstrip("/")),
 	)
-	return {"member": member, "sent": 1}
 
 
 def _may_manage(organisation: str) -> None:

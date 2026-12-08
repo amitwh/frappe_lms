@@ -336,6 +336,16 @@ scheduler_events = {
 		"lms.lms.doctype.course_evaluator.course_evaluator.clear_expired_time_off",
 		"lms.lms.api_documents.documents_cache_sweep",
 	],
+	# The scheduler follows the system clock, which on this estate is
+	# Asia/Kolkata, so both entries below are IST.
+	"cron": {
+		"0 10 * * *": [
+			"lms.lms.nudges.send_nudges",
+		],
+		"30 9 * * 1": [
+			"lms.lms.nudges.send_weekly_digest",
+		],
+	},
 }
 
 # Testing
