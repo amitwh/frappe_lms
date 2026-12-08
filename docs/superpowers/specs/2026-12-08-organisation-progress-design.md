@@ -184,3 +184,31 @@ export_training_report(training_type, training, search, order_by, order, file_fo
 - The file has one column per session with a short mark, then the completion columns.
 - Left out on purpose: driving the sessions from the batch timetable, and the login-session view of
   the audit page, which already covers who signed in when.
+
+## Decisions made while building (08-12-2026, corrected by a real-browser rehearsal)
+
+- **A seventh stage, `not_enrolled`.** An Admin or Supervisor enrolled in none of the organisation's
+  courses stood under "In progress" at 0%. They are "Not enrolled" now.
+- **Settings opens for an organisation's own Admin or Supervisor**, with exactly two items
+  (Organisation, Organisation progress). Until then the dialog was a Moderators' one, so the people
+  the two screens were built for had no way in. The session carries `is_organisation_admin` and
+  `is_organisation_supervisor` for it; the dialog does not ask for the site's settings document in
+  their name.
+- **The session report has two more doors**: beside Export analytics on a course's dashboard and on a
+  batch's dashboard. A course's instructors reach it without an organisation role, and a batch had no
+  other way to its report.
+- **The progress page has the widest dialog (7xl)**, a member column with a floor that stays pinned
+  while the grid scrolls, and course columns wide enough for a title beside two actions.
+- **Readers take both methods**, as the fork's other readers do: every settings screen asks with a
+  POST, and GET-only readers answered 403 to the page built on them.
+- **Sorting by role and by stage** is accepted; the stage follows the order the stages are judged in.
+- **A learner of an organisation is not its staff.** `user_organisations` counts Admin and Supervisor
+  memberships only. It counted a Learner's membership too, which let any learner read the course and
+  batch dashboards over HTTP (student lists with addresses). The rehearsal found it because it called
+  the new screens as a plain learner; `lms/tests/security/test_learner_has_no_staff_reach.py` holds it.
+- **The WhatsApp message is plain text** (no HTML escaping), and its day uses the framework's
+  `dd/mm/yyyy` tokens: a capital `DD` is the day of the year.
+- **The digest links to `…/lms#settings/organisation-progress`**, the address the settings dialog
+  answers; there is no route for it.
+- **The certificate records carry the verification code in a column of its own**; the link beside it
+  opens the public verify page, where the code is typed.
