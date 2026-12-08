@@ -89,6 +89,8 @@ from lms.lms.permissions import (
 	can_read_course_records,
 	can_view_batch,
 	is_concreteinfo_staff,
+	is_organisation_admin,
+	is_organisation_supervisor,
 	is_site_administrator,
 	organisation_batch_names,
 	organisation_learners,
@@ -138,6 +140,10 @@ def get_user_info():
 	user["roles"] = frappe.get_roles(user.name)
 	user.is_instructor = "Course Creator" in user.roles
 	user.is_moderator = "Moderator" in user.roles
+	# Whether the signed-in user administers or supervises a client organisation: the menu
+	# offers the two organisation screens on it, and nothing else, to such a person.
+	user.is_organisation_admin = is_organisation_admin()
+	user.is_organisation_supervisor = is_organisation_supervisor()
 	user.is_evaluator = "Batch Evaluator" in user.roles
 	user.is_student = not user.is_instructor and not user.is_moderator and not user.is_evaluator
 	user.is_fc_site = is_fc_site()

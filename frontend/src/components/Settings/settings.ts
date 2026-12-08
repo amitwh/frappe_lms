@@ -38,6 +38,20 @@ import type { CloudSettingsPanel } from '@frappe/cloud-sdk'
 // Loaded on demand, same as the Email Accounts form below it in the tree:
 // Communication > General renders every time Settings opens, and this reads
 // a second list nothing else on the page needs.
+// Function declarations, ahead of the tree: a component imported below reads the tree at its
+// own import time, and a `const` here would not exist yet when that happens.
+/** A site Moderator, from the session. */
+export function isModerator(): boolean {
+	return Boolean(usersStore().userResource.data?.is_moderator)
+}
+
+/** An organisation's Admin or Supervisor, from the session: the two organisation screens are
+ * theirs, whatever else they are not. */
+export function hasOrganisationRole(): boolean {
+	const user = usersStore().userResource.data
+	return Boolean(user?.is_organisation_admin) || Boolean(user?.is_organisation_supervisor)
+}
+
 const emailAccountDefaults = markRaw(
 	defineAsyncComponent(
 		() => import('@/components/Settings/EmailAccount/EmailAccountDefaults.vue')
@@ -320,11 +334,15 @@ export const settingsTree: SettingsGroup[] = [
 	},
 	{
 		label: __('User Management'),
+		// An organisation's own Admin or Supervisor reaches the two organisation screens
+		// through here and sees nothing else of the group.
+		audience: () => isModerator() || hasOrganisationRole(),
 		items: [
 			{
 				label: __('Users'),
 				slug: 'members',
 				icon: 'lucide-user',
+				condition: isModerator,
 				records: true,
 				page: membersSettingsPage,
 			},
@@ -344,6 +362,7 @@ export const settingsTree: SettingsGroup[] = [
 				label: __('Invites'),
 				slug: 'invites',
 				icon: 'lucide-mail',
+				condition: isModerator,
 				page: invitesSettingsPage,
 			},
 		],
@@ -595,8 +614,6 @@ export const settingsTree: SettingsGroup[] = [
 ]
 
 export const isGroupVisible = (group: SettingsGroup): boolean =>
-	group.audience
-		? group.audience()
-		: Boolean(usersStore().userResource.data?.is_moderator)
+	group.audience ? group.audience() : isModerator()
 
 export const canOpenSettings = (): boolean => settingsTree.some(isGroupVisible)

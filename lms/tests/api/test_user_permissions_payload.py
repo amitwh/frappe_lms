@@ -38,6 +38,45 @@ class TestUserPermissionsPayload(BaseTestUtils):
 		self.assertEqual(perms["Course Lesson"]["read"], 0)
 		self.assertEqual(perms["Course Chapter"]["read"], 1)
 
+	def test_the_payload_says_whether_the_user_holds_an_organisation_role(self):
+		"""The menu offers the two organisation screens on this. An organisation's
+		Admin or Supervisor who is not a Moderator would otherwise find no way in."""
+
+		def person(label):
+			return self._create_user(
+				f"orgrole-{label}-{frappe.generate_hash(length=6)}@example.com",
+				"Org",
+				label.title(),
+				["LMS Student"],
+			)
+
+		admin, supervisor, student = person("admin"), person("supervisor"), person("student")
+		frappe.set_user("Administrator")
+		organisation = frappe.get_doc(
+			{
+				"doctype": "LMS Organisation",
+				"organisation_name": f"Payload Org {frappe.generate_hash(length=6)}",
+				"contact_email": admin.email,
+				"active": 1,
+			}
+		).insert()
+		for member, role in ((admin, "Admin"), (supervisor, "Supervisor")):
+			frappe.get_doc(
+				{
+					"doctype": "LMS Organisation Member",
+					"organisation": organisation.name,
+					"member": member.name,
+					"role": role,
+				}
+			).insert()
+
+		for member, is_admin, is_supervisor in ((admin, 1, 0), (supervisor, 0, 1), (student, 0, 0)):
+			frappe.set_user(member.name)
+			info = get_user_info()
+			self.assertEqual(info["is_organisation_admin"], is_admin, member.name)
+			self.assertEqual(info["is_organisation_supervisor"], is_supervisor, member.name)
+			self.assertEqual(info["is_moderator"], 0)
+
 	def test_every_declared_doctype_is_answered(self):
 		"""A doctype that stops existing would otherwise drop out of the payload
 		silently and every UI affordance keyed on it would go dark."""
