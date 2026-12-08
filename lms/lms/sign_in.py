@@ -5,7 +5,7 @@ from datetime import timedelta
 import frappe
 from frappe import _
 from frappe.auth import LoginManager
-from frappe.utils import cint, escape_html, get_url, now_datetime
+from frappe.utils import cint, get_url, now_datetime
 
 from lms.lms.branded_mail import app_name
 from lms.lms.participant_import import send_password_setup_mail
@@ -71,7 +71,7 @@ def offer_password_setup(user_name: str) -> str:
 		send_password_setup_mail(
 			user_name=user_name,
 			subject=_("Set a new password to sign in to {0}").format(app_name()),
-			intro=_intro(user_name),
+			intro=_intro(),
 			copy_owner=False,
 		)
 	except Exception:
@@ -81,17 +81,17 @@ def offer_password_setup(user_name: str) -> str:
 	return "sent"
 
 
-def _intro(user_name: str) -> str:
+def _intro() -> str:
 	"""The paragraph above the setup button; already HTML for the caller.
 
-	The learner's own email is the only part anyone controls, so that is the
-	only part escaped.
+	Nothing in it is written by anyone but the app, so there is nothing to escape.
 	"""
 	return _(
-		"We noticed a failed sign-in for your account. Set a new password with the button below,"
-		" then sign in at {0}/lms with this email: {1}. If it was not you, you can ignore this"
-		" mail — the link stops working once it has been used, or after a while."
-	).format(get_url().rstrip("/"), escape_html(user_name))
+		"We noticed a failed sign-in for your account. Set a new password with the button below —"
+		" you are signed in as soon as it is set. Next time, sign in at {0}/lms with this email and"
+		" that password. If it was not you, you can ignore this mail — the link stops working once"
+		" it has been used, or after a while."
+	).format(get_url().rstrip("/"))
 
 
 class _ArmedLoginManager(LoginManager):

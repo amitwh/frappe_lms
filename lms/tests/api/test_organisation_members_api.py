@@ -207,9 +207,27 @@ class TestOrganisationMembersApi(BaseTestUtils):
 		call = mock_send.call_args.kwargs
 		self.assertEqual(call["user_name"], email)
 		self.assertEqual(call["subject"], f"Welcome to OmA-{self.hash}")
+		# The welcome greets by first name and names the organisation.
+		self.assertIn(f"Hello New Person, OmA-{self.hash} has added you to", call["intro"])
+		self.assertIn("you are signed in as soon as it is set", call["intro"])
 		# The welcome carries a one-click setup link - a live credential - so the
 		# owner's standing copy stays out, exactly as for the invitation mails.
 		self.assertFalse(call["copy_owner"])
+
+	def test_a_first_name_with_markup_reaches_the_welcome_escaped(self):
+		"""The name is escaped on the account when it is created, so a `<b>` in
+		it can never reach the mail as markup."""
+		self._as(self.admin)
+		email = f"om-marked-{self.hash}@example.com"
+		with patch.object(frappe.db, "get_creation_count", return_value=999):
+			with patch("lms.lms.organisation_members.send_password_setup_mail") as mock_send:
+				add_organisation_member(
+					organisation=self.org_a, role="Learner", email=email, full_name="Marked <b>Name</b>"
+				)
+
+		intro = mock_send.call_args.kwargs["intro"]
+		self.assertIn("Hello Marked &lt;b&gt;Name&lt;/b&gt;", intro)
+		self.assertNotIn("<b>", intro)
 
 	def test_a_new_person_is_created_with_the_phone_from_the_call(self):
 		self._as(self.admin)
@@ -473,6 +491,7 @@ class TestOrganisationMembersApi(BaseTestUtils):
 		self.assertIn("Hello Org, your sign-in link for", message)
 		self.assertIn(result["link"], message)
 		self.assertIn(f"{get_url().rstrip('/')}/lms", message)
+		self.assertIn("you are signed in as soon as it is set", message)
 		if expiry:
 			self.assertTrue(before in message or after in message)
 		else:

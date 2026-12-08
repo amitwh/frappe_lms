@@ -14,7 +14,16 @@ import io
 
 import frappe
 from frappe import _
-from frappe.utils import escape_html, get_url, now_datetime, random_string, validate_email_address
+from frappe.utils import (
+	add_to_date,
+	cint,
+	escape_html,
+	formatdate,
+	get_url,
+	now_datetime,
+	random_string,
+	validate_email_address,
+)
 from frappe.utils.data import sha256_hash
 
 from lms.lms.branded_mail import send_branded_mail
@@ -25,6 +34,7 @@ from lms.lms.permissions import (
 	is_own_organisation_target,
 	organisation_of,
 )
+from lms.lms.utils import get_lms_path
 
 MAX_CSV_PARTICIPANTS: int = 500
 MAX_CSV_BYTES: int = 1_000_000
@@ -233,21 +243,37 @@ def csv_preview(course: str, participants: list[dict], purchased_certificate: bo
 
 
 def invitation_mail_args(user_name: str, course: str) -> dict:
-	"""The context the participant invitation mail renders with."""
+	"""The context the participant invitation mail renders with.
+
+	`link_valid_till` feeds the template's sentence about how long the fresh
+	setup link works; where it never expires, the words say so.
+	"""
 	return {
 		"participant_name": frappe.db.get_value("User", user_name, "full_name"),
 		"email": user_name,
 		"course_title": frappe.db.get_value("LMS Course", course, "title"),
+		"link_valid_till": _link_valid_till(),
 		"site_url": get_url().rstrip("/"),
 	}
 
 
-def password_setup_link(user_name: str) -> str:
+def _link_valid_till() -> str:
+	"""The date the fresh setup link stops working, as DD/MM/YYYY — or the words
+	for "never" when the site sets no expiry, so the sentence still reads."""
+	expiry = cint(frappe.db.get_single_value("System Settings", "reset_password_link_expiry_duration"))
+	if not expiry:
+		return _("it does not expire")
+	return formatdate(add_to_date(now_datetime(), seconds=expiry), "dd/mm/yyyy")
+
+
+def password_setup_link(user_name: str, redirect_to: str | None = None) -> str:
 	"""A one-click /update-password link for a participant who has never signed in.
 
 	frappe keeps only the key's sha256 on the User row and the raw key exists
 	solely inside the link, so this generates the key, stamps the generation
 	time the link-expiry check compares against, and builds the URL itself.
+	With `redirect_to`, frappe is told where to send the person the moment the
+	password is set, in place of the site's default landing page.
 	"""
 	key = frappe.generate_hash(length=32)
 	frappe.db.set_value(
@@ -258,6 +284,8 @@ def password_setup_link(user_name: str) -> str:
 			"last_reset_password_key_generated_on": now_datetime(),
 		},
 	)
+	if redirect_to:
+		frappe.cache.hset("redirect_after_login", user_name, redirect_to)
 	return f"{get_url().rstrip('/')}/update-password?key={key}"
 
 
@@ -293,16 +321,24 @@ def send_participant_invitations(created: list[str], course: str) -> None:
 	The Email Template comes from LMS Settings; without one a plain message with
 	a one-click password-setup link still goes out. The mail carries that link —
 	a live credential — so the owner's standing copy stays out, as with the
-	password-setup mail. Each send stands on its own, so one bad recipient costs
-	one line in the error log and the rest of the file is unaffected.
+	password-setup mail. The link is pointed at the course page, so the learner
+	is signed in and taken to their course the moment the password is set. Each
+	send stands on its own, so one bad recipient costs one line in the error log
+	and the rest of the file is unaffected.
 	"""
+	# At the function level, as in parse_participant_csv: organisation_members
+	# imports this module's mail helpers, so a top-level import would close the
+	# pair into a cycle.
+	from lms.lms.organisation_members import _link_lifetime_sentence
+
 	template = frappe.db.get_single_value("LMS Settings", "participant_invitation_template")
 	course_title = frappe.db.get_value("LMS Course", course, "title")
 	subject = _("You have been enrolled in {0}").format(course_title)
+	redirect_to = f"/{get_lms_path()}/courses/{course}"
 	for email in created:
 		try:
 			args = invitation_mail_args(email, course)
-			args["setup_link"] = password_setup_link(email)
+			args["setup_link"] = password_setup_link(email, redirect_to=redirect_to)
 			if template:
 				send_branded_mail(
 					recipients=email,
@@ -316,10 +352,17 @@ def send_participant_invitations(created: list[str], course: str) -> None:
 					recipients=email,
 					subject=subject,
 					message=_(
-						"Welcome, {0}. You have been enrolled in {1}. Set your password once with the"
-						" button below, then sign in at {2}/lms with this email. If the link stops"
-						' working, use "Forgot Password" on the sign-in page.'
-					).format(args["participant_name"] or email, course_title, args["site_url"])
+						"Hello {0}, you have been enrolled in {1}. Create the password you will"
+						" sign in with: the button takes you to it, and you are signed in and"
+						" taken to your course as soon as it is set. {2} Next time, sign in at"
+						" {3}/lms with this email and that password. If the link stops working,"
+						' use "Forgot Password" on the sign-in page.'
+					).format(
+						args["participant_name"] or email,
+						course_title,
+						_link_lifetime_sentence(),
+						args["site_url"],
+					)
 					+ _password_setup_markup(args["setup_link"]),
 					args=args,
 					copy_owner=False,

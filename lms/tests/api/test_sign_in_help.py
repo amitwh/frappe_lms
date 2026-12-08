@@ -16,9 +16,9 @@ import frappe
 from frappe import _
 from frappe.auth import CookieManager, LoginManager
 from frappe.tests import IntegrationTestCase
-from frappe.utils import now_datetime, set_request
+from frappe.utils import get_url, now_datetime, set_request
 
-from lms.lms.sign_in import SIGN_IN_HELP_MESSAGE, after_login_locked, before_login
+from lms.lms.sign_in import SIGN_IN_HELP_MESSAGE, _intro, after_login_locked, before_login
 
 # Three days, the System Setting that governs how long a reset link stays live.
 LINK_EXPIRY_SECONDS = 3 * 24 * 3600
@@ -161,6 +161,14 @@ class TestSignInHelp(IntegrationTestCase):
 
 		helper.assert_called_once()
 		self.assertEqual(frappe.local.response["message"], SIGN_IN_HELP_MESSAGE)
+
+	def test_the_setup_mail_says_the_learner_is_signed_in_at_once(self):
+		# Setting the password signs the learner in, so the mail no longer sends them to a
+		# sign-in form afterwards; it still says where to sign in the next time.
+		paragraph = _intro()
+		self.assertIn("you are signed in as soon as it is set", paragraph)
+		self.assertIn(f"{get_url().rstrip('/')}/lms", paragraph)
+		self.assertIn("Next time, sign in", paragraph)
 
 	# An account already holding a live link is not mailed (the key is singular)
 	# --------------------------------------------------------------------------

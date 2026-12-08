@@ -221,12 +221,7 @@ def add_organisation_member(
 			send_password_setup_mail(
 				user_name=email,
 				subject=_("Welcome to {0}").format(organisation_row.organisation_name),
-				intro=_(
-					"Your {0} account has been created. Set your password once with the button"
-					" below, then sign in at {1}/lms with this email."
-				).format(escape_html(organisation_row.organisation_name), get_url().rstrip("/"))
-				+ " "
-				+ _('If the link stops working, use "Forgot Password" on the sign-in page.'),
+				intro=_new_member_intro(user.first_name, organisation_row.organisation_name),
 				copy_owner=False,
 			)
 
@@ -357,7 +352,10 @@ def get_member_whatsapp_link(organisation: str, member: str) -> dict:
 				_member_first_name(member), app_name(), link
 			),
 			_link_lifetime_sentence(),
-			_("Set your password, then sign in at {0}/lms with this email.").format(get_url().rstrip("/")),
+			_(
+				"Open the link to set your password — you are signed in as soon as it is set. Next"
+				" time, sign in at {0}/lms with this email and that password."
+			).format(get_url().rstrip("/")),
 		]
 	)
 	return {
@@ -382,6 +380,43 @@ def resend_member_invitation(organisation: str, member: str) -> dict:
 	return {"member": member, "sent": 1}
 
 
+def _new_member_intro(first_name: str | None, organisation_name: str) -> str:
+	"""The welcome paragraph above the setup button; already HTML for the caller.
+
+	The first name went through escape_html when the account was created, so it
+	passes through as it stands — escaping it a second time would show the
+	entities to the reader. The organisation's name arrives raw and is escaped
+	here, the only part anyone controls. An account without a first name is
+	welcomed without the greeting, not with a "Hello ," and an empty name.
+	"""
+	if first_name:
+		return _(
+			"Hello {0}, {1} has added you to {2}. Create the password you will"
+			" sign in with: the button takes you to it, and you are signed in as"
+			" soon as it is set. {3} Next time, sign in at {4}/lms with this email"
+			' and that password. If the link stops working, use "Forgot Password"'
+			" on the sign-in page."
+		).format(
+			first_name,  # escaped on the account when it was created
+			escape_html(organisation_name),
+			app_name(),
+			_link_lifetime_sentence(),
+			get_url().rstrip("/"),
+		)
+	return _(
+		"{0} has added you to {1}. Create the password you will sign in with:"
+		" the button takes you to it, and you are signed in as soon as it is"
+		" set. {2} Next time, sign in at {3}/lms with this email and that"
+		' password. If the link stops working, use "Forgot Password" on the'
+		" sign-in page."
+	).format(
+		escape_html(organisation_name),
+		app_name(),
+		_link_lifetime_sentence(),
+		get_url().rstrip("/"),
+	)
+
+
 def _invitation_mail_text(organisation: str) -> tuple[str, str]:
 	"""The subject and the intro of the invitation mail a member is sent.
 
@@ -393,9 +428,16 @@ def _invitation_mail_text(organisation: str) -> tuple[str, str]:
 	return (
 		_("Set your password to sign in to {0}").format(app_name()),
 		_(
-			"You are a member of {0}. Set your password with the button below, then"
-			" sign in at {1}/lms with this email."
-		).format(escape_html(organisation), get_url().rstrip("/")),
+			"You are a member of {0}, and your account at {1} is waiting for its"
+			" password. Create it with the button below — you are signed in as"
+			" soon as it is set. {2} Next time, sign in at {3}/lms with this"
+			" email and that password."
+		).format(
+			escape_html(organisation),
+			app_name(),
+			_link_lifetime_sentence(),
+			get_url().rstrip("/"),
+		),
 	)
 
 

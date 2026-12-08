@@ -163,3 +163,4 @@ lms.patches.v16_0.seed_notification_email_templates #06-12-2026
 lms.patches.v16_0.seed_participant_invitation_template #07-12-2026
 lms.patches.v16_0.participant_invitation_setup_link #07-12-2026
 lms.patches.v16_0.sign_in_policy #08-12-2026
+lms.patches.v16_0.participant_invitation_signed_in_wording #08-12-2026

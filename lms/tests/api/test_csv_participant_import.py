@@ -1,10 +1,15 @@
 # Copyright (c) 2026, Frappe and Contributors
 # See license.txt
 
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
 from unittest.mock import patch
 
 import frappe
+from frappe.auth import CookieManager, LoginManager
+from frappe.core.doctype.user.user import update_password
+from frappe.utils import set_request
 from frappe.utils.data import sha256_hash
 
 from lms.lms import branded_mail
@@ -21,10 +26,13 @@ from lms.lms.participant_import import (
 	csv_preview,
 	invitation_mail_args,
 	parse_participant_csv,
+	password_setup_link,
 	send_participant_invitations,
 )
 from lms.lms.permissions import administered_learners, is_organisation_admin, is_organisation_supervisor
 from lms.lms.test_helpers import BaseTestUtils
+from lms.patches.v16_0.participant_invitation_signed_in_wording import execute
+from lms.patches.v16_0.seed_participant_invitation_template import BODY, SUBJECT, TEMPLATE_NAME
 
 
 class TestCsvParticipantImport(BaseTestUtils):
@@ -418,10 +426,14 @@ class TestCsvParticipantImport(BaseTestUtils):
 
 	def test_invitation_mail_args_shape(self):
 		args = invitation_mail_args(self.learner, self.course)
-		self.assertEqual(sorted(args), ["course_title", "email", "participant_name", "site_url"])
+		self.assertEqual(
+			sorted(args), ["course_title", "email", "link_valid_till", "participant_name", "site_url"]
+		)
 		self.assertEqual(args["participant_name"], "CSV Learner")
 		self.assertEqual(args["email"], self.learner)
 		self.assertEqual(args["course_title"], frappe.db.get_value("LMS Course", self.course, "title"))
+		# The expiry the site sets decides between a date and the words for "never".
+		self.assertRegex(args["link_valid_till"], r"\d{2}/\d{2}/\d{4}|it does not expire")
 		self.assertTrue(args["site_url"].startswith("http"))
 
 	def test_send_uses_the_settings_template(self):
@@ -439,6 +451,9 @@ class TestCsvParticipantImport(BaseTestUtils):
 		frappe.db.set_single_value("LMS Settings", "participant_invitation_template", template.name)
 		self.addCleanup(frappe.db.set_single_value, "LMS Settings", "participant_invitation_template", None)
 
+		# The send now points the setup link at the course page; the stored
+		# redirect is redis state, so it is dropped again by hand.
+		self.addCleanup(frappe.cache.hdel, "redirect_after_login", self.learner)
 		with patch("lms.lms.participant_import.send_branded_mail") as mock_send:
 			send_participant_invitations([self.learner], self.course)
 
@@ -464,15 +479,100 @@ class TestCsvParticipantImport(BaseTestUtils):
 		frappe.db.set_single_value("LMS Settings", "participant_invitation_template", None)
 		self.addCleanup(frappe.db.set_single_value, "LMS Settings", "participant_invitation_template", None)
 
+		# The send now points the setup link at the course page; the stored
+		# redirect is redis state, so it is dropped again by hand.
+		self.addCleanup(frappe.cache.hdel, "redirect_after_login", self.learner)
 		with patch("lms.lms.participant_import.send_branded_mail") as mock_send:
 			send_participant_invitations([self.learner], self.course)
 
 		mock_send.assert_called_once()
 		call = mock_send.call_args.kwargs
 		self.assertIn("/update-password?key=", call["message"])
+		# The plain message says the learner is signed in and taken to the course.
+		self.assertIn("signed in and taken to your course", call["message"])
 		key = call["args"]["setup_link"].split("key=")[1]
 		self.assertEqual(frappe.db.get_value("User", self.learner, "reset_password_key"), sha256_hash(key))
 		self.assertTrue(frappe.db.get_value("User", self.learner, "last_reset_password_key_generated_on"))
+
+	def test_the_setup_link_stores_the_course_redirect_for_update_password(self):
+		"""The invitation's link stores the course page as the redirect, and the
+		framework hands it back the moment the password is set — then forgets it."""
+		redirect_to = "/lms/courses/x"
+		link = password_setup_link(self.learner, redirect_to=redirect_to)
+		self.addCleanup(frappe.cache.hdel, "redirect_after_login", self.learner)
+		self.assertEqual(frappe.cache.hget("redirect_after_login", self.learner), redirect_to)
+
+		# The learner finishes the flow the link opens, staged the way frappe's
+		# own auth tests stage it: a request, the cookie manager, the login
+		# manager. Both a sign-in and a session row commit, and a commit here
+		# would destroy the savepoint the suite's tearDown rolls back to, so the
+		# commit is held while the flow runs and the request state it leaves
+		# behind is restored afterwards.
+		previous_manager = getattr(frappe.local, "login_manager", None)
+		previous_session_obj = getattr(frappe.local, "session_obj", None)
+		self.addCleanup(setattr, frappe.local, "login_manager", previous_manager)
+		self.addCleanup(setattr, frappe.local, "session_obj", previous_session_obj)
+		with patch.object(frappe.db, "commit"):
+			set_request(path="/random")
+			frappe.local.request_ip = "127.0.0.69"
+			frappe.local.cookie_manager = CookieManager()
+			frappe.local.login_manager = LoginManager()
+			returned = update_password(
+				new_password="Adequate!Pass1", key=link.rsplit("key=", 1)[-1], logout_all_sessions=1
+			)
+		frappe.set_user("Administrator")
+
+		self.assertEqual(returned, redirect_to)
+		self.assertIsNone(frappe.cache.hget("redirect_after_login", self.learner))
+
+	def test_the_seeded_template_mail_says_the_learner_is_signed_in(self):
+		"""The mail a live site really sends is the seeded template rendered: it
+		carries the new wording and the day the setup link stops working."""
+		template = frappe.get_doc(
+			{
+				"doctype": "Email Template",
+				"__newname": f"LMS Participant Invitation Seeded {self.hash}",
+				"subject": SUBJECT,
+				"use_html": 1,
+				"response_html": BODY,
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.delete_doc, "Email Template", template.name, force=1)
+		frappe.db.set_single_value("LMS Settings", "participant_invitation_template", template.name)
+		self.addCleanup(frappe.db.set_single_value, "LMS Settings", "participant_invitation_template", None)
+
+		# A date needs an expiry: three days, the setting the sign-in tests use.
+		original_expiry = frappe.db.get_single_value(
+			"System Settings", "reset_password_link_expiry_duration", cache=False
+		)
+		frappe.db.set_single_value("System Settings", "reset_password_link_expiry_duration", 3 * 24 * 3600)
+		frappe.db.value_cache.clear()
+		self.addCleanup(
+			frappe.db.set_single_value,
+			"System Settings",
+			"reset_password_link_expiry_duration",
+			original_expiry,
+		)
+		self.addCleanup(frappe.db.value_cache.clear)
+		# The send now points the setup link at the course page; the stored
+		# redirect is redis state, so it is dropped again by hand.
+		self.addCleanup(frappe.cache.hdel, "redirect_after_login", self.learner)
+
+		send_participant_invitations([self.learner], self.course)
+
+		rows = frappe.get_all("Email Queue Recipient", filters={"recipient": self.learner}, pluck="parent")
+		self.assertTrue(rows)
+		# The queued message is MIME, quoted-printable: read its HTML parts, not the wire form.
+		content = " ".join(
+			part.get_content()
+			for name in rows
+			for part in BytesParser(policy=policy.default)
+			.parsebytes((frappe.db.get_value("Email Queue", name, "message") or "").encode())
+			.walk()
+			if part.get_content_type() == "text/html"
+		)
+		self.assertIn("signed in and taken to your course", content)
+		self.assertRegex(content, r"\d{2}/\d{2}/\d{4}")
 
 	def test_the_invitation_mail_is_not_copied_to_the_owner(self):
 		"""The invitation embeds a one-click set-password link - a live credential,
@@ -481,6 +581,9 @@ class TestCsvParticipantImport(BaseTestUtils):
 		self.addCleanup(frappe.db.set_single_value, "LMS Settings", "participant_invitation_template", None)
 
 		owner_address = f"owner-{self.hash}@example.com"
+		# The send now points the setup link at the course page; the stored
+		# redirect is redis state, so it is dropped again by hand.
+		self.addCleanup(frappe.cache.hdel, "redirect_after_login", self.learner)
 		with patch.object(branded_mail, "BCC_COPY_TO", owner_address):
 			send_participant_invitations([self.learner], self.course)
 
@@ -491,6 +594,10 @@ class TestCsvParticipantImport(BaseTestUtils):
 		)
 
 	def test_send_survives_a_mail_failure(self):
+		# Both recipients get a link before their mail is queued; the stored
+		# redirects are redis state, so they are dropped again by hand.
+		self.addCleanup(frappe.cache.hdel, "redirect_after_login", self.learner)
+		self.addCleanup(frappe.cache.hdel, "redirect_after_login", self.admin)
 		with patch("lms.lms.participant_import.send_branded_mail") as mock_send:
 			mock_send.side_effect = [Exception("smtp down"), None]
 			send_participant_invitations([self.learner, self.admin], self.course)
@@ -515,6 +622,53 @@ class TestCsvParticipantImport(BaseTestUtils):
 			patches_txt.index("participant_invitation_setup_link"),
 			patches_txt.index("seed_participant_invitation_template"),
 		)
+
+	def test_signed_in_wording_patch_is_registered(self):
+		app_path = Path(frappe.get_app_path("lms"))
+		patches_txt = app_path.joinpath("patches.txt").read_text()
+		self.assertIn("lms.patches.v16_0.participant_invitation_signed_in_wording", patches_txt)
+		self.assertTrue(
+			app_path.joinpath("patches", "v16_0", "participant_invitation_signed_in_wording.py").is_file()
+		)
+
+	def test_signed_in_wording_patch_rewords_the_seeded_template(self):
+		"""Running the patch on a site whose template still holds the old copy
+		leaves the seed module's wording in the subject and the body."""
+		if frappe.db.exists("Email Template", TEMPLATE_NAME):
+			original = frappe.db.get_value(
+				"Email Template", TEMPLATE_NAME, ["subject", "response_html"], as_dict=True
+			)
+			self.addCleanup(
+				frappe.db.set_value,
+				"Email Template",
+				TEMPLATE_NAME,
+				{"subject": original.subject, "response_html": original.response_html},
+			)
+		else:
+			frappe.get_doc(
+				{
+					"doctype": "Email Template",
+					"__newname": TEMPLATE_NAME,
+					"name": TEMPLATE_NAME,
+					"subject": "old subject",
+					"use_html": 1,
+					"response_html": "old",
+				}
+			).insert(ignore_permissions=True)
+			self.addCleanup(frappe.delete_doc, "Email Template", TEMPLATE_NAME, force=1)
+
+		frappe.db.set_value(
+			"Email Template", TEMPLATE_NAME, {"subject": "old subject", "response_html": "old"}
+		)
+
+		# The patch commits, and a commit here would destroy the savepoint the
+		# suite's tearDown rolls back to; its effect is checked inside the
+		# transaction instead.
+		with patch.object(frappe.db, "commit"):
+			execute()
+
+		self.assertEqual(frappe.db.get_value("Email Template", TEMPLATE_NAME, "subject"), SUBJECT)
+		self.assertEqual(frappe.db.get_value("Email Template", TEMPLATE_NAME, "response_html"), BODY)
 
 	def test_the_endpoint_sends_invitations_after_creation(self):
 		self._as(self.admin)
