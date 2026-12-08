@@ -151,15 +151,24 @@ def set_organisation_nudges(
 def _validated_days(value, label: str, bounds: tuple[int, int]) -> int:
 	"""The day count as a whole number inside `bounds`, or a ValidationError.
 
-	The type guard is for a direct call: over HTTP the whitelist's own casting
-	answers a non-number first.
+	A request delivers every value as text, and a direct call as a number: both
+	are taken. A blank, a fraction, a boolean or a word is refused, as is a
+	count outside the bounds.
 	"""
+	if isinstance(value, bool):
+		days = None
+	elif isinstance(value, int):
+		days = value
+	elif isinstance(value, str) and value.strip().isdigit():
+		days = int(value.strip())
+	else:
+		days = None
 	low, high = bounds
-	if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+	if days is None or not low <= days <= high:
 		frappe.throw(
 			_("{0} must be a whole number from {1} to {2}.").format(label, low, high), frappe.ValidationError
 		)
-	return value
+	return days
 
 
 def _active_organisations() -> list[str]:

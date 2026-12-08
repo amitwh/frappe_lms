@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe import _
+from frappe.exceptions import FrappeTypeError
 from frappe.utils import add_days, now_datetime
 
 from lms.lms.branded_mail import BCC_COPY_TO, app_name
@@ -508,6 +509,38 @@ class TestNudges(BaseTestUtils):
 		for case, never, after, stalled, interval, weekly in cases:
 			with self.subTest(case=case), self.assertRaises(frappe.ValidationError):
 				set_organisation_nudges(self.organisation, never, after, stalled, interval, weekly)
+
+	def test_the_day_counts_arrive_as_text_from_a_request(self):
+		"""The request path: every value a string, the way a form or a query sends it."""
+		frappe.set_user(self.org_admin)
+		values = {
+			"nudge_never_signed_in": "1",
+			"nudge_after_days": "5",
+			"nudge_stalled": "0",
+			"nudge_interval_days": "14",
+			"weekly_digest": "1",
+		}
+
+		saved = frappe.call(set_organisation_nudges, organisation=self.organisation, **values)
+
+		self.assertEqual(saved["nudge_never_signed_in"], 1)
+		self.assertEqual(saved["nudge_after_days"], 5)
+		self.assertEqual(saved["nudge_interval_days"], 14)
+		for field, value in (
+			("nudge_after_days", "31"),
+			("nudge_interval_days", "0"),
+			("nudge_interval_days", "91"),
+		):
+			with self.subTest(field=field, value=value), self.assertRaises(frappe.ValidationError):
+				frappe.call(
+					set_organisation_nudges, organisation=self.organisation, **{**values, field: value}
+				)
+		# Text that is not a whole number at all is refused by the framework, before the function runs.
+		for field, value in (("nudge_after_days", "abc"), ("nudge_after_days", "2.5")):
+			with self.subTest(field=field, value=value), self.assertRaises(FrappeTypeError):
+				frappe.call(
+					set_organisation_nudges, organisation=self.organisation, **{**values, field: value}
+				)
 
 	# The scheduler and the members' list
 	# -----------------------------------
