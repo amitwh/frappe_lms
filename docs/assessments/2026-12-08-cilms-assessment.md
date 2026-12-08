@@ -255,3 +255,50 @@ read in a real browser with every call answering.
 - Subagents ran on glm-5.3-flash under a cap of four, as asked; their work was reviewed line by line
   before it was committed, and two of their results were changed on review (a Request copy written to
   suit a test shim, and production code bent to keep four old assertions).
+
+## 10. The same day, afternoon: what was built and what the rehearsal found (08-12-2026)
+
+On "add and fix all as per your recommendation", and on a later request for a per-session involvement
+and completion report per training.
+
+**Learners.** At 09:35 the 14 Gmail learners who never signed in were each mailed a fresh setup link
+through the product's own "Resend invite" (14 of 14 sent). The 10 on `@sjcpl.in` cannot be reached by
+mail and hold no phone number in the LMS or in the customer's contact sheets; the members screen now
+takes a phone number and prepares a WhatsApp message, so each is a number typed once and one tap.
+
+**Built (fork `d057961bf`, wrapper `b0c3e75`):**
+
+| What | Where it shows |
+|---|---|
+| The organisation's progress: every member against every course, counts, filters, sorting (name, role, stage, sign-in, activity, nudge, each course), paging, Excel and CSV exports, a bulk certificate issue per course | Settings → Organisation progress |
+| The session report of one training: every person against every session (a course's lessons by chapter; a batch's live classes first), involvement in each, completion; export | From a course column of the progress page, and beside Export analytics on the course and batch dashboards |
+| Certificates: an expiry taken from the course (`certificate_validity_months`), a bulk issue, a training-record export with the verification code in its own column | The progress page; the course record |
+| Scheduled nudges (never signed in; stalled) and a weekly digest to the organisation's Admins — opt-in per organisation, nothing mailed until switched on | Settings → Organisation progress, "Automated nudges" |
+| Phone numbers on members and the WhatsApp hand-off; an optional phone column in the CSV import | Settings → Organisation |
+| Settings opens for an organisation's own Admin or Supervisor (two items only) | The user menu |
+| CI on the fork's branch: Ruff, the frontend's tests and production build (blocking), the server suite (reporting) | `.github/workflows/cilms.yml` |
+
+**What the rehearsal found (none of it visible to the unit tests):**
+
+1. **A learner of an organisation could read the staff's records over HTTP** — the course dashboard and
+   its student list, the batch dashboard and its student list (every fellow participant's name and
+   email), and, once built, the organisation screens. The cause was one function at the root of the
+   permission layer, `user_organisations`, which counted a Learner's membership as "belonging". It was
+   live on ubs2 for every enrolled learner. Fixed at the root (`b95d368c2`); a new security test calls
+   every staff read and write as a learner of the organisation.
+2. The new readers were GET-only and the screens ask with POST: 403 on everything.
+3. The nudge settings refused every save from a browser (day counts arrive as text).
+4. The settings dialog asked for the site's settings document in the name of a person who may not read
+   it; the member column of the grid collapsed to nothing; the digest linked to a route that does not
+   exist; the WhatsApp message carried a wrong day ("345/12/2026") and HTML-escaped names.
+
+**Tests at the end:** frontend 258 files, 2,626 tests; server suite 3,131 tests with the 19 known
+failures (concurrency and index tests that need the audit app's site) and none new. CI on the pushed
+head: Ruff and frontend green; the server suite reports 13 failures of the same concurrency family on
+the clean runner.
+
+**Method note.** Four backend tasks and two frontend tasks were built by subagents on the requested
+small model, at most four at once, each in its own worktree with its own test site. Every result was
+reviewed line by line and changed where it was wrong (three fixes in the first four). The defects that
+mattered, items 1–4 above, were found only by calling the real request path as the wrong person and by
+opening the pages in a browser; that rehearsal is now part of the recipe.
