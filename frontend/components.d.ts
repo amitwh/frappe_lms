@@ -190,6 +190,8 @@ declare module 'vue' {
     SectionEmptyState: typeof import('./src/components/SectionEmptyState.vue')['default']
     Select: typeof import('./src/components/Controls/Select.vue')['default']
     Services: typeof import('./src/components/Settings/Services/Services.vue')['default']
+    SessionReportDialog: typeof import('./src/components/Settings/Organisation/SessionReportDialog.vue')['default']
+    SetPhoneDialog: typeof import('./src/components/Settings/Organisation/SetPhoneDialog.vue')['default']
     Settings: typeof import('./src/components/Settings/Settings.vue')['default']
     SettingsCodeField: typeof import('./src/components/Layouts/SettingsCodeField.vue')['default']
     SettingsFields: typeof import('./src/components/Layouts/settings/desktop/SettingsFields.vue')['default']

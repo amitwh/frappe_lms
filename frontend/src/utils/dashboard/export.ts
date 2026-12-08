@@ -230,6 +230,21 @@ export async function downloadCourseReport(course: string): Promise<void> {
 	)
 }
 
+/**
+ * The file a whitelisted method answers with, saved as `filename`: a GET with
+ * `params` as the query, the way `downloadAnalytics` asks for its exports,
+ * and the server's refusal coming back as the error's message.
+ */
+export async function downloadMethodFile(
+	method: string,
+	params: Record<string, string>,
+	filename: string
+): Promise<void> {
+	const query = new URLSearchParams(params).toString()
+	const response = await request(`/api/method/${method}?${query}`)
+	save(await response.blob(), filename)
+}
+
 type Cell = string | number | null | undefined
 
 // A spreadsheet runs a cell that starts with one of these as a formula. The
