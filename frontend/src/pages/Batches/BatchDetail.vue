@@ -43,6 +43,14 @@
 			/>
 			<HeaderButton
 				v-if="tab?.key === 'dashboard' && isAdmin && dashboardState === 'ready'"
+				:label="__('Session report')"
+				icon="lucide-clipboard-list"
+				variant="subtle"
+				data-testid="batch-session-report"
+				@click="sessionReportOpen = true"
+			/>
+			<HeaderButton
+				v-if="tab?.key === 'dashboard' && isAdmin && dashboardState === 'ready'"
 				:label="__('Enroll')"
 				icon="lucide-plus"
 				variant="solid"
@@ -103,6 +111,14 @@
 		kind="batch"
 		:name="batchName"
 	/>
+	<!-- Every person against every session of the batch: its live classes, then each course's lessons. -->
+	<SessionReportDialog
+		v-if="sessionReportOpen"
+		open
+		training-type="batch"
+		:training="batchName"
+		@close="sessionReportOpen = false"
+	/>
 
 	<router-view />
 </template>
@@ -137,6 +153,7 @@ import BatchForm from '@/pages/Batches/BatchForm.vue'
 import Discussions from '@/components/Discussions.vue'
 import HeaderButton from '@/components/HeaderButton.vue'
 import ExportAnalyticsDialog from '@/components/Dashboard/ExportAnalyticsDialog.vue'
+import SessionReportDialog from '@/components/Settings/Organisation/SessionReportDialog.vue'
 import ShortcutTooltip from '@/components/ShortcutTooltip.vue'
 import SkeletonLoader from '@/components/SkeletonLoader.vue'
 import TabbedDetailPage from '@/components/Layouts/TabbedDetailPage.vue'
@@ -270,6 +287,7 @@ const openStudentForm = () => {
 const showExport = ref(false)
 // Mounted on first use: most visits to the dashboard never export.
 const exportMounted = ref(false)
+const sessionReportOpen = ref(false)
 
 const exportAnalytics = () => {
 	exportMounted.value = true

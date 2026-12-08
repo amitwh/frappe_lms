@@ -125,6 +125,32 @@
 				v-if="
 					tab?.key === 'dashboard' && dashboardState === 'ready' && isMobile
 				"
+				variant="subtle"
+				class="!size-9"
+				:label="__('Session report')"
+				:tooltip="__('Session report')"
+				data-testid="course-session-report"
+				@click="sessionReportOpen = true"
+			>
+				<template #icon>
+					<span class="lucide-clipboard-list size-4" />
+				</template>
+			</Button>
+			<Button
+				v-else-if="tab?.key === 'dashboard' && dashboardState === 'ready'"
+				variant="subtle"
+				data-testid="course-session-report"
+				@click="sessionReportOpen = true"
+			>
+				<template #prefix>
+					<span class="lucide-clipboard-list size-4" />
+				</template>
+				{{ __('Session report') }}
+			</Button>
+			<Button
+				v-if="
+					tab?.key === 'dashboard' && dashboardState === 'ready' && isMobile
+				"
 				variant="solid"
 				class="!size-9"
 				:label="__('Enroll')"
@@ -245,6 +271,14 @@
 		kind="course"
 		:name="courseName"
 	/>
+	<!-- Every person against every session of this course, with what they did in each. -->
+	<SessionReportDialog
+		v-if="sessionReportOpen"
+		open
+		training-type="course"
+		:training="courseName"
+		@close="sessionReportOpen = false"
+	/>
 
 	<router-view />
 </template>
@@ -285,6 +319,7 @@ import CourseEditor from '@/pages/Courses/CourseEditor.vue'
 import CourseForm from '@/pages/Courses/CourseForm.vue'
 import LessonHelp from '@/components/LessonHelp.vue'
 import ExportAnalyticsDialog from '@/components/Dashboard/ExportAnalyticsDialog.vue'
+import SessionReportDialog from '@/components/Settings/Organisation/SessionReportDialog.vue'
 import ShortcutTooltip from '@/components/ShortcutTooltip.vue'
 import HeaderButton from '@/components/HeaderButton.vue'
 import { openFormRoute } from '@/composables/useFormRoute'
@@ -439,6 +474,7 @@ function openEnrollForm() {
 const showExport = ref(false)
 // Mounted on first use: most visits to the dashboard never export.
 const exportMounted = ref(false)
+const sessionReportOpen = ref(false)
 
 function exportAnalytics(): void {
 	exportMounted.value = true
