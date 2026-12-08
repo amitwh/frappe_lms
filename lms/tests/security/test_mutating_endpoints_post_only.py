@@ -122,6 +122,7 @@ READ_ONLY_ENDPOINTS = (
 	"lms.lms.email_account.get_email_accounts",
 	"lms.lms.onboarding.get_first_course",
 	"lms.lms.onboarding.get_setup_state",
+	"lms.lms.organisation_certificates.export_organisation_records",
 	"lms.lms.organisation_members.get_organisation_members",
 	"lms.lms.utils.get_assessments",
 	"lms.lms.utils.get_assignment",
