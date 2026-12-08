@@ -1,0 +1,129 @@
+name: CILMS
+
+# The fork's own line. Nothing upstream owns a push to cilms/customizations, so before this file a
+# change reached the two live estates having run no test at all (08-12-2026: two member endpoints
+# that wrote on GET went out that way). Upstream's workflows are left as they are.
+on:
+  push:
+    branches: [cilms/customizations]
+  pull_request:
+    branches: [cilms/customizations]
+  workflow_dispatch:
+
+concurrency:
+  group: cilms-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ruff:
+    name: Ruff
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      # The version pre-commit pins (.pre-commit-config.yaml): keep the two in step.
+      - run: pip install "ruff==0.8.1"
+      - run: ruff check lms
+      - run: ruff format --check lms
+
+  frontend:
+    name: Frontend tests and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The bench layout, because frontend/package.json declares `@framework/ui: link:../../frappe/ui`
+      # the way helpdesk and crm do: a checkout at the workspace root resolves that link outside it.
+      - uses: actions/checkout@v4
+        with:
+          path: apps/lms
+
+      # Only the package the link points at, from the release line the image ships against.
+      - uses: actions/checkout@v4
+        with:
+          repository: frappe/frappe
+          ref: version-16
+          path: apps/frappe
+          sparse-checkout: ui
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          check-latest: true
+          cache: yarn
+          cache-dependency-path: apps/lms/frontend/yarn.lock
+
+      - name: Install dependencies
+        working-directory: apps/lms/frontend
+        run: yarn install --frozen-lockfile
+
+      - name: Unit tests
+        working-directory: apps/lms/frontend
+        run: yarn test
+
+      # The same build the distribution image runs; a page that stops compiling stops here.
+      - name: Production build
+        working-directory: apps/lms/frontend
+        run: yarn build
+
+  server:
+    name: Server tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # The suite has only ever run on the dev bench, where some tests need the audit app the bench
+    # does not carry. Until its standing on a clean site is settled the job reports and does not block.
+    continue-on-error: true
+    services:
+      redis:
+        image: redis:alpine
+        ports:
+          - 6379:6379
+      mariadb:
+        image: mariadb:11
+        ports:
+          - 3306:3306
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=3s --health-retries=20
+    env:
+      # The framework the distribution image pins (frappe_lms_16_custom/Dockerfile).
+      FRAPPE_BRANCH: v16.62.0
+      PAYMENTS_BRANCH: version-16
+      SITE: frappe.local
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Cache the Python downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/uv
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Set up the bench
+        run: bash ${GITHUB_WORKSPACE}/.github/helper/install.sh
+
+      - name: Install the app under test
+        working-directory: /home/runner/pilot/benches/frappe-bench
+        run: |
+          export PATH="$HOME/pilot/bin:$HOME/.local/bin:$PATH"
+          pilot get-app "${GITHUB_WORKSPACE}" --branch "${GITHUB_SHA}" --skip-assets
+          pilot install-app frappe.local lms
+
+      - name: Run the server tests
+        working-directory: /home/runner/pilot/benches/frappe-bench
+        run: pilot frappe --site frappe.local run-tests --app lms
