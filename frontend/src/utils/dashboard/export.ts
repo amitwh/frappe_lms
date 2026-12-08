@@ -88,7 +88,9 @@ async function failure(response: Response): Promise<Error> {
 	}
 }
 
-async function request(url: string): Promise<Response> {
+// Shared with the other file downloads in the app (the organisation
+// progress exports): a CSRF'd GET of a server-built file, saved to disk.
+export async function request(url: string): Promise<Response> {
 	const response = await fetch(url, {
 		headers: { 'X-Frappe-CSRF-Token': window.csrf_token || '' },
 	})
@@ -96,7 +98,7 @@ async function request(url: string): Promise<Response> {
 	return response
 }
 
-function save(blob: Blob, filename: string): void {
+export function save(blob: Blob, filename: string): void {
 	const url = URL.createObjectURL(blob)
 	const link = document.createElement('a')
 	link.href = url
