@@ -2928,3 +2928,33 @@ def organisation_member_has_permission(doc, ptype="read", user=None) -> bool:
 		return role is not None
 	# write, delete and create: the Admins of that organisation only.
 	return role == ORGANISATION_ADMIN
+
+
+def nudge_query_conditions(user=None) -> str:
+	"""A nudge list shows the caller the nudges of their own organisations only."""
+	user = user or frappe.session.user
+	if is_site_administrator(user) or "Moderator" in frappe.get_roles(user):
+		return ""
+	organisations = user_organisations(user)
+	if not organisations:
+		return "1 = 0"
+	nudge = frappe.qb.DocType("LMS Nudge")
+	return _render(nudge.organisation.isin(organisations))
+
+
+def nudge_has_permission(doc, ptype="read", user=None) -> bool:
+	"""A nudge records what the scheduler mailed: the people of its organisation read it.
+
+	The site's own staff read every organisation's, because they run the schedules.
+	Nobody else writes one by hand, so the roles hold the read right alone.
+	"""
+	user = user or frappe.session.user
+	if is_site_administrator(user):
+		return True
+	if "Moderator" in frappe.get_roles(user):
+		return ptype in READ_PERMISSION_TYPES
+	return (
+		ptype in READ_PERMISSION_TYPES
+		and bool(doc.get("organisation"))
+		and doc.organisation in user_organisations(user)
+	)

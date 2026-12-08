@@ -17,7 +17,13 @@
   "address",
   "notes",
   "column_break_lms3",
-  "active"
+  "active",
+  "section_break_nudges",
+  "nudge_never_signed_in",
+  "nudge_after_days",
+  "nudge_stalled",
+  "nudge_interval_days",
+  "weekly_digest"
  ],
  "fields": [
   {
@@ -80,12 +86,55 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Active"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_break_nudges",
+   "fieldtype": "Section Break",
+   "label": "Automated nudges"
+  },
+  {
+   "default": "0",
+   "description": "Mail each member who has never signed in, every so often, a way in.",
+   "fieldname": "nudge_never_signed_in",
+   "fieldtype": "Check",
+   "label": "Nudge members who never sign in"
+  },
+  {
+   "default": "2",
+   "description": "A member is first nudged this many days after joining.",
+   "fieldname": "nudge_after_days",
+   "fieldtype": "Int",
+   "label": "First nudge after (days)",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "description": "Mail each learner who has stopped progressing in a course.",
+   "fieldname": "nudge_stalled",
+   "fieldtype": "Check",
+   "label": "Nudge learners who stop progressing"
+  },
+  {
+   "default": "7",
+   "description": "Days between two nudges to the same person for the same reason.",
+   "fieldname": "nudge_interval_days",
+   "fieldtype": "Int",
+   "label": "Days between nudges",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "description": "Mail the organisation's Admins a summary every Monday morning.",
+   "fieldname": "weekly_digest",
+   "fieldtype": "Check",
+   "label": "Weekly summary to the Admins"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-06 09:00:00.000000",
+ "modified": "2026-12-08 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "LMS",
  "name": "LMS Organisation",

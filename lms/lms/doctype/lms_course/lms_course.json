@@ -39,6 +39,7 @@
   "paid_certificate",
   "column_break_acoj",
   "enable_certification",
+  "certificate_validity_months",
   "section_break_vqbh",
   "course_price",
   "currency",
@@ -145,6 +146,15 @@
    "fieldname": "enable_certification",
    "fieldtype": "Check",
    "label": "Completion Certificate"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.enable_certification",
+   "description": "A certificate issued without an expiry date of its own expires this many months after it is issued. 0 means it does not expire.",
+   "fieldname": "certificate_validity_months",
+   "fieldtype": "Int",
+   "label": "Certificate validity (months)",
+   "non_negative": 1
   },
   {
    "fieldname": "related_courses",

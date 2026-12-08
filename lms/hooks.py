@@ -183,6 +183,7 @@ permission_query_conditions = {
 	"LMS Document Asset": "lms.lms.permissions.asset_query_conditions",
 	"LMS Organisation": "lms.lms.permissions.organisation_query_conditions",
 	"LMS Organisation Member": "lms.lms.permissions.organisation_member_query_conditions",
+	"LMS Nudge": "lms.lms.permissions.nudge_query_conditions",
 }
 
 has_permission = {
@@ -216,6 +217,7 @@ has_permission = {
 	"LMS Document Asset": "lms.lms.permissions.asset_has_permission",
 	"LMS Organisation": "lms.lms.permissions.organisation_has_permission",
 	"LMS Organisation Member": "lms.lms.permissions.organisation_member_has_permission",
+	"LMS Nudge": "lms.lms.permissions.nudge_has_permission",
 }
 
 # DocType Class
