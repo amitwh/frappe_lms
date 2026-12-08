@@ -148,6 +148,16 @@ class TestNudges(BaseTestUtils):
 		frappe.cache.delete_keys("lms:progress_reminder:*")
 		for member in self.members:
 			frappe.cache.delete_value(_cache_key(member))
+		# The jobs walk every organisation on the site. Another one left switched on —
+		# rehearsal data on this shared test site was — answers in the counts below, so
+		# for the length of this transaction the test's organisation is the only one
+		# that can mail.
+		frappe.db.set_value(
+			"LMS Organisation",
+			{"name": ("!=", self.organisation)},
+			{"nudge_never_signed_in": 0, "nudge_stalled": 0, "weekly_digest": 0},
+			update_modified=False,
+		)
 
 	def tearDown(self):
 		frappe.cache.delete_keys("lms:progress_reminder:*")
