@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.model.naming import make_autoname
-from frappe.utils import flt, nowdate
+from frappe.utils import add_months, flt, getdate, nowdate
 from pypika import Case
 
 from lms.lms.branded_mail import send_branded_mail
@@ -37,6 +37,26 @@ class LMSCertificate(Document):
 			self.validate_criteria()
 		self.validate_duplicate_certificate()
 		self.set_organisation()
+		self.set_expiry_from_course()
+		self.validate_expiry_after_issue()
+
+	def set_expiry_from_course(self):
+		"""A certificate the course promises expires when the course says so: its
+		validity in months counts from the issue date onto an empty expiry. A
+		date given by hand stays as given.
+
+		The issue date is required on the doctype, so it is empty only on a row
+		corrupted outside the ORM; the course fills nothing there, as before.
+		"""
+		if not self.course or self.expiry_date or not self.issue_date:
+			return
+		months = frappe.db.get_value("LMS Course", self.course, "certificate_validity_months") or 0
+		if months > 0:
+			self.expiry_date = add_months(self.issue_date, months)
+
+	def validate_expiry_after_issue(self):
+		if self.issue_date and self.expiry_date and getdate(self.expiry_date) < getdate(self.issue_date):
+			frappe.throw(_("The certificate cannot expire before it is issued."), frappe.ValidationError)
 
 	def set_organisation(self):
 		"""The organisation this certificate belongs to: the batch it comes from,

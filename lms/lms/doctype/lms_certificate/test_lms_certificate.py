@@ -4,7 +4,7 @@
 import frappe
 import frappe.client
 from frappe.exceptions import FrappeTypeError
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, getdate, nowdate
 
 from lms.lms.api import save_certificate_details, save_evaluation_details, verify_certificate
 from lms.lms.doctype.lms_certificate.lms_certificate import (
@@ -627,3 +627,79 @@ class TestLMSCertificateAutoIssue(BaseTestUtils):
 		answer, and learns it the same way for every wrong code."""
 		self.assertIsNone(verify_certificate("no-such-code"))
 		self.assertIsNone(verify_certificate(""))
+
+
+class TestLMSCertificateExpiry(BaseTestUtils):
+	"""A certificate the course promises expires when the course says so: the
+	course's validity in months counts onto an empty expiry from the issue date,
+	a date given by hand stays as given, and one that expires before it was
+	issued is refused."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		hash = frappe.generate_hash(length=6).lower()
+		cls.member = cls._create_user(
+			f"cert-expiry-member-{hash}@example.com", "Expiry", "Member", ["LMS Student"]
+		).name
+		cls.instructor = cls._create_user(
+			f"cert-expiry-instructor-{hash}@example.com", "Expiry", "Instructor", ["Course Creator"]
+		).name
+		cls.course = cls._create_course(title=f"Cert Expiry Course {hash}", instructor=cls.instructor).name
+		cls._create_enrollment(cls.member, cls.course)
+
+	@classmethod
+	def _certificate(cls, **fields):
+		payload = {
+			"doctype": "LMS Certificate",
+			"member": cls.member,
+			"course": cls.course,
+			"issue_date": "2026-01-01",
+			"template": get_default_certificate_template(),
+		}
+		payload.update(fields)
+		# nosemgrep: lms-unjustified-ignore-permissions - seeding the rows the rules under test are measured against
+		return frappe.get_doc(payload).insert(ignore_permissions=True)
+
+	def test_a_twelve_month_validity_fills_the_expiry_a_year_out(self):
+		frappe.db.set_value("LMS Course", self.course, "certificate_validity_months", 12)
+		certificate = self._certificate()
+
+		self.assertEqual(
+			frappe.db.get_value("LMS Certificate", certificate.name, "expiry_date"),
+			getdate("2027-01-01"),
+		)
+
+	def test_a_course_without_a_validity_expires_nothing(self):
+		certificate = self._certificate()
+
+		self.assertFalse(certificate.expiry_date)
+		self.assertFalse(frappe.db.get_value("LMS Certificate", certificate.name, "expiry_date"))
+
+	def test_a_date_given_by_hand_is_kept(self):
+		frappe.db.set_value("LMS Course", self.course, "certificate_validity_months", 12)
+		certificate = self._certificate(expiry_date="2026-06-30")
+
+		self.assertEqual(
+			frappe.db.get_value("LMS Certificate", certificate.name, "expiry_date"),
+			getdate("2026-06-30"),
+		)
+
+	def test_the_certificate_cannot_expire_before_it_is_issued(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._certificate(expiry_date="2025-12-31")
+
+	def test_an_edited_certificate_keeps_the_date_it_was_given(self):
+		"""The validity fills an empty expiry once; a correction on the issued
+		certificate is not overridden by the course again."""
+		frappe.db.set_value("LMS Course", self.course, "certificate_validity_months", 12)
+		certificate = self._certificate()
+		self.assertEqual(getdate(certificate.expiry_date), getdate("2027-01-01"))
+
+		certificate.expiry_date = "2026-06-30"
+		certificate.save(ignore_permissions=True)
+
+		self.assertEqual(
+			frappe.db.get_value("LMS Certificate", certificate.name, "expiry_date"),
+			getdate("2026-06-30"),
+		)
