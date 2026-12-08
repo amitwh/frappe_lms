@@ -48,7 +48,7 @@ CERTIFICATE_EXPIRY_WINDOW_DAYS = 90
 ORDER_BY_FIELDS = ("member_name", "last_login", "last_active", "last_nudge")
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist()
 def get_organisation_dashboard(organisation: str) -> dict:
 	"""The headline counts: members by sign-in and stage, per-course progress, certificates by expiry, the nudge settings."""
 	org = _check_organisation_access(organisation)
@@ -91,7 +91,7 @@ def get_organisation_dashboard(organisation: str) -> dict:
 	}
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist()
 def get_organisation_progress(
 	organisation: str,
 	course: str | None = None,
@@ -114,7 +114,7 @@ def get_organisation_progress(
 	}
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist()
 def export_organisation_progress(
 	organisation: str,
 	course: str | None = None,

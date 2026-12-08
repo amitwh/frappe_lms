@@ -114,7 +114,7 @@ def _log_the_run(issued: int, organisation: str, course: str) -> None:
 	)  # nosemgrep: lms-unjustified-ignore-permissions - the endpoint authorised the caller above; the run is recorded for the organisation's Admin
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist()
 def export_organisation_records(organisation: str, file_format: str = "xlsx") -> None:
 	"""The organisation's certificates as an Excel or CSV download.
 

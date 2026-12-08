@@ -106,6 +106,8 @@ READ_ONLY_ENDPOINTS = (
 	"lms.lms.dashboard.organisation.export_organisation_progress",
 	"lms.lms.dashboard.organisation.get_organisation_dashboard",
 	"lms.lms.dashboard.organisation.get_organisation_progress",
+	"lms.lms.dashboard.training_report.get_training_report",
+	"lms.lms.dashboard.training_report.export_training_report",
 	"lms.lms.doctype.course_chapter.course_chapter.get_scorm_playback",
 	"lms.lms.doctype.course_evaluator.course_evaluator.get_schedule",
 	"lms.lms.doctype.course_lesson.course_lesson.serve_resource",

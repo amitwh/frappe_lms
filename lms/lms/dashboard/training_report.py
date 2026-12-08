@@ -57,7 +57,7 @@ DATETIME_PATTERN = "%d/%m/%Y %H:%M"
 NOT_ISSUED = get_datetime("1000-01-01")
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist()
 def get_training_report(
 	training_type: str,
 	training: str,
@@ -86,7 +86,7 @@ def get_training_report(
 	}
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist()
 def export_training_report(
 	training_type: str,
 	training: str,
