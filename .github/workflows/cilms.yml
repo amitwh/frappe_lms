@@ -67,9 +67,14 @@ jobs:
         run: yarn test
 
       # The same build the distribution image runs; a page that stops compiling stops here.
+      # src/socket.js reads the bench's common site config, which every bench has and a bare checkout
+      # does not: an empty one is all the build needs.
       - name: Production build
         working-directory: apps/lms/frontend
-        run: yarn build
+        run: |
+          mkdir -p ../../sites
+          echo '{}' > ../../sites/common_site_config.json
+          yarn build
 
   server:
     name: Server tests
@@ -93,8 +98,10 @@ jobs:
           --health-cmd="healthcheck.sh --connect --innodb_initialized"
           --health-interval=5s --health-timeout=3s --health-retries=20
     env:
-      # The framework the distribution image pins (frappe_lms_16_custom/Dockerfile).
-      FRAPPE_BRANCH: v16.62.0
+      # The head of the release line, as upstream's own suite runs it. The image pins v16.62.0, whose
+      # pypdf pin is older than this app declares (pyproject.toml: pypdf~=7.2.0), and a resolver
+      # refuses that pair; the image builds only because pip is not asked to resolve there.
+      FRAPPE_BRANCH: version-16
       PAYMENTS_BRANCH: version-16
       SITE: frappe.local
     steps:
