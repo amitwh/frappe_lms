@@ -426,7 +426,7 @@ class TestNudges(BaseTestUtils):
 		)
 		content = call["content"]
 		self.assertIn(self.course_title, content)
-		self.assertIn("/lms/settings/organisation-progress", content)
+		self.assertIn("/lms#settings/organisation-progress", content)
 
 	def test_the_digest_renders_from_the_real_dashboard(self):
 		"""No stand-in for the numbers: the mail is built from the dashboard module
@@ -451,7 +451,7 @@ class TestNudges(BaseTestUtils):
 		)
 		self.assertIn(self.organisation_name, content)
 		self.assertIn(self.course_title, content)
-		self.assertIn("/lms/settings/organisation-progress", content)
+		self.assertIn("/lms#settings/organisation-progress", content)
 
 	def test_the_digest_is_silent_when_switched_off(self):
 		with patch("frappe.sendmail") as sendmail:
