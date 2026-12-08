@@ -513,6 +513,33 @@ class TestOrganisationDashboard(BaseTestUtils):
 			],
 		)
 
+		# The stage, in the order the stages are judged: the people who need a hand first.
+		# The two staff never signed in either, and keep the name order among equals.
+		self.assertEqual(
+			self._names(get_organisation_progress(self.org, order_by="stage")),
+			[
+				"Alpha Never",
+				"Org Admin",
+				"Org Super",
+				"Charlie Stalled",
+				"Echo Cert",
+				"Delta Done",
+				"Bravo Progress",
+			],
+		)
+		self.assertEqual(
+			self._names(get_organisation_progress(self.org, order_by="role")),
+			[
+				"Org Admin",
+				"Alpha Never",
+				"Bravo Progress",
+				"Charlie Stalled",
+				"Delta Done",
+				"Echo Cert",
+				"Org Super",
+			],
+		)
+
 		page = get_organisation_progress(self.org, start=2, page_length=2)
 		self.assertEqual(page["total"], 7)
 		self.assertEqual(self._names(page), ["Charlie Stalled", "Delta Done"])

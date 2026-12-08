@@ -45,7 +45,7 @@ ORGANISATION_STAGES = (
 
 CERTIFICATE_EXPIRY_WINDOW_DAYS = 90
 
-ORDER_BY_FIELDS = ("member_name", "last_login", "last_active", "last_nudge")
+ORDER_BY_FIELDS = ("member_name", "role", "stage", "last_login", "last_active", "last_nudge")
 
 
 @frappe.whitelist()
@@ -318,6 +318,11 @@ def _sort_rows(rows: list, order_by: str | None, order: str) -> None:
 	def key(row: dict):
 		if order_by is None or order_by == "member_name":
 			return (row["member_name"] or "").lower()
+		if order_by == "role":
+			return (row["role"] or "").lower()
+		if order_by == "stage":
+			# The stages in their own order, so the people who need a hand come first.
+			return ORGANISATION_STAGES.index(row["stage"])
 		if order_by.startswith("progress:"):
 			return _null_last(row["progress"][order_by[len("progress:") :]]["percent"])
 		return _null_last(row[order_by])
