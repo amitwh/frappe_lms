@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { request as playwrightRequest } from "@playwright/test";
-import type { APIRequestContext, Browser } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import { csrfToken } from "./helpers";
 import { authFile, baseURL } from "./config";
@@ -21,7 +21,7 @@ test.describe("set-password page", () => {
 	// sign-in; every POST that builds their account comes from the admin
 	// session global.setup.ts established, through the same two whitelisted
 	// client methods a real setup script would use.
-	test.beforeAll(async (_, testInfo) => {
+	test.beforeAll(async ({}, testInfo) => {
 		testInfo.setTimeout(60000);
 		api = await playwrightRequest.newContext({
 			baseURL,
@@ -89,10 +89,14 @@ test.describe("set-password page", () => {
 	test("accepts an autofilled password and signs the learner in", async ({
 		browser,
 	}) => {
-		// No storageState: a fresh context is the invited learner's phone, with
-		// no session and nothing to autofill from but the page's own username
-		// field.
-		const context = await browser.newContext({ baseURL });
+		// An empty storage state, spelled out: `browser.newContext` falls back to the
+		// project's own, which is the administrator's session. A fresh context is the
+		// invited learner's phone, with no session and nothing to autofill from but
+		// the page's own username field.
+		const context = await browser.newContext({
+			baseURL,
+			storageState: { cookies: [], origins: [] },
+		});
 		const page = await context.newPage();
 		await page.goto(`/update-password?key=${RAW_KEY}`);
 
@@ -107,17 +111,38 @@ test.describe("set-password page", () => {
 
 		const save = page.getByTestId("set-password-save");
 		await expect(save).toBeEnabled();
-		await save.click();
 
-		// update_password signs the learner in and sends a Website User to
-		// their dashboard, under the SPA's path.
-		await page.waitForURL(/\/lms/, { timeout: 20000 });
-
-		const who = await context.request.get(
-			"/api/method/frappe.auth.get_logged_user"
+		// update_password signs the learner in and the page sends them on to the LMS.
+		// Who the browser is signed in as is read off the app's own first call there:
+		// the page being left still answers as the guest it started as, so a request
+		// made from it proves nothing.
+		const appBooted = page.waitForResponse(
+			(response) =>
+				response.url().includes("lms.lms.api.get_user_info") &&
+				response.ok(),
+			{ timeout: 20000 },
 		);
-		expect(who.ok()).toBeTruthy();
-		expect((await who.json()).message).toBe(EMAIL);
+		await save.click();
+		await page.waitForURL(/\/lms/, { timeout: 20000 });
+		await appBooted;
+
+		// The app then moves the learner on once more (to their home page), so the
+		// question is asked from the browser context's own request context, which
+		// shares its cookies and is not torn down by a navigation, until the page
+		// has settled.
+		await expect
+			.poll(
+				async () => {
+					const response = await context.request.get(
+						"/api/method/frappe.auth.get_logged_user",
+					);
+					return response.ok()
+						? (await response.json()).message
+						: `HTTP ${response.status()}`;
+				},
+				{ timeout: 20000 },
+			)
+			.toBe(EMAIL);
 
 		await context.close();
 	});
