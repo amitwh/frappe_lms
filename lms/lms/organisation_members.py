@@ -21,7 +21,7 @@ from frappe import _
 from frappe.utils import (
 	cint,
 	escape_html,
-	format_date,
+	formatdate,
 	get_url,
 	now_datetime,
 	random_string,
@@ -352,8 +352,9 @@ def get_member_whatsapp_link(organisation: str, member: str) -> dict:
 	link = get_member_sign_in_link(organisation=organisation, member=member)["link"]
 	message = " ".join(
 		[
+			# Plain text for a chat, not a page: it is URL-encoded below, never HTML.
 			_("Hello {0}, your sign-in link for {1} is: {2}").format(
-				escape_html(_member_first_name(member)), escape_html(app_name()), link
+				_member_first_name(member), app_name(), link
 			),
 			_link_lifetime_sentence(),
 			_("Set your password, then sign in at {0}/lms with this email.").format(get_url().rstrip("/")),
@@ -421,7 +422,9 @@ def _link_lifetime_sentence() -> str:
 	expiry = cint(frappe.db.get_single_value("System Settings", "reset_password_link_expiry_duration"))
 	if not expiry:
 		return _("It does not expire.")
-	return _("It works till {0}.").format(format_date(now_datetime() + timedelta(seconds=expiry)))
+	return _("It works till {0}.").format(
+		formatdate(now_datetime() + timedelta(seconds=expiry), "DD/MM/YYYY")
+	)
 
 
 def _may_manage(organisation: str) -> None:

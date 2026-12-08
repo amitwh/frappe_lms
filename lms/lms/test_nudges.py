@@ -333,6 +333,21 @@ class TestNudges(BaseTestUtils):
 		for member in (self.active_learner, self.finished_learner):
 			self.assertFalse(self._nudges_for(kind="Stalled", member=member), member)
 
+	def test_someone_who_never_signed_in_is_not_told_to_pick_up_where_they_left_off(self):
+		"""A learner who never got in is waiting for the sign-in nudge, not for a lesson."""
+		absent = self._staff("absent", "Absent", ["LMS Student"])
+		self._add_member(self.organisation, absent, "Learner")
+		enrollment = self._create_enrollment(absent, self.course).name
+		frappe.db.set_value("LMS Enrollment", enrollment, "creation", add_days(now_datetime(), -20))
+
+		self._switch_nudges(stalled=1)
+		with patch("frappe.sendmail") as sendmail:
+			# The fixture's own stalled learner is the one reminder that goes out.
+			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 1})
+		recipients = {r for call in sendmail.call_args_list for r in call.kwargs["recipients"]}
+		self.assertNotIn(absent, recipients)
+		self.assertFalse(self._nudges_for(kind="Stalled", member=absent))
+
 	def test_the_stalled_interval_holds(self):
 		self._switch_nudges(stalled=1)
 		self._nudge_row(self.stalled_learner, "Stalled", sent_days_ago=3, course=self.course)

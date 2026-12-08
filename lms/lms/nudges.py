@@ -313,9 +313,13 @@ def _never_signed_in_rows(organisation: str, after_days: int) -> list[frappe._di
 
 
 def _stalled_rows(organisation: str, course: str, lessons: list[str], idle_since) -> list[frappe._dict]:
-	"""The organisation's Learners whose enrollment in `course` is unfinished and
-	whose last activity there (their enrollment, when they have none) is older
-	than `idle_since`."""
+	"""The organisation's Learners who have signed in at least once, whose
+	enrollment in `course` is unfinished, and whose last activity there (their
+	enrollment, when they have none) is older than `idle_since`.
+
+	Someone who never signed in is not told to pick up where they left off: they
+	have nowhere to pick up from, and the never-signed-in nudge is their way in.
+	"""
 	Enrollment = frappe.qb.DocType("LMS Enrollment")
 	Member = frappe.qb.DocType("LMS Organisation Member")
 	User = frappe.qb.DocType("User")
@@ -346,6 +350,8 @@ def _stalled_rows(organisation: str, course: str, lessons: list[str], idle_since
 		)
 		.where(
 			(Enrollment.course == course)
+			& User.last_login.isnotnull()
+			& (User.last_login != "")
 			& (fn.Coalesce(progress.lessons_completed, 0) < len(lessons))
 			& (last_active < idle_since)
 		)

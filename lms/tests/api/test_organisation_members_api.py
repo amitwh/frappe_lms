@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import cint, format_date, get_url, now_datetime
+from frappe.utils import cint, formatdate, get_url, now_datetime
 from frappe.utils.data import sha256_hash
 
 from lms.lms.organisation_members import (
@@ -459,9 +459,9 @@ class TestOrganisationMembersApi(BaseTestUtils):
 		self._as(self.admin)
 		frappe.db.set_value("User", self.existing, "mobile_no", "+91 98765 43210")
 		expiry = cint(frappe.db.get_single_value("System Settings", "reset_password_link_expiry_duration"))
-		before = format_date(now_datetime() + timedelta(seconds=expiry))
+		before = formatdate(now_datetime() + timedelta(seconds=expiry), "DD/MM/YYYY")
 		result = get_member_whatsapp_link(organisation=self.org_a, member=self.existing)
-		after = format_date(now_datetime() + timedelta(seconds=expiry))
+		after = formatdate(now_datetime() + timedelta(seconds=expiry), "DD/MM/YYYY")
 
 		self.assertEqual(result["member"], self.existing)
 		self.assertEqual(result["phone"], "919876543210")
@@ -485,6 +485,18 @@ class TestOrganisationMembersApi(BaseTestUtils):
 			"Activity Log", filters={"user": self.admin, "subject": ("like", f"%{self.existing}%")}
 		)
 		self.assertEqual(len(logs), 1)
+
+	def test_the_message_is_plain_text_for_a_chat_not_html(self):
+		"""A chat shows its text as it comes: a name with an apostrophe or an
+		ampersand reaches WhatsApp as the name, never as an entity."""
+		self._as(self.admin)
+		frappe.db.set_value("User", self.existing, {"mobile_no": "9876543210", "first_name": "O'Brien & Co"})
+
+		result = get_member_whatsapp_link(organisation=self.org_a, member=self.existing)
+
+		self.assertIn("Hello O'Brien & Co, your sign-in link for", result["message"])
+		self.assertNotIn("&#39;", result["message"])
+		self.assertNotIn("&amp;", result["message"])
 
 	def test_a_link_without_an_expiry_says_it_does_not_expire(self):
 		self._as(self.admin)
