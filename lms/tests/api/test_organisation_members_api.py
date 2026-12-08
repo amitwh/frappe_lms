@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import cint, formatdate, get_url, now_datetime
+from frappe.utils import cint, get_url, now_datetime
 from frappe.utils.data import sha256_hash
 
 from lms.lms.organisation_members import (
@@ -459,9 +459,9 @@ class TestOrganisationMembersApi(BaseTestUtils):
 		self._as(self.admin)
 		frappe.db.set_value("User", self.existing, "mobile_no", "+91 98765 43210")
 		expiry = cint(frappe.db.get_single_value("System Settings", "reset_password_link_expiry_duration"))
-		before = formatdate(now_datetime() + timedelta(seconds=expiry), "DD/MM/YYYY")
+		before = (now_datetime() + timedelta(seconds=expiry)).strftime("%d/%m/%Y")
 		result = get_member_whatsapp_link(organisation=self.org_a, member=self.existing)
-		after = formatdate(now_datetime() + timedelta(seconds=expiry), "DD/MM/YYYY")
+		after = (now_datetime() + timedelta(seconds=expiry)).strftime("%d/%m/%Y")
 
 		self.assertEqual(result["member"], self.existing)
 		self.assertEqual(result["phone"], "919876543210")

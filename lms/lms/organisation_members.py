@@ -423,7 +423,9 @@ def _link_lifetime_sentence() -> str:
 	if not expiry:
 		return _("It does not expire.")
 	return _("It works till {0}.").format(
-		formatdate(now_datetime() + timedelta(seconds=expiry), "DD/MM/YYYY")
+		formatdate(
+			now_datetime() + timedelta(seconds=expiry), "dd/mm/yyyy"
+		)  # the framework's tokens: a capital DD is the day of the year
 	)
 
 
