@@ -16,7 +16,7 @@ local test site), or **review** (reported by a reviewer and not re-read line by 
 | 1 | **41% of the first cohort never signed in.** 27 of 66 enrolled learners have never logged in; they type passwords, fail, and had no way in. | live | Path built tonight; 25 of them still need a link by hand (§8) |
 | 2 | **Two organisation-member write endpoints accepted GET**, so a cross-site link opened by an organisation admin could deactivate memberships or add a member (CSRF). Nothing runs the test suite on a push to the fork's branch, so nobody saw it. | test, code | Fixed and tested |
 | 3 | **The audit trail recorded the proxy's own address as the learner's for 45% of sign-ins.** | live, code | Fixed in the proxy settings |
-| 4 | **Backups sit on the same disk as the site.** No off-site copy and no restore drill since 02/12. | live | Open — needs a storage target (§7) |
+| 4 | **Backups sit on the same disk as the site.** No off-site copy and no restore drill since 02/12. | live | Wrong as written — corrected the same day (§7): a 6-hourly copy to the hs machine has existed since 05/12, and the LMS was restored from it on 08/12 |
 | 5 | **Three mails were stuck in permanent Error**, and no mail had gone through the queue since the 23:36 deploy on 07/12, so the owner-copy fix was unproven on live. | live | Open — resend after checking |
 | 6 | **The server test suite fails at the deployed revision**: 29 failing methods, most of them stale tests or tests that need the audit app installed; nobody sees them. | test | 10 repaired tonight, 19 left (§5) |
 | 7 | **No inactive-learner automation.** Reminders are one student per click; the digest template has no caller. | code, review | Open — the next value-add (§6) |
@@ -185,11 +185,18 @@ how this cohort is being unblocked.
   Coolify (its port is published on the host — it did not answer on the site's public address from
   the LAN, but the host firewall should be confirmed from outside); the app has no Coolify health
   check (it shows `running:unknown`); memory limits are unset.
-- The nightly backup writes next to the site. It ran at 02:30 on 08/12 and a manual set was taken
+- **Correction (08/12/2026, 10:20 IST).** The paragraph this replaces said no off-site copy existed
+  and called it the top operational risk. That repeated the LMS runbook's open gap from 02/12
+  without checking it. In fact the estate has pulled the whole of ubs2 to the hs machine every six
+  hours since 05/12 (`/mnt/backup/Backup_SW/OS/ci-ubs2`, Docker volumes by rsync plus a dump of the
+  shared MariaDB, 12 generations), and the LMS's sites volume and database are in it. On 08/12 the
+  LMS was rebuilt from the 05:30 generation in a scratch stack — files, database, boot, sign-in as
+  Administrator, one read, one write, row counts equal to live — in 15 seconds; the drill is kept as
+  `bin/lms-restore-drill.sh` in that repo. What remains open is real but smaller: hs itself has only
+  its nightly on-host sets, and both machines stand in the same room.
+- The nightly backup still writes next to the site (02:30 IST, 14 sets) and a manual set was taken
   before the deploy; one set was copied by hand to the operator's workstation
-  (`~/backups/cilms-ubs2/`, owner-readable only). That is a one-off, not an off-site copy: the
-  runbook has listed the off-site target and the restore drill as open since 02/12, and with customer
-  data on the box they are now the top operational risk.
+  (`~/backups/cilms-ubs2/`, owner-readable only).
 - A diagnostic command printed the audit trail's chain-key variable into this session's output (the
   redaction filter did not cover `*_KEYS`). It was not used or repeated; rotate it if session
   transcripts are considered sensitive.

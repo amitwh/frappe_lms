@@ -150,3 +150,37 @@ set_organisation_nudges(organisation, nudge_never_signed_in, nudge_after_days,
 - Automatic WhatsApp (no business API on the estate).
 - Expiring-certificate mails to learners (the dashboard flags them to the Admin first).
 - The two-organisation membership rule (see non-goals).
+
+## Added the same day: the session report of one training
+
+Asked for at 10:02 on 08/12/2026: "per session involvement and completion report for people per
+training". Read as: for one training — a course or a batch — every person against every session of
+that training, with what they did in each and whether they finished; on screen and as a file.
+
+### `lms/lms/dashboard/training_report.py`
+
+```
+get_training_report(training_type, training, search=None, start=0, page_length=100,
+                    order_by=None, order="asc") -> {
+  training, training_type ("course" | "batch"), title, total,
+  sessions: [{key, kind ("lesson" | "live_class"), title, group, date, duration, ended}],
+  courses: [{name, title}],
+  rows: [{member, member_name, email, progress, attendance, certificates,
+          sessions: {<session key>: {...involvement...}}}]
+}
+export_training_report(training_type, training, search, order_by, order, file_format)
+```
+
+- Access is the dashboard's own: the course dashboard's check for a course, the batch dashboard's
+  check for a batch. The people are the ones that dashboard lists, so an organisation's Admin sees
+  their own learners and nobody else's.
+- Sessions of a course: its lessons in order, grouped by chapter. Sessions of a batch: its live
+  classes by date, then every lesson of each of its courses.
+- Involvement in a lesson: complete, in progress or not started, when it was last changed, the
+  minutes of video watched, and the result of any quiz, assignment or exercise in it. Involvement in
+  a live class: attended (minutes), absent, or not yet held.
+- Completion per person: the course figures of the progress grid (lessons done, percent, completed
+  on, certificate); for a batch one of those per course, plus sessions held and attended.
+- The file has one column per session with a short mark, then the completion columns.
+- Left out on purpose: driving the sessions from the batch timetable, and the login-session view of
+  the audit page, which already covers who signed in when.
