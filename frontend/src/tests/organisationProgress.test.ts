@@ -201,7 +201,7 @@ const progressRow = (overrides: Record<string, unknown> = {}) => ({
 	mobile_no: null,
 	progress: {
 		'COURSE-1': {
-			enrolled: 1,
+			enrolled: true,
 			lessons_completed: 4,
 			total_lessons: 10,
 			percent: 40,
@@ -210,7 +210,7 @@ const progressRow = (overrides: Record<string, unknown> = {}) => ({
 			certificate_expires: null,
 		},
 		'COURSE-2': {
-			enrolled: 1,
+			enrolled: true,
 			lessons_completed: 5,
 			total_lessons: 5,
 			percent: 100,

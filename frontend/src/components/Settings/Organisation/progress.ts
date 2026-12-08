@@ -82,6 +82,7 @@ export interface OrganisationDashboard {
 export type ProgressStage =
 	| 'never_signed_in'
 	| 'not_started'
+	| 'not_enrolled'
 	| 'in_progress'
 	| 'stalled'
 	| 'completed'
@@ -91,6 +92,7 @@ export type ProgressStage =
 export const PROGRESS_STAGES: ProgressStage[] = [
 	'never_signed_in',
 	'not_started',
+	'not_enrolled',
 	'in_progress',
 	'stalled',
 	'completed',
@@ -98,10 +100,10 @@ export const PROGRESS_STAGES: ProgressStage[] = [
 ]
 
 export interface CourseProgress {
-	enrolled: 0 | 1
+	enrolled: boolean
 	lessons_completed: number
 	total_lessons: number
-	percent: number
+	percent: number | null
 	completed_on: string | null
 	certificate: string | null
 	certificate_expires: string | null
@@ -116,7 +118,7 @@ export interface OrganisationProgressRow {
 	last_active: string | null
 	last_nudge: string | null
 	mobile_no: string | null
-	/** One entry per course the member is enrolled in; absent elsewhere. */
+	/** One entry for every course of the organisation; `enrolled` says whether the member is in it. */
 	progress: Record<string, CourseProgress>
 }
 
@@ -180,6 +182,7 @@ export const stageLabel = (stage: ProgressStage): string =>
 		{
 			never_signed_in: 'Never signed in',
 			not_started: 'Not started',
+			not_enrolled: 'Not enrolled',
 			in_progress: 'In progress',
 			stalled: 'Stalled',
 			completed: 'Completed',
@@ -191,6 +194,7 @@ export const stageLabel = (stage: ProgressStage): string =>
 const STAGE_THEMES: Record<ProgressStage, BadgeTheme> = {
 	never_signed_in: 'red',
 	not_started: 'gray',
+	not_enrolled: 'gray',
 	in_progress: 'blue',
 	stalled: 'amber',
 	completed: 'green',

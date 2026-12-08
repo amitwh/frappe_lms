@@ -379,8 +379,8 @@ class TestOrganisationDashboard(BaseTestUtils):
 		self._add_member(self.org, member, "Learner")
 		return member
 
-	# The six stages
-	# --------------
+	# The seven stages
+	# ---------------
 
 	def test_each_stage_on_one_member(self):
 		course, lessons = self._organisation_course(f"Stages {self.hash}", lessons=2)
@@ -390,6 +390,7 @@ class TestOrganisationDashboard(BaseTestUtils):
 		completed = self._member("stage-completed")
 		not_started = self._member("stage-not-started")
 		in_progress = self._member("stage-in-progress")
+		not_enrolled = self._member("stage-not-enrolled")
 
 		self._create_enrollment(never, course)
 		# Signed in, enrolled, and quiet since an enrollment well past the two weeks.
@@ -411,7 +412,7 @@ class TestOrganisationDashboard(BaseTestUtils):
 		self._create_enrollment(not_started, course)
 		self._create_enrollment(in_progress, course)
 		self._complete_lesson(in_progress, course, lessons[0])
-		for member in (stalled, certified, completed, not_started, in_progress):
+		for member in (stalled, certified, completed, not_started, in_progress, not_enrolled):
 			self._sign_in(member)
 
 		frappe.set_user(self.admin)
@@ -422,6 +423,9 @@ class TestOrganisationDashboard(BaseTestUtils):
 		self.assertEqual(rows[completed]["stage"], "completed")
 		self.assertEqual(rows[not_started]["stage"], "not_started")
 		self.assertEqual(rows[in_progress]["stage"], "in_progress")
+		# Signed in and enrolled in none of the organisation's courses: an Admin, or a
+		# member still waiting for a course.
+		self.assertEqual(rows[not_enrolled]["stage"], "not_enrolled")
 
 	# Ordering and paging
 	# -------------------

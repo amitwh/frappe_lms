@@ -39,6 +39,7 @@ ORGANISATION_STAGES = (
 	"certified",
 	"completed",
 	"not_started",
+	"not_enrolled",
 	"in_progress",
 )
 
@@ -178,6 +179,7 @@ def _stage_labels() -> dict:
 		"certified": _("Certified"),
 		"completed": _("Completed"),
 		"not_started": _("Not started"),
+		"not_enrolled": _("Not enrolled"),
 		"in_progress": _("In progress"),
 	}
 
@@ -435,7 +437,11 @@ def _member_stage(row: dict, oldest_enrolled_on, inactive_before) -> str:
 		return "certified"
 	if complete:
 		return "completed"
-	if enrolled and not any(entry["lessons_completed"] for entry in enrolled):
+	# Someone enrolled nowhere is not "in progress": an Admin or a Supervisor of the
+	# organisation, or a member whose courses have not been assigned yet.
+	if not enrolled:
+		return "not_enrolled"
+	if not any(entry["lessons_completed"] for entry in enrolled):
 		return "not_started"
 	return "in_progress"
 
