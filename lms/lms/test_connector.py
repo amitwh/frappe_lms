@@ -55,8 +55,9 @@ class TestConnector(IntegrationTestCase):
 		self.assertEqual(redirect, "https://other.example.test/site/callback")
 
 	def test_gateway_client_is_made_on_install_and_on_migrate(self):
-		"""A site that already has Learning gets the client from an update."""
-		hook = "lms.lms.connector.ensure_gateway_client"
+		"""A site that has opted in by setting `mcp_gateway_url` gets the client from an
+		update; other sites get the gated call, which creates nothing."""
+		hook = "lms.lms.gateway.ensure_gateway_client_if_enabled"
 		self.assertIn(hook, frappe.get_hooks("after_install", app_name="lms"))
 		self.assertIn(hook, frappe.get_hooks("after_migrate", app_name="lms"))
 
