@@ -189,7 +189,7 @@ def _training_report(training_type: str, training: str, search, order_by, order,
 def _course_frame(training: str, search) -> frappe._dict:
 	"""The course's sessions (its lessons in outline order) and its members query."""
 	lessons = _course_lesson_names(training)
-	query, fields, _Enrollment = _course_students_query(training, lessons, None, search)
+	query, fields, _Enrollment, _orders = _course_students_query(training, lessons, None, search)
 	name, title = frappe.db.get_value("LMS Course", training, ["name", "title"])
 	course = {"name": name, "title": title or name}
 	sessions, lesson_courses = [], {}
@@ -213,7 +213,7 @@ def _batch_frame(training: str, search) -> frappe._dict:
 	"""The batch's sessions (its live classes by date, then each course's lessons in the
 	batch's course order) and its students query."""
 	context = _batch_dashboard_context(training)
-	query, fields, _Enrollment = _batch_students_query(context, None, search)
+	query, fields, _Enrollment, _orders = _batch_students_query(context, None, search)
 	courses = [{"name": row.course, "title": row.title or row.course} for row in context.courses]
 	sessions = [
 		{

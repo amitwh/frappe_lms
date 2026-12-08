@@ -14,11 +14,19 @@
 		:filter-label="filterLabel"
 		:filter-choices="filterChoices"
 		:filter-value="stage"
+		:stage-choices="stageChoices"
+		:payment-options="paymentOptions"
+		:payment-value="payment ?? ''"
+		:export-method="EXPORT_METHOD"
+		:sort="sort"
 		:empty-description="__('Try a different name, email or stage')"
 		@page="showPage"
 		@retry="reload"
 		@clear-filter="stage = null"
 		@choose-filter="(value) => (stage = value as StudentFilter)"
+		@choose-payment="(value) => (payment = value as PaymentStatus | null)"
+		@sort="setSort"
+		@export="exportStudents"
 	>
 		<template #cell="{ columnKey, row, compact }">
 			<StudentRowCell
@@ -55,15 +63,22 @@ import { openExternal } from '@/utils/openExternal'
 import { useScreenSize } from '@/utils/composables'
 import { useDashboardStudents } from '@/composables/dashboard/useDashboardStudents'
 import { useStudentReminder } from '@/composables/dashboard/useDashboard'
-import { FILTER_GROUPS, FILTER_LABELS } from '@/utils/dashboard/filters'
+import {
+	FILTER_GROUPS,
+	FILTER_LABELS,
+	PAYMENT_LABELS,
+} from '@/utils/dashboard/filters'
 import type {
 	CourseStudentRow,
 	CourseStudentsParams,
 	ListColumn,
 	ListRow as ListRowData,
 	ListViewOptions,
+	PaymentStatus,
 	StudentFilter,
 } from '@/types'
+
+const EXPORT_METHOD = 'lms.lms.dashboard.course.export_course_students'
 
 const props = defineProps<{
 	courseName: string
@@ -82,6 +97,9 @@ const WIDE_SCREEN = 1536
 
 const { size } = useScreenSize()
 const stage = defineModel<StudentFilter | null>('stage', { default: null })
+const payment = defineModel<PaymentStatus | null>('payment', {
+	default: null,
+})
 
 const {
 	search,
@@ -94,6 +112,9 @@ const {
 	reload,
 	listKey,
 	filterChoices,
+	sort,
+	setSort,
+	exportRows,
 	showPage,
 	pending,
 	showRemoveDialog,
@@ -112,7 +133,10 @@ const {
 			course: props.courseName,
 			stage: stage.value,
 			...paging,
+			payment: payment.value,
 		}),
+		exportMethod: EXPORT_METHOD,
+		filters: [payment],
 		onRemoved: (done) => {
 			reportUnenrolled(done)
 			emit('unenrolled')
@@ -122,6 +146,27 @@ const {
 
 const filterLabel = computed<string | null>(() =>
 	stage.value ? FILTER_LABELS[stage.value]() : null
+)
+
+// Every stage filter there is, the applied one checked in the Stage dropdown.
+const stageChoices = computed(() =>
+	Object.entries(FILTER_LABELS).map(([value, label]) => ({
+		value,
+		label: label(),
+	}))
+)
+
+// Only a course that can be paid for narrows by payment; All stands for none.
+const paymentOptions = computed(() =>
+	props.paid
+		? [
+				{ value: '', label: __('All') },
+				...Object.entries(PAYMENT_LABELS).map(([value, label]) => ({
+					value,
+					label: label(),
+				})),
+		  ]
+		: undefined
 )
 
 const asStudent = (row: ListRowData): CourseStudentRow =>
@@ -135,6 +180,7 @@ const enrolledColumn = (): ListColumn[] =>
 					key: 'enrolled_on',
 					width: 'minmax(0, 1.25fr)',
 					hideOnMobile: true,
+					sortable: true,
 				},
 		  ]
 		: []
@@ -147,18 +193,36 @@ const paymentColumn = (): ListColumn[] =>
 		: []
 
 const columns = computed<ListColumn[]>(() => [
-	{ label: __('Name'), key: 'member_name', width: 'minmax(0, 2fr)' },
-	{ label: __('Progress'), key: 'progress', width: 'minmax(0, 0.8fr)' },
+	{
+		label: __('Name'),
+		key: 'member_name',
+		width: 'minmax(0, 2fr)',
+		sortable: true,
+	},
+	{
+		label: __('Progress'),
+		key: 'progress',
+		width: 'minmax(0, 0.8fr)',
+		sortable: true,
+	},
 	...paymentColumn(),
 	{
 		label: __('Last active'),
 		key: 'last_active',
 		width: 'minmax(0, 1.25fr)',
 		hideOnMobile: true,
+		sortable: true,
 	},
 	...enrolledColumn(),
 	{ label: '', key: 'actions', width: '3rem', kind: 'actions' },
 ])
+
+// Named from the course, the way the session report names its workbook.
+const studentsFilename = `${props.courseName.replace(
+	/[^A-Za-z0-9_-]+/g,
+	'-'
+)}-students.xlsx`
+const exportStudents = (): Promise<void> => exportRows(studentsFilename)
 
 const listOptions = computed<ListViewOptions>(() => ({
 	selectable: true,

@@ -343,7 +343,7 @@ def _at_risk_learners(days: int, percent: float) -> dict:
 def _course_report_rows(course: str) -> list[list]:
 	"""The header row, then one row per enrollment, newest first."""
 	lessons = _course_lesson_names(course)
-	query, fields, Enrollment = _course_students_query(course, lessons, None, None)
+	query, fields, Enrollment, _orders = _course_students_query(course, lessons, None, None)
 	students = [
 		_student_row(row, len(lessons))
 		for row in _newest_first(query.select(*fields), Enrollment).run(as_dict=True)

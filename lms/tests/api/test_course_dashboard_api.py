@@ -2,13 +2,16 @@
 # See license.txt
 """The course dashboard endpoints: who may call them, what they accept, and the bugs they once had."""
 
+import csv
 from unittest.mock import patch
 
 import frappe
 from frappe.utils import add_days, now_datetime
 
+from lms.lms.dashboard.common import _check_export_size
 from lms.lms.dashboard.course import (
 	export_course_analytics,
+	export_course_students,
 	get_course_analytics_preview,
 	get_course_analytics_report,
 	get_course_assessment_stats,
@@ -21,6 +24,7 @@ from lms.lms.dashboard.course import (
 )
 from lms.lms.doctype.lms_certificate.lms_certificate import create_certificate
 from lms.lms.doctype.lms_course_review.lms_course_review import course_review_summary
+from lms.lms.downloads import EXCEL_MARK
 from lms.lms.test_helpers import BaseTestUtils
 
 # The whitelist's own type check answers a wrong type first; the endpoint's guard answers when it is off.
@@ -75,6 +79,11 @@ class TestCourseDashboardAPI(BaseTestUtils):
 
 	def _enrollment(self, member):
 		return frappe.db.get_value("LMS Enrollment", {"course": self.course, "member": member})
+
+	def tearDown(self):
+		frappe.response.result = None
+		frappe.response.update(filename=None, filecontent=None, doctype=None, type=None)
+		super().tearDown()
 
 	def _clear_reminder(self, enrollment):
 		key = frappe.cache.make_key(f"lms:progress_reminder:LMS Enrollment:{enrollment}")
@@ -204,3 +213,142 @@ class TestCourseDashboardAPI(BaseTestUtils):
 		)
 		untried = get_course_student_detail(self.course, self._enrollment(self.completed))
 		self.assertEqual(untried["chapters"][0]["lessons"][2]["assessments"][0]["status"], "not_attempted")
+
+	# Sorting, the payment filter and the export
+	# ------------------------------------------
+
+	def _paged_members(self, **params):
+		"""Every member of the list in its order, read across page_length=2 pages."""
+		members = []
+		start = 0
+		while True:
+			page = get_course_students(self.course, start=start, page_length=2, **params)
+			members += [row["member"] for row in page["rows"]]
+			if len(members) >= page["total"] or not page["rows"]:
+				return members
+			start += len(page["rows"])
+
+	def test_the_default_order_holds_and_every_sort_key_orders_both_ways(self):
+		frappe.set_user(self.author)
+		# Enrolled none, part, done: newest first reads done, part, none.
+		self.assertEqual(self._paged_members(), [self.completed, self.in_progress, self.not_started])
+
+		# Names read Done, None, Part; progress and activity read none, part, done.
+		sorts = {
+			"member_name": (
+				[self.completed, self.not_started, self.in_progress],
+				[self.in_progress, self.not_started, self.completed],
+			),
+			"progress": (
+				[self.not_started, self.in_progress, self.completed],
+				[self.completed, self.in_progress, self.not_started],
+			),
+			"last_active": (
+				[self.not_started, self.in_progress, self.completed],
+				[self.completed, self.in_progress, self.not_started],
+			),
+			"enrolled_on": (
+				[self.not_started, self.in_progress, self.completed],
+				[self.completed, self.in_progress, self.not_started],
+			),
+		}
+		for key, (ascending, descending) in sorts.items():
+			with self.subTest(key=key):
+				self.assertEqual(self._paged_members(order_by=key, order="asc"), ascending)
+				self.assertEqual(self._paged_members(order_by=key, order="desc"), descending)
+
+	def test_a_wrong_sort_key_direction_or_payment_is_refused(self):
+		frappe.set_user(self.author)
+		with self.assertRaises(frappe.ValidationError):
+			get_course_students(self.course, order_by="certificate")
+		with self.assertRaises(frappe.ValidationError):
+			get_course_students(self.course, order="down")
+		with self.assertRaises(frappe.ValidationError):
+			get_course_students(self.course, payment="Refunded")
+		with self.assertRaises(frappe.ValidationError):
+			export_course_students(self.course, order_by="certificate")
+
+	def _attach_payment(self, member, payment_received):
+		source = frappe.db.get_value("LMS Source", {"source": f"Dashboard Source {self.hash}"})
+		if not source:
+			source = (
+				frappe.get_doc({"doctype": "LMS Source", "source": f"Dashboard Source {self.hash}"})
+				.insert()
+				.name
+			)
+		payment = frappe.get_doc(
+			{
+				"doctype": "LMS Payment",
+				"member": member,
+				"billing_name": "Stu Payment",
+				"amount": 100,
+				"currency": "INR",
+				"source": source,
+				"payment_for_document_type": "LMS Course",
+				"payment_for_document": self.course,
+				"payment_received": payment_received,
+			}
+		).insert()
+		frappe.db.set_value("LMS Enrollment", self._enrollment(member), "payment", payment.name)
+		return payment.name
+
+	def test_the_payment_filter_narrows_to_that_state(self):
+		self._attach_payment(self.completed, payment_received=1)
+		self._attach_payment(self.in_progress, payment_received=0)
+		frappe.set_user(self.author)
+
+		self.assertEqual(self._paged_members(payment="Paid"), [self.completed])
+		self.assertEqual(self._paged_members(payment="Pending"), [self.in_progress])
+		self.assertEqual(self._paged_members(payment="Free"), [self.not_started])
+		# It combines with a search and a sort without losing either.
+		self.assertEqual(
+			self._paged_members(payment="Free", search="none", order_by="member_name", order="asc"),
+			[self.not_started],
+		)
+		with_clear = get_course_students(self.course, payment="")
+		self.assertEqual(with_clear["total"], 3)
+
+	def test_the_export_holds_the_list_rows_in_the_list_order(self):
+		self._attach_payment(self.in_progress, payment_received=0)
+		frappe.set_user(self.author)
+		params = {"stage": "in_progress", "payment": "Pending", "order_by": "member_name", "order": "asc"}
+
+		export_course_students(self.course, file_format="csv", **params)
+		lines = frappe.response.result[len(EXCEL_MARK) :].splitlines()
+		self.assertEqual(self._csv_fields(lines[0]), self._csv_header())
+		rows = [self._csv_fields(line) for line in lines[1:]]
+		list_rows = get_course_students(self.course, **params)["rows"]
+		self.assertEqual([row[0] for row in rows], [row["member_name"] for row in list_rows])
+		self.assertEqual([row[-1] for row in rows], ["Pending"])
+		# The moments read day first, with the time, the way the list shows them.
+		for row in rows:
+			self.assertRegex(row[6], r"^\d{2}/\d{2}/\d{4} \d{2}:\d{2}$")
+			self.assertRegex(row[7], r"^\d{2}/\d{2}/\d{4} \d{2}:\d{2}$")
+		self.assertEqual(frappe.response.type, "csv")
+
+		# The same call as a workbook: the file answers binary, named for the course.
+		export_course_students(self.course)
+		self.assertEqual(frappe.response.type, "binary")
+		self.assertEqual(bytes(frappe.response.filecontent)[:2], b"PK")
+		self.assertTrue(frappe.response.filename.endswith("-students.xlsx"))
+
+	def _csv_fields(self, line):
+		return next(csv.reader([line]))
+
+	def _csv_header(self):
+		return [
+			"Member name",
+			"Email",
+			"Progress",
+			"Lessons completed",
+			"Lessons in course",
+			"Stage",
+			"Last active",
+			"Enrolled on",
+			"Payment",
+		]
+
+	def test_an_export_past_the_row_cap_is_refused(self):
+		with self.assertRaises(frappe.ValidationError):
+			_check_export_size(10_001)
+		_check_export_size(10_000)

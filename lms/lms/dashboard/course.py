@@ -28,13 +28,17 @@ from lms.lms.dashboard.common import (
 	STUDENT_FILTERS,
 	_analytics_report,
 	_assignment_rows,
+	_check_export_size,
 	_clamp_page,
 	_count_where,
+	_display_datetime,
 	_enrolled_within,
 	_escape_like,
 	_lesson_assessment_results,
 	_month_ago,
 	_newest_first,
+	_ordered_students,
+	_payment_condition,
 	_payment_labels,
 	_payment_status,
 	_percent,
@@ -47,8 +51,10 @@ from lms.lms.dashboard.common import (
 	_sheet_datetime,
 	_trend_weeks,
 	_validate_file_format,
+	_validate_payment,
 	_validate_search,
 	_validate_stage,
+	_validate_student_order,
 	_validate_time_frame,
 	_weekly_counts,
 	_weekly_values,
@@ -60,6 +66,7 @@ from lms.lms.doctype.lms_certificate.lms_certificate import (
 	get_latest_certificate,
 )
 from lms.lms.doctype.lms_course_review.lms_course_review import course_review_rows, course_review_summary
+from lms.lms.downloads import send_grid
 from lms.lms.feedback import validate_feedback_page
 from lms.lms.permissions import (
 	can_certify_course_learner,
@@ -68,6 +75,10 @@ from lms.lms.permissions import (
 )
 
 ACTIVE_WINDOW_DAYS = 7
+
+
+# The keys the students list may be sorted by; blank takes the default.
+COURSE_ORDER_FIELDS = ("enrolled_on", "member_name", "progress", "last_active")
 
 
 @frappe.whitelist()
@@ -167,21 +178,100 @@ def get_course_students(
 	search: str | None = None,
 	start: int = 0,
 	page_length: int = 20,
+	order_by: str | None = None,
+	order: str | None = None,
+	payment: str | None = None,
 ) -> dict:
-	"""One page of the course's enrolled students, newest enrollment first."""
+	"""One page of the course's enrolled students, newest enrollment first unless sorted.
+
+	`payment` ("Paid", "Pending" or "Free") narrows the page to the students whose
+	payment stands at that state."""
 	_check_dashboard_access(course)
 	stage = _validate_stage(stage)
 	search = _validate_search(search)
+	payment = _validate_payment(payment)
+	sorts = bool(order_by)
+	order_by, order = _validate_student_order(order_by, order, COURSE_ORDER_FIELDS, "enrolled_on")
 	start, page_length = _clamp_page(start, page_length)
 
 	lessons = _course_lesson_names(course)
-	query, fields, Enrollment = _course_students_query(course, lessons, stage, search)
+	query, fields, Enrollment, orders = _course_students_query(course, lessons, stage, search)
+	if payment:
+		query = query.where(_payment_condition(payment))
 	total = query.select(fn.Count(Enrollment.name)).run()[0][0]
-	rows = _newest_first(query.select(*fields), Enrollment).limit(page_length).offset(start).run(as_dict=True)
+	paged = query.select(*fields)
+	rows = _course_students_in_order(paged, Enrollment, orders, order_by, order, sorts)
+	rows = rows.limit(page_length).offset(start).run(as_dict=True)
 	return {
 		"total": cint(total),
 		"rows": [_student_row(row, len(lessons)) for row in rows],
 	}
+
+
+@frappe.whitelist()
+def export_course_students(
+	course: str,
+	stage: str | None = None,
+	search: str | None = None,
+	payment: str | None = None,
+	order_by: str | None = None,
+	order: str | None = None,
+	file_format: str = "xlsx",
+) -> None:
+	"""The course's students as the list reads them — its search, filters and order —
+	as an Excel or CSV download."""
+	_check_dashboard_access(course)
+	stage = _validate_stage(stage)
+	search = _validate_search(search)
+	payment = _validate_payment(payment)
+	sorts = bool(order_by)
+	order_by, order = _validate_student_order(order_by, order, COURSE_ORDER_FIELDS, "enrolled_on")
+
+	lessons = _course_lesson_names(course)
+	query, fields, Enrollment, orders = _course_students_query(course, lessons, stage, search)
+	if payment:
+		query = query.where(_payment_condition(payment))
+	total = query.select(fn.Count(Enrollment.name)).run()[0][0]
+	_check_export_size(total)
+	rows = _course_students_in_order(query.select(*fields), Enrollment, orders, order_by, order, sorts)
+	students = [_student_row(row, len(lessons)) for row in rows.run(as_dict=True)]
+	send_grid(
+		filename_stem=f"{frappe.db.get_value('LMS Course', course, 'title') or course} students",
+		header=[
+			_("Member name"),
+			_("Email"),
+			_("Progress"),
+			_("Lessons completed"),
+			_("Lessons in course"),
+			_("Stage"),
+			_("Last active"),
+			_("Enrolled on"),
+			_("Payment"),
+		],
+		rows=[
+			[
+				student["member_name"],
+				student["email"],
+				flt(student["progress"], 2),
+				student["lessons_completed"],
+				len(lessons),
+				_course_stage_labels()[student["stage"]],
+				_display_datetime(student["last_active"]),
+				_display_datetime(student["enrolled_on"]),
+				_payment_labels()[student["payment_status"]],
+			]
+			for student in students
+		],
+		file_format=file_format,
+		sheet_name=_("Students"),
+	)
+
+
+def _course_students_in_order(query, Enrollment, orders, order_by, order, sorts):
+	"""The rows in the asked order; with no sort key given, the enrollment's own newest first."""
+	if sorts:
+		return _ordered_students(query, Enrollment, order_by, order, orders)
+	return _newest_first(query, Enrollment)
 
 
 @frappe.whitelist()
@@ -193,7 +283,7 @@ def get_course_student_detail(course: str, enrollment: str) -> dict:
 		frappe.throw(_("Pass the enrollment name as text."), title=_("Invalid enrollment"))
 
 	lessons = _course_lesson_names(course)
-	query, fields, Enrollment = _course_students_query(course, lessons, None, None)
+	query, fields, Enrollment, _orders = _course_students_query(course, lessons, None, None)
 	rows = query.select(*fields).where(Enrollment.name == enrollment).run(as_dict=True)
 	if not rows:
 		frappe.throw(_("This student is not enrolled in this course."), frappe.DoesNotExistError)
@@ -377,7 +467,7 @@ def get_course_analytics_preview(
 def _course_analytics(course: str, window: tuple) -> frappe._dict:
 	"""The students who enrolled in the window, their headline numbers and how far they got."""
 	lessons = _course_lesson_names(course)
-	query, fields, Enrollment = _course_students_query(course, lessons, None, None)
+	query, fields, Enrollment, _orders = _course_students_query(course, lessons, None, None)
 	query = _enrolled_within(query, Enrollment, window)
 	rows = [
 		_student_row(row, len(lessons))
@@ -468,7 +558,8 @@ def _enrollment_facts(course: str, lessons: list[str]):
 
 
 def _course_students_query(course: str, lessons: list[str], stage: str | None, search: str | None):
-	"""The enrolled-students query with no select list, its row fields, and the enrollment table."""
+	"""The enrolled-students query with no select list, its row fields, the enrollment table,
+	and the expressions each sort key of the students list reads."""
 	query, facts = _enrollment_facts(course, lessons)
 	Enrollment = facts.enrollment
 	User = frappe.qb.DocType("User")
@@ -506,7 +597,13 @@ def _course_students_query(course: str, lessons: list[str], stage: str | None, s
 		Payment.currency,
 		Enrollment.creation.as_("enrolled_on"),
 	)
-	return query, fields, Enrollment
+	orders = {
+		"enrolled_on": Enrollment.creation,
+		"member_name": fn.Coalesce(User.full_name, Enrollment.member_name),
+		"progress": facts.lessons_completed,
+		"last_active": facts.last_active,
+	}
+	return query, fields, Enrollment, orders
 
 
 def _course_sheet_header() -> list[str]:

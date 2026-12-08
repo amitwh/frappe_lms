@@ -87,6 +87,7 @@ READ_ONLY_ENDPOINTS = (
 	"lms.lms.api_points.get_leaderboard",
 	# Course and batch dashboards: staff reads and file exports, nothing stored.
 	"lms.lms.dashboard.batch.export_batch_analytics",
+	"lms.lms.dashboard.batch.export_batch_students",
 	"lms.lms.dashboard.batch.get_batch_analytics_preview",
 	"lms.lms.dashboard.batch.get_batch_analytics_report",
 	"lms.lms.dashboard.batch.get_batch_assessment_stats",
@@ -96,6 +97,7 @@ READ_ONLY_ENDPOINTS = (
 	"lms.lms.dashboard.batch.get_batch_student_detail",
 	"lms.lms.dashboard.batch.get_batch_students",
 	"lms.lms.dashboard.course.export_course_analytics",
+	"lms.lms.dashboard.course.export_course_students",
 	"lms.lms.dashboard.course.get_course_analytics_preview",
 	"lms.lms.dashboard.course.get_course_analytics_report",
 	"lms.lms.dashboard.course.get_course_assessment_stats",

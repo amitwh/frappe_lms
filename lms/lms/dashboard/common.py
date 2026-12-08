@@ -13,6 +13,7 @@ from frappe.utils import (
 	cint,
 	flt,
 	format_date,
+	format_datetime,
 	get_datetime,
 	getdate,
 	nowdate,
@@ -47,6 +48,14 @@ MAX_STUDENT_PAGE_LENGTH = 100
 
 
 MAX_STUDENT_SEARCH_LENGTH = 140
+
+
+# A students export refuses to run past this many rows; narrow the search or filters.
+MAX_EXPORT_ROWS = 10_000
+
+
+# The moments a students export prints, on the server's clock (IST on the deployments).
+DISPLAY_DATETIME_FORMAT = "dd/MM/yyyy HH:mm"
 
 
 def _lesson_assessment_results(lessons: list[str], member: str) -> dict:
@@ -308,6 +317,33 @@ def _newest_first(query, Enrollment):
 	return query.orderby(Enrollment.creation, order=Order.desc).orderby(Enrollment.name, order=Order.desc)
 
 
+def _ordered_students(query, Enrollment, order_by: str, order: str, orders: dict):
+	"""The query read in the asked order — each key of `orders` its ordering expression —
+	with the member the tie-break, so a page or an export never repeats a row across a
+	boundary."""
+	primary = orders[order_by]
+	direction = Order.asc if order == "asc" else Order.desc
+	return query.orderby(primary, order=direction).orderby(Enrollment.member, order=Order.asc)
+
+
+def _validate_student_order(order_by, order, allowed: tuple[str, ...], default: str) -> tuple[str, str]:
+	"""The sort key and direction a students list is read in: a blank key takes the list's
+	default, a wrong key or direction is refused. A blank direction sorts names A to Z and
+	everything else newest first."""
+	if order_by is None or order_by == "":
+		order_by = default
+	if not isinstance(order_by, str) or order_by not in allowed:
+		frappe.throw(
+			_("Order by must be one of {0}, got {1}.").format(", ".join(allowed), repr(order_by)),
+			title=_("Invalid order"),
+		)
+	if order is None or order == "":
+		order = "asc" if order_by == "member_name" else "desc"
+	if order not in ("asc", "desc"):
+		frappe.throw(_("Order must be asc or desc, got {0}.").format(repr(order)), title=_("Invalid order"))
+	return order_by, order
+
+
 def _payment_labels() -> dict:
 	return {"Paid": _("Paid"), "Pending": _("Pending"), "Free": _("Free")}
 
@@ -501,6 +537,42 @@ def _payment_status(row: frappe._dict) -> str:
 	if not row.payment:
 		return "Free"
 	return "Paid" if row.payment_received else "Pending"
+
+
+def _validate_payment(payment) -> str | None:
+	if payment is None or payment == "":
+		return None
+	if not isinstance(payment, str) or payment not in _payment_labels():
+		frappe.throw(
+			_("Payment must be one of {0}, got {1}.").format(", ".join(_payment_labels()), repr(payment)),
+			title=_("Invalid payment"),
+		)
+	return payment
+
+
+def _payment_condition(payment: str):
+	"""The SQL twin of `_payment_status`, narrowed to one of its three words."""
+	Payment = frappe.qb.DocType("LMS Payment")
+	if payment == "Free":
+		return Payment.name.isnull()
+	received = Payment.payment_received == 1
+	if payment == "Paid":
+		return Payment.name.isnotnull() & received
+	return Payment.name.isnotnull() & received.negate()
+
+
+def _check_export_size(total) -> None:
+	if cint(total) > MAX_EXPORT_ROWS:
+		frappe.throw(
+			_(
+				"The list holds {0} students; an export can hold at most {1}. Narrow the search or filters."
+			).format(cint(total), MAX_EXPORT_ROWS),
+			title=_("Too many students"),
+		)
+
+
+def _display_datetime(value) -> str:
+	return format_datetime(value, DISPLAY_DATETIME_FORMAT) if value else ""
 
 
 REMINDER_COOLDOWN_SECONDS = 24 * 60 * 60

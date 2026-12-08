@@ -13,6 +13,7 @@ course and its batch.
 import frappe
 
 from lms.lms.dashboard.batch import (
+	export_batch_students,
 	get_batch_dashboard_stats,
 	get_batch_student_detail,
 	get_batch_students,
@@ -20,6 +21,7 @@ from lms.lms.dashboard.batch import (
 )
 from lms.lms.dashboard.course import (
 	export_course_analytics,
+	export_course_students,
 	get_course_assessment_stats,
 	get_course_dashboard_stats,
 	get_course_student_detail,
@@ -171,9 +173,11 @@ class TestLearnerHasNoStaffReach(BaseTestUtils):
 			("one student", lambda: get_course_student_detail(self.course, other_enrollment)),
 			("course assessments", lambda: get_course_assessment_stats(self.course)),
 			("course export", lambda: export_course_analytics(self.course)),
+			("course students export", lambda: export_course_students(self.course, file_format="csv")),
 			("batch stats", lambda: get_batch_dashboard_stats(self.batch)),
 			("batch students", lambda: get_batch_students(self.batch)),
 			("one batch student", lambda: get_batch_student_detail(self.batch, other_batch_enrollment)),
+			("batch students export", lambda: export_batch_students(self.batch, file_format="csv")),
 			("organisation dashboard", lambda: get_organisation_dashboard(self.org)),
 			("organisation grid", lambda: get_organisation_progress(self.org)),
 			("organisation export", lambda: export_organisation_progress(self.org, file_format="csv")),

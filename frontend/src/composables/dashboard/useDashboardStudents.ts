@@ -3,10 +3,12 @@ import type { DialogAction } from 'frappe-ui'
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { Ref, WatchSource } from 'vue'
 import { bulkDeleteDocs } from '@/utils/bulkDelete'
+import { downloadMethodFile } from '@/utils/dashboard/export'
 import { groupOf } from '@/utils/dashboard/filters'
 import type { LoadFailure } from '@/utils/loadError'
 import { resourceErrorMessage } from '@/utils/resource'
 import type { FilterChoice } from '@/types'
+import type { SortDirection, SortState } from '@/utils/sort'
 
 interface StudentsPage<Row> {
 	total: number
@@ -17,6 +19,9 @@ export interface StudentsPaging {
 	search: string | null
 	start: number
 	page_length: number
+	/** The column the list is ordered by; null is the server's own order. */
+	order_by: string | null
+	order: SortDirection | null
 }
 
 interface DashboardStudentsOptions<
@@ -32,7 +37,18 @@ interface DashboardStudentsOptions<
 	filterLabels: Record<Filter, () => string>
 	params: (paging: StudentsPaging) => Params
 	filters?: WatchSource[]
+	/** The reader the Export button downloads through; without it there is no button. */
+	exportMethod?: string
 	onRemoved: (done: Row[]) => void
+}
+
+// The direction a column first sorts in, the server's own default per key:
+// names read A to Z, the readings newest and furthest along first.
+const FIRST_ORDER: Record<string, SortDirection> = {
+	member_name: 'asc',
+	progress: 'desc',
+	last_active: 'desc',
+	enrolled_on: 'desc',
 }
 
 const sameParams = (a: StudentsPaging, b: StudentsPaging): boolean =>
@@ -48,6 +64,9 @@ export function useDashboardStudents<
 	const search = ref<string>('')
 	const start = ref<number>(0)
 	const pageLength = ref<number>(20)
+	// Null on both: no sort asked, the list reads in the server's own order.
+	const orderBy = ref<string | null>(null)
+	const order = ref<SortDirection | null>(null)
 
 	// The cache key is also how the enroll form reaches this list to reload it.
 	// Params go in per fetch, never through makeParams: a cached resource keeps
@@ -71,6 +90,8 @@ export function useDashboardStudents<
 			search: search.value.trim() || null,
 			start: start.value,
 			page_length: pageLength.value,
+			order_by: orderBy.value,
+			order: order.value,
 		})
 		const current = ++loads
 		latest = params
@@ -117,11 +138,63 @@ export function useDashboardStudents<
 		load()
 	}
 
+	// The three-state cycle the session report sorts in: first click at the
+	// column's own first direction, second click flipped, third click hands the
+	// order back to the server.
+	const setSort = (key: string): void => {
+		if (orderBy.value !== key) {
+			orderBy.value = key
+			order.value = FIRST_ORDER[key] ?? 'asc'
+		} else if (order.value === FIRST_ORDER[key]) {
+			order.value = order.value === 'asc' ? 'desc' : 'asc'
+		} else {
+			orderBy.value = null
+			order.value = null
+		}
+	}
+
+	const sort = computed<SortState | null>(() =>
+		orderBy.value ? { key: orderBy.value, direction: order.value! } : null
+	)
+
 	watch(
-		[options.stage, search, pageLength, ...(options.filters ?? [])],
+		[
+			options.stage,
+			search,
+			pageLength,
+			orderBy,
+			order,
+			...(options.filters ?? []),
+		],
 		() => showPage(0),
 		{ immediate: true }
 	)
+
+	// The export reads the list's own params — the same search, filters and sort —
+	// with the paging stripped: the reader answers every matching row. A refusal
+	// (a format off the list, too many rows) reads the server's words.
+	const exportRows = async (filename: string): Promise<void> => {
+		if (!options.exportMethod) return
+		const params = options.params({
+			search: search.value.trim() || null,
+			start: 0,
+			page_length: 0,
+			order_by: orderBy.value,
+			order: order.value,
+		})
+		const query: Record<string, string> = {}
+		for (const [key, value] of Object.entries(params)) {
+			if (key === 'start' || key === 'page_length') continue
+			if (value !== null && value !== undefined && value !== '')
+				query[key] = String(value)
+		}
+		try {
+			await downloadMethodFile(options.exportMethod, query, filename)
+		} catch (error) {
+			const message = (error as { message?: string })?.message
+			toast.error(message || __('Could not export the students'))
+		}
+	}
 
 	const rows = computed<Row[]>(() => shown.value?.page.rows ?? [])
 	const total = computed<number>(() => shown.value?.page.total ?? 0)
@@ -213,6 +286,9 @@ export function useDashboardStudents<
 		reload: load,
 		listKey,
 		filterChoices,
+		sort,
+		setSort,
+		exportRows,
 		showPage,
 		pending,
 		showRemoveDialog,

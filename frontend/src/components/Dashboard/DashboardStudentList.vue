@@ -21,13 +21,30 @@
 					/>
 				</template>
 			</TextInput>
-			<div
-				v-if="filterChoices?.length"
-				class="ms-auto flex min-w-0 items-center gap-1 overflow-x-auto"
-			>
-				<Dropdown :options="choiceOptions" align="end">
+			<div class="ms-auto flex min-w-0 items-center gap-1 overflow-x-auto">
+				<Dropdown
+					v-if="stageChoices?.length"
+					:options="stageOptions"
+					align="end"
+				>
 					<Button variant="subtle" icon-right="lucide-chevron-down">
-						<span class="truncate">{{ filterLabel }}</span>
+						<span class="truncate">{{ __('Stage') }}</span>
+					</Button>
+					<template #item-suffix="{ item }">
+						<span
+							class="size-4 text-ink-gray-7"
+							:class="{ 'lucide-check': item.selected }"
+							aria-hidden="true"
+						/>
+					</template>
+				</Dropdown>
+				<Dropdown
+					v-if="paymentOptions?.length"
+					:options="paymentDropdownOptions"
+					align="end"
+				>
+					<Button variant="subtle" icon-right="lucide-chevron-down">
+						<span class="truncate">{{ __('Payment') }}</span>
 					</Button>
 					<template #item-suffix="{ item }">
 						<span
@@ -38,24 +55,46 @@
 					</template>
 				</Dropdown>
 				<Button
-					variant="ghost"
-					icon="lucide-x"
-					:aria-label="__('Clear filter')"
-					@click="emit('clearFilter')"
+					v-if="exportMethod"
+					variant="subtle"
+					icon="lucide-download"
+					:aria-label="__('Export')"
+					:tooltip="__('Export')"
+					@click="emit('export')"
 				/>
-			</div>
-			<Button
-				v-else-if="filterLabel"
-				class="ms-auto max-w-[50%]"
-				variant="subtle"
-				@click="emit('clearFilter')"
-			>
-				<span class="sr-only">{{ __('Clear filter') }}</span>
-				<span class="truncate">{{ filterLabel }}</span>
-				<template #suffix>
-					<span class="lucide-x size-4" aria-hidden="true" />
+				<template v-if="filterChoices?.length">
+					<Dropdown :options="choiceOptions" align="end">
+						<Button variant="subtle" icon-right="lucide-chevron-down">
+							<span class="truncate">{{ filterLabel }}</span>
+						</Button>
+						<template #item-suffix="{ item }">
+							<span
+								class="size-4 text-ink-gray-7"
+								:class="{ 'lucide-check': item.selected }"
+								aria-hidden="true"
+							/>
+						</template>
+					</Dropdown>
+					<Button
+						variant="ghost"
+						icon="lucide-x"
+						:aria-label="__('Clear filter')"
+						@click="emit('clearFilter')"
+					/>
 				</template>
-			</Button>
+				<Button
+					v-else-if="filterLabel"
+					class="max-w-[50%]"
+					variant="subtle"
+					@click="emit('clearFilter')"
+				>
+					<span class="sr-only">{{ __('Clear filter') }}</span>
+					<span class="truncate">{{ filterLabel }}</span>
+					<template #suffix>
+						<span class="lucide-x size-4" aria-hidden="true" />
+					</template>
+				</Button>
+			</div>
 		</div>
 		<template v-if="showList">
 			<ResponsiveListView
@@ -100,11 +139,16 @@
 				@update:selections="onSelections"
 			>
 				<ListHeader class="shrink-0">
-					<ListHeaderItem
-						v-for="column in columns"
-						:key="column.key"
-						:item="column"
-					/>
+					<template v-for="column in columns" :key="column.key">
+						<ListHeaderCellSort
+							v-if="column.sortable"
+							:direction="directionOf(column.key)"
+							@click="emit('sort', column.key)"
+						>
+							{{ column.label }}
+						</ListHeaderCellSort>
+						<ListHeaderItem v-else :item="column" />
+					</template>
 				</ListHeader>
 				<ListRows>
 					<ListRow
@@ -195,6 +239,7 @@
 import { Button, Dropdown, TextInput } from 'frappe-ui'
 import type { DropdownOption } from 'frappe-ui'
 import { ChartCard } from 'frappe-ui/charts'
+import { ListHeaderCellSort } from 'frappe-ui/list'
 import {
 	ListFooter,
 	ListHeader,
@@ -217,6 +262,7 @@ import type {
 	FilterChoice,
 	ListViewOptions,
 } from '@/types'
+import type { SortState } from '@/utils/sort'
 
 const PAGE_LENGTH_OPTIONS = [20, 50, 100]
 
@@ -239,12 +285,24 @@ const props = defineProps<{
 	// Filters the applied one can be swapped for in place, and the applied one.
 	filterChoices?: FilterChoice[]
 	filterValue?: string | null
+	// Every stage filter the list can switch between, the applied one checked.
+	stageChoices?: FilterChoice[]
+	// The payment states a course's list can be narrowed to, and the applied one.
+	paymentOptions?: FilterChoice[]
+	paymentValue?: string | null
+	// The reader the Export button downloads through; without it there is no button.
+	exportMethod?: string
+	// The sort the server is answering with, for the header's arrows.
+	sort?: SortState | null
 }>()
 
 const emit = defineEmits<{
 	page: [offset: number]
 	clearFilter: []
 	chooseFilter: [value: string]
+	choosePayment: [value: string | null]
+	sort: [key: string]
+	export: []
 	retry: []
 }>()
 
@@ -329,6 +387,32 @@ const choiceOptions = computed<DropdownOption[]>(() =>
 		onClick: () => emit('chooseFilter', choice.value),
 	}))
 )
+
+// Every stage filter there is, the applied one checked; picking one applies it
+// through the same path a card's filter takes.
+const stageOptions = computed<DropdownOption[]>(() =>
+	(props.stageChoices ?? []).map((choice) => ({
+		label: choice.label,
+		selected: choice.value === props.filterValue,
+		onClick: () => emit('chooseFilter', choice.value),
+	}))
+)
+
+// The payment states, All standing for none applied. The empty value is All,
+// so a null payment on the request never reads as a missing choice.
+const paymentDropdownOptions = computed<DropdownOption[]>(() =>
+	(props.paymentOptions ?? []).map((choice) => ({
+		label: choice.label,
+		selected: choice.value === (props.paymentValue ?? ''),
+		onClick: () =>
+			emit('choosePayment', choice.value === '' ? null : choice.value),
+	}))
+)
+
+// The server owns the order (the list is paged), so a header click only
+// reports the sort it wants.
+const directionOf = (key: string): 'asc' | 'desc' | null =>
+	props.sort?.key === key ? props.sort.direction : null
 
 const onSelections = (selections: ReadonlySet<unknown>): void => {
 	selectedCount.value = selections.size

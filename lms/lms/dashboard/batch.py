@@ -27,13 +27,16 @@ from lms.lms.dashboard.common import (
 	INACTIVE_AFTER_DAYS,
 	_analytics_report,
 	_assignment_rows,
+	_check_export_size,
 	_clamp_page,
 	_count_where,
+	_display_datetime,
 	_enrolled_within,
 	_escape_like,
 	_lesson_assessment_results,
 	_month_ago,
 	_newest_first,
+	_ordered_students,
 	_payment_labels,
 	_payment_status,
 	_percent,
@@ -48,11 +51,13 @@ from lms.lms.dashboard.common import (
 	_validate_file_format,
 	_validate_search,
 	_validate_stage,
+	_validate_student_order,
 	_validate_time_frame,
 	_weekly_counts,
 	_windowed_counts,
 )
 from lms.lms.doctype.lms_batch_feedback.lms_batch_feedback import feedback_rows, feedback_summary
+from lms.lms.downloads import send_grid
 from lms.lms.feedback import validate_feedback_page
 from lms.lms.permissions import (
 	can_manage_batch_dashboard,
@@ -70,6 +75,10 @@ BATCH_FILTERS = (
 	"evaluation_requested",
 	"no_evaluation",
 )
+
+
+# The keys the students list may be sorted by; blank takes the default.
+BATCH_ORDER_FIELDS = ("member_name", "progress", "last_active")
 
 
 AGENDA_CLASSES = 3
@@ -222,8 +231,10 @@ def get_batch_students(
 	page_length: int = 20,
 	live_class: str | None = None,
 	attendance: str | None = None,
+	order_by: str | None = None,
+	order: str | None = None,
 ) -> dict:
-	"""One page of the batch's students, newest enrollment first.
+	"""One page of the batch's students, newest enrollment first unless sorted.
 
 	`live_class` with `attendance` ("attended" or "missed") narrows the page to the
 	students who joined, or did not join, one of the batch's live classes."""
@@ -232,20 +243,24 @@ def get_batch_students(
 	search = _validate_search(search)
 	start, page_length = _clamp_page(start, page_length)
 	live_class, attendance = _validate_class_filter(context, live_class, attendance)
+	sorts = bool(order_by)
+	order_by, order = _validate_student_order(order_by, order, BATCH_ORDER_FIELDS, "member_name")
 
-	query, fields, Enrollment = _batch_students_query(context, stage, search)
+	query, fields, Enrollment, orders = _batch_students_query(context, stage, search)
 	if live_class:
-		Participant = frappe.qb.DocType("LMS Live Class Participant")
-		joined = (
-			frappe.qb.from_(Participant)
-			.select(Participant.member)
-			.where(Participant.live_class == live_class)
-		)
-		query = query.where(
-			Enrollment.member.isin(joined) if attendance == "attended" else Enrollment.member.notin(joined)
-		)
+		query = _class_attendance_filter(query, Enrollment, live_class, attendance)
 	total = query.select(fn.Count(Enrollment.name)).run()[0][0]
-	rows = _newest_first(query.select(*fields), Enrollment).limit(page_length).offset(start).run(as_dict=True)
+	paged = query.select(*fields)
+	rows = (
+		(
+			_ordered_students(paged, Enrollment, order_by, order, orders)
+			if sorts
+			else _newest_first(paged, Enrollment)
+		)
+		.limit(page_length)
+		.offset(start)
+		.run(as_dict=True)
+	)
 	progress = _course_progress_by_member(context, [row.member for row in rows])
 	certificate_courses = dict(
 		frappe.get_all(
@@ -265,6 +280,82 @@ def get_batch_students(
 			for row in rows
 		],
 	}
+
+
+@frappe.whitelist()
+def export_batch_students(
+	batch: str,
+	stage: str | None = None,
+	search: str | None = None,
+	live_class: str | None = None,
+	attendance: str | None = None,
+	order_by: str | None = None,
+	order: str | None = None,
+	file_format: str = "xlsx",
+) -> None:
+	"""The batch's students as the list reads them — its search, filters and order —
+	as an Excel or CSV download."""
+	context = _batch_dashboard_context(batch)
+	stage = _validate_stage(stage, BATCH_FILTERS)
+	search = _validate_search(search)
+	live_class, attendance = _validate_class_filter(context, live_class, attendance)
+	sorts = bool(order_by)
+	order_by, order = _validate_student_order(order_by, order, BATCH_ORDER_FIELDS, "member_name")
+
+	query, fields, Enrollment, orders = _batch_students_query(context, stage, search)
+	if live_class:
+		query = _class_attendance_filter(query, Enrollment, live_class, attendance)
+	total = query.select(fn.Count(Enrollment.name)).run()[0][0]
+	_check_export_size(total)
+	paged = query.select(*fields)
+	rows = (
+		_ordered_students(paged, Enrollment, order_by, order, orders)
+		if sorts
+		else _newest_first(paged, Enrollment)
+	).run(as_dict=True)
+	students = [_batch_student_row(row, context, {}) for row in rows]
+
+	header = [
+		_("Member name"),
+		_("Email"),
+		_("Progress"),
+		_("Track"),
+		_("Last active"),
+		_("Enrolled on"),
+	]
+	# The attendance columns ride along only when the list rows already carry them.
+	with_attendance = bool(students) and all("attended" in row and "held" in row for row in students)
+	if with_attendance:
+		header += [_("Classes attended"), _("Classes held")]
+	send_grid(
+		filename_stem=f"{frappe.db.get_value('LMS Batch', context.name, 'title') or context.name} students",
+		header=header,
+		rows=[
+			[
+				student["member_name"],
+				student["email"],
+				flt(student["progress"], 2),
+				_batch_track_labels()[student["track"]],
+				_display_datetime(student["last_active"]),
+				_display_datetime(student["enrolled_on"]),
+				*([student["attended"], student["held"]] if with_attendance else []),
+			]
+			for student in students
+		],
+		file_format=file_format,
+		sheet_name=_("Students"),
+	)
+
+
+def _class_attendance_filter(query, Enrollment, live_class: str, attendance: str):
+	"""The students query narrowed to the members who joined, or missed, one live class."""
+	Participant = frappe.qb.DocType("LMS Live Class Participant")
+	joined = (
+		frappe.qb.from_(Participant).select(Participant.member).where(Participant.live_class == live_class)
+	)
+	return query.where(
+		Enrollment.member.isin(joined) if attendance == "attended" else Enrollment.member.notin(joined)
+	)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -389,7 +480,7 @@ def get_batch_analytics_preview(
 def _batch_analytics(context: frappe._dict, window: tuple) -> frappe._dict:
 	"""The students who enrolled in the window, their headline numbers, how far they got and
 	which classes they joined."""
-	query, fields, Enrollment = _batch_students_query(context, None, None)
+	query, fields, Enrollment, _orders = _batch_students_query(context, None, None)
 	query = _enrolled_within(query, Enrollment, window)
 	found = _newest_first(query.select(*fields), Enrollment).run(as_dict=True)
 	rows = [_batch_student_row(row, context, {}) for row in found]
@@ -498,7 +589,7 @@ def get_batch_student_detail(batch: str, enrollment: str) -> dict:
 	context = _batch_dashboard_context(batch)
 	if not isinstance(enrollment, str) or not enrollment:
 		frappe.throw(_("Pass the enrollment name as text."), title=_("Invalid enrollment"))
-	query, fields, Enrollment = _batch_students_query(context, None, None)
+	query, fields, Enrollment, _orders = _batch_students_query(context, None, None)
 	row = query.select(*fields).where(Enrollment.name == enrollment).run(as_dict=True)
 	if not row:
 		frappe.throw(_("This student is not enrolled in this batch."), frappe.DoesNotExistError)
@@ -1273,7 +1364,8 @@ def _member_passes(context: frappe._dict, roster):
 
 
 def _batch_students_query(context: frappe._dict, stage: str | None, search: str | None):
-	"""The batch's students query with no select list, its row fields, and the enrollment table."""
+	"""The batch's students query with no select list, its row fields, the enrollment table,
+	and the expressions each sort key of the students list reads."""
 	query, facts = _batch_member_facts(context)
 	Enrollment = facts.enrollment
 	User = frappe.qb.DocType("User")
@@ -1319,7 +1411,12 @@ def _batch_students_query(context: frappe._dict, stage: str | None, search: str 
 		Payment.currency,
 		Enrollment.creation.as_("enrolled_on"),
 	)
-	return query, fields, Enrollment
+	orders = {
+		"member_name": fn.Coalesce(User.full_name, Enrollment.member_name),
+		"progress": facts.progress_total,
+		"last_active": facts.last_active,
+	}
+	return query, fields, Enrollment, orders
 
 
 def _course_progress_by_member(context: frappe._dict, members: list[str]) -> dict:

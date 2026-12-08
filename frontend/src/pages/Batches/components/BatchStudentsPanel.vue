@@ -14,11 +14,16 @@
 		:filter-label="filterLabel"
 		:filter-choices="filterChoices"
 		:filter-value="stage"
+		:stage-choices="stageChoices"
+		:export-method="EXPORT_METHOD"
+		:sort="sort"
 		:empty-description="__('Try a different name, email or filter')"
 		@page="showPage"
 		@retry="reload"
 		@clear-filter="clearFilter"
 		@choose-filter="(value) => (stage = value as BatchFilter)"
+		@sort="setSort"
+		@export="exportStudents"
 	>
 		<template #cell="{ columnKey, row, compact }">
 			<BatchStudentRowCell
@@ -68,6 +73,8 @@ import type {
 	ListViewOptions,
 } from '@/types'
 
+const EXPORT_METHOD = 'lms.lms.dashboard.batch.export_batch_students'
+
 const props = defineProps<{
 	batchName: string
 }>()
@@ -93,6 +100,9 @@ const {
 	reload,
 	listKey,
 	filterChoices,
+	sort,
+	setSort,
+	exportRows,
 	showPage,
 	pending,
 	showRemoveDialog,
@@ -114,6 +124,7 @@ const {
 		attendance: classFilter.value?.attendance ?? null,
 	}),
 	filters: [classFilter],
+	exportMethod: EXPORT_METHOD,
 	onRemoved: (done) => {
 		reportRemoved(done)
 		emit('removed')
@@ -130,6 +141,14 @@ const filterLabel = computed<string | null>(() => {
 	return stage.value ? BATCH_FILTER_LABELS[stage.value]() : null
 })
 
+// Every stage filter there is, the applied one checked in the Stage dropdown.
+const stageChoices = computed(() =>
+	Object.entries(BATCH_FILTER_LABELS).map(([value, label]) => ({
+		value,
+		label: label(),
+	}))
+)
+
 const clearFilter = (): void => {
 	stage.value = null
 	classFilter.value = null
@@ -138,17 +157,35 @@ const clearFilter = (): void => {
 const asStudent = (row: ListRowData): BatchStudentRow => row as BatchStudentRow
 
 const columns = computed<ListColumn[]>(() => [
-	{ label: __('Student'), key: 'member_name', width: 'minmax(0, 2fr)' },
-	{ label: __('Progress'), key: 'progress', width: 'minmax(0, 0.8fr)' },
+	{
+		label: __('Student'),
+		key: 'member_name',
+		width: 'minmax(0, 2fr)',
+		sortable: true,
+	},
+	{
+		label: __('Progress'),
+		key: 'progress',
+		width: 'minmax(0, 0.8fr)',
+		sortable: true,
+	},
 	{ label: __('Attendance'), key: 'attendance', width: 'minmax(0, 0.8fr)' },
 	{
 		label: __('Last active'),
 		key: 'last_active',
 		width: 'minmax(0, 1fr)',
 		hideOnMobile: true,
+		sortable: true,
 	},
 	{ label: '', key: 'actions', width: '3rem', kind: 'actions' },
 ])
+
+// Named from the batch, the way the session report names its workbook.
+const studentsFilename = `${props.batchName.replace(
+	/[^A-Za-z0-9_-]+/g,
+	'-'
+)}-students.xlsx`
+const exportStudents = (): Promise<void> => exportRows(studentsFilename)
 
 const listOptions = computed<ListViewOptions>(() => ({
 	selectable: true,

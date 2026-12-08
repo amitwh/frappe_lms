@@ -56,6 +56,9 @@ export interface BatchStudentsParams {
 	page_length: number
 	live_class: string | null
 	attendance: 'attended' | 'missed' | null
+	/** The column the list is ordered by; null is the server's own order. */
+	order_by: string | null
+	order: 'asc' | 'desc' | null
 }
 
 export interface BatchClassAttendee {

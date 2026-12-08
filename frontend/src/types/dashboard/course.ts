@@ -127,6 +127,11 @@ export interface CourseStudentsParams {
 	search: string | null
 	start: number
 	page_length: number
+	/** The column the list is ordered by; null is the server's own order. */
+	order_by: string | null
+	order: 'asc' | 'desc' | null
+	/** The payment state the list is narrowed to; null is every state. */
+	payment: PaymentStatus | null
 }
 
 export interface LessonCompletionRow {
