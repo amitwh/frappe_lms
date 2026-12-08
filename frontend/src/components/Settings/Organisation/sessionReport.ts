@@ -98,7 +98,8 @@ export interface ReportRow {
 	/** A course's own figures; a batch reports one per course, keyed by name. */
 	progress: ReportProgress | Record<string, ReportProgress>
 	attendance: ReportAttendance | null
-	certificates: number
+	/** The names of the certificates the member holds for the training's courses. */
+	certificates: string[]
 	sessions: Record<string, ReportSessionCell>
 }
 

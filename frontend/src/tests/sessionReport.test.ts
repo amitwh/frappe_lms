@@ -96,7 +96,8 @@ const progress = (overrides: Record<string, unknown> = {}) => ({
 	total_lessons: 4,
 	percent: 100,
 	completed_on: '2026-12-05',
-	certificate: '2026-12-05',
+	// The server names the certificate's record, and dates its expiry.
+	certificate: 'CERT-1',
 	certificate_expires: '2027-12-05',
 	...overrides,
 })
@@ -112,7 +113,7 @@ const memberRow = (
 	last_active: '2026-12-06 17:30:00',
 	progress: progress(),
 	attendance: null,
-	certificates: 0,
+	certificates: ['CERT-1'],
 	sessions: {},
 	...overrides,
 })
@@ -296,6 +297,9 @@ describe('SessionReportDialog', () => {
 		expect(ada.text()).toContain('4 of 4')
 		expect(ada.text()).toContain('100%')
 		expect(ada.text()).toContain('05/12/2026')
+		// A certificate is shown as held, with the day it expires; its record name is not a date.
+		const completion = ada.findAll('[data-completion]').map((cell) => cell.text().trim())
+		expect(completion.slice(-2)).toEqual(['Yes', '05/12/2027'])
 	})
 
 	it('lesson_cells_read_complete_in_progress_and_not_started', async () => {

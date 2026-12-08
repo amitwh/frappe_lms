@@ -1,5 +1,10 @@
 <template>
-	<SettingsDialog v-model:open="show" v-model:tab="activeSlug" size="5xl">
+	<!-- The member × course grid needs the width; every other page keeps the usual dialog. -->
+	<SettingsDialog
+		v-model:open="show"
+		v-model:tab="activeSlug"
+		:size="activeSlug === 'organisation-progress' ? '7xl' : '5xl'"
+	>
 		<template #title>{{ __('Settings') }}</template>
 		<SettingsSidebar class="lms-settings-nav">
 			<SettingsNavGroup v-for="group in tabs" :key="group.label">
@@ -82,7 +87,11 @@ import DiscardChangesDialog from '@/components/Settings/DiscardChangesDialog.vue
 import { confirmDiscard, installDirtyGuard } from '@/composables/useDirtyGuard'
 import SettingsFieldsPanel from '@/components/Layouts/settings/desktop/SettingsFieldsPanel.vue'
 import SettingsListPanel from '@/components/Layouts/settings/desktop/SettingsListPanel.vue'
-import { isGroupVisible, settingsTree } from '@/components/Settings/settings'
+import {
+	isGroupVisible,
+	isModerator,
+	settingsTree,
+} from '@/components/Settings/settings'
 import { useSettingsHash } from '@/composables/useSettingsHash'
 
 const doctype = ref('LMS Settings')
@@ -110,10 +119,12 @@ onBeforeUnmount(() => {
 // The panel area is not gated on this document: only some pages write it,
 // a list of Zoom accounts does not, and the ones that do already wait for
 // their own source to load, so gating here only blanked the rest.
+// The site's settings document is the Moderators'. An organisation's own people reach two
+// pages that stand on no document, and asking for it in their name is a refusal on screen.
 const data = createDocumentResource({
 	doctype: doctype.value,
 	name: doctype.value,
-	auto: true,
+	auto: isModerator(),
 })
 
 // Handed down so a page over this document does not enter it a second time.

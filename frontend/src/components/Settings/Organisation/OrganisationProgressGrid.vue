@@ -6,6 +6,7 @@
 					<ListHeaderCellSort
 						v-if="!column.course"
 						:direction="directionOf(column.key)"
+						:class="STICKY_MEMBER"
 						@click="onSort(column.key)"
 					>
 						{{ column.label }}
@@ -58,7 +59,7 @@
 			<div role="rowgroup">
 				<ListRows :items="displayRows" row-key="member" v-slot="{ item: row }">
 					<ListRow>
-						<ListCell>
+						<ListCell :class="STICKY_MEMBER">
 							<div class="flex min-w-0 flex-col">
 								<span class="truncate text-p-base text-ink-gray-8">
 									{{ row.member_name }}
@@ -189,6 +190,11 @@ import { formatCount, formatPercent } from '@/utils/analytics'
 // issue, confirmed in place.
 
 const ROW_HEIGHT_PX = 56
+const COURSE_TRACK = '16rem'
+
+// The member stays put while the grid scrolls sideways under it; opaque, or the
+// columns passing beneath would show through the name.
+const STICKY_MEMBER = 'sticky left-0 z-[5] bg-surface-elevation-1'
 
 const props = defineProps<{
 	rows: OrganisationProgressRow[]
@@ -225,18 +231,21 @@ const columns = computed<GridColumn[]>(() => [
 ])
 
 // Fixed tracks or `fr`s: the header and every row resolve their grid
-// independently, so a content-sized track would let them drift apart.
+// independently, so a content-sized track would let them drift apart. The member
+// keeps a floor: in the settings dialog the fixed columns alone are wider than the
+// panel, and a floor-less `fr` is squeezed to nothing, which hid every name.
 const TRACK_WIDTHS: Record<string, string> = {
-	member_name: 'minmax(0, 1.6fr)',
-	role: '7rem',
-	stage: '9.5rem',
-	last_login: '10rem',
-	last_active: '10rem',
-	last_nudge: '10rem',
+	member_name: 'minmax(13rem, 1.6fr)',
+	role: '6rem',
+	stage: '8.5rem',
+	last_login: '9.5rem',
+	last_active: '9.5rem',
+	last_nudge: '9.5rem',
 }
 
 const tracks = computed(() =>
-	columns.value.map((column) => TRACK_WIDTHS[column.key] ?? '12rem')
+	// A course column holds its title beside two actions, so it is wider than a date.
+	columns.value.map((column) => TRACK_WIDTHS[column.key] ?? COURSE_TRACK)
 )
 
 // The course cells read once per render, so a row's progress record is

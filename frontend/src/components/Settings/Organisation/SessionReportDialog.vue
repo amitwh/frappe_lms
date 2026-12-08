@@ -311,6 +311,7 @@
 								<td
 									v-for="columnKey in COMPLETION_COLUMN_KEYS.slice(2)"
 									:key="columnKey"
+									:data-completion="columnKey"
 									class="px-3 py-2 align-top text-p-sm text-ink-gray-7"
 								>
 									{{ completionValue(columnKey, row) }}
@@ -334,6 +335,7 @@
 									<td
 										v-for="columnKey in COMPLETION_COLUMN_KEYS.slice(2)"
 										:key="`${course.name}-${columnKey}`"
+										:data-completion="`${course.name}-${columnKey}`"
 										class="px-3 py-2 align-top text-p-sm text-ink-gray-7"
 									>
 										{{ completionValue(columnKey, row, course.name) }}
@@ -689,7 +691,8 @@ const completionValue = (
 	const progress = progressOf(row, course)
 	if (!progress) return '—'
 	if (key === 'completed_on') return dateLabel(progress.completed_on)
-	if (key === 'certificate') return dateLabel(progress.certificate)
+	// The server names the certificate's record; whether one is held is the question here.
+	if (key === 'certificate') return progress.certificate ? __('Yes') : '—'
 	return dateLabel(progress.certificate_expires)
 }
 

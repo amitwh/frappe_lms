@@ -106,6 +106,7 @@
 							:sort="sort"
 							@update:sort="onSort"
 							@issued="reloadViews"
+							@open-session-report="sessionReport = $event"
 						/>
 					</div>
 					<div
@@ -141,6 +142,14 @@
 			</template>
 		</template>
 	</SettingsLayout>
+	<!-- The grid names the training; the dialog fetches the report for itself. -->
+	<SessionReportDialog
+		v-if="sessionReport"
+		open
+		:training-type="sessionReport.trainingType"
+		:training="sessionReport.training"
+		@close="sessionReport = null"
+	/>
 </template>
 
 <script setup lang="ts">
@@ -158,6 +167,7 @@ import SettingsLayout from '@/components/Layouts/settings/desktop/SettingsLayout
 import DashboardKpiCards from '@/components/Dashboard/DashboardKpiCards.vue'
 import OrganisationProgressGrid from '@/components/Settings/Organisation/OrganisationProgressGrid.vue'
 import OrganisationNudgeSettings from '@/components/Settings/Organisation/OrganisationNudgeSettings.vue'
+import SessionReportDialog from '@/components/Settings/Organisation/SessionReportDialog.vue'
 import {
 	getMembers,
 	isPermissionError,
@@ -337,6 +347,11 @@ const courseFilter = ref('')
 const stageFilter = ref<'' | ProgressStage>('')
 const search = ref('')
 const sort = ref<ProgressSort | null>(null)
+/** The training whose session report is open, or none. */
+const sessionReport = ref<{
+	trainingType: 'course' | 'batch'
+	training: string
+} | null>(null)
 const start = ref(0)
 
 const courseOptions = computed<SelectOption[]>(() => [

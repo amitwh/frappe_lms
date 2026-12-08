@@ -122,6 +122,16 @@ vi.mock('@/components/Dashboard/DashboardKpiCards.vue', () => ({
 }))
 
 import OrganisationProgress from '@/components/Settings/Organisation/OrganisationProgress.vue'
+// The dialog fetches for itself and has its own tests; here only the hand-over matters.
+vi.mock('@/components/Settings/Organisation/SessionReportDialog.vue', () => ({
+	default: {
+		name: 'SessionReportDialog',
+		props: ['open', 'trainingType', 'training'],
+		emits: ['close'],
+		template:
+			'<div data-testid="session-report-stub" :data-training="training" :data-type="trainingType" />',
+	},
+}))
 import OrganisationProgressGrid from '@/components/Settings/Organisation/OrganisationProgressGrid.vue'
 
 const GET_MEMBERS = 'lms.lms.organisation_members.get_organisation_members'
@@ -407,6 +417,23 @@ describe('OrganisationProgress', () => {
 				.getComponent(OrganisationProgressGrid)
 				.emitted('open-session-report')
 		).toEqual([[{ trainingType: 'course', training: 'COURSE-1' }]])
+	})
+
+	it('opens_the_session_report_of_that_course_and_closes_it', async () => {
+		const wrapper = await mountPage()
+		expect(wrapper.find('[data-testid="session-report-stub"]').exists()).toBe(false)
+
+		await wrapper
+			.get('[data-course="COURSE-1"] [data-testid="progress-session-report"]')
+			.trigger('click')
+
+		const dialog = wrapper.get('[data-testid="session-report-stub"]')
+		expect(dialog.attributes('data-training')).toBe('COURSE-1')
+		expect(dialog.attributes('data-type')).toBe('course')
+
+		wrapper.getComponent({ name: 'SessionReportDialog' }).vm.$emit('close')
+		await flushPromises()
+		expect(wrapper.find('[data-testid="session-report-stub"]').exists()).toBe(false)
 	})
 
 	it('filters_by_stage_and_restarts_at_the_first_page', async () => {
