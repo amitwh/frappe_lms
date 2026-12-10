@@ -54,7 +54,7 @@
 				</div>
 
 				<template v-if="preview">
-					<div class="rounded-lg bg-surface-gray-2 p-3">
+					<div class="rounded-6 bg-surface-gray-2 p-3">
 						<p class="text-p-base font-medium text-ink-gray-8">
 							{{ preview.title || __('Untitled paper') }}
 						</p>
@@ -71,7 +71,7 @@
 							v-for="(question, index) in preview.questions"
 							:key="index"
 							data-testid="paper-question"
-							class="rounded-lg border border-outline-gray-2 p-3"
+							class="rounded-6 border border-outline-gray-2 p-3"
 						>
 							<div class="mb-2 flex items-center gap-2">
 								<Badge theme="gray" variant="subtle">

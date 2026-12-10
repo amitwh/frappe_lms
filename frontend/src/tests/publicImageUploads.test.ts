@@ -324,6 +324,9 @@ const MANIFEST: Record<string, Privacy[]> = {
 	'components/Modals/DiscussionModal.vue': ['undeclared'],
 	'components/Quiz.vue': ['undeclared'],
 	'components/Quiz/QuestionEditor.vue': ['undeclared'],
+	// The lesson import's source document feeds the conversion and is read by
+	// nobody but its uploader, like the lesson's own image attachments.
+	'components/DocumentImportDialog.vue': ['private'],
 	// SettingsFields draws its upload field ahead of its richtext field in
 	// document order, but openingTags groups matches by tag marker first, and
 	// RichTextEditor's marker sorts ahead of ImageUploadField's in
