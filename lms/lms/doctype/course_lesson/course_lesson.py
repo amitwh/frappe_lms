@@ -70,6 +70,7 @@ class CourseLesson(Document):
 		self.instructor_content = sanitize_editorjs(self.instructor_content)
 		self.sync_lesson_assessments()
 		self.content = sanitize_lesson_svg_blocks(self.content)
+		self.instructor_content = sanitize_lesson_svg_blocks(self.instructor_content)
 
 	def sync_lesson_assessments(self):
 		"""Rebuild this lesson's placement rows from its own content, never hand-edited.
