@@ -125,11 +125,28 @@
 				/>
 			</details>
 
+			<div class="flex justify-end">
+				<Button variant="subtle" @click="showImportDialog = true">
+					<template #prefix>
+						<FileUp class="size-4 text-ink-gray-6" />
+					</template>
+					{{ __('Import from document') }}
+				</Button>
+			</div>
+
 			<BlockEditor
 				ref="editor"
 				class="!mx-0"
 				:uploadContext="contentUploadContext"
 				@change="markDirty"
+			/>
+
+			<DocumentImportDialog
+				v-if="showImportDialog"
+				:chapter="importChapter"
+				:lesson="lessonDetails.data?.lesson?.name || ''"
+				@imported="applyImportedContent"
+				@close="showImportDialog = false"
 			/>
 		</div>
 	</div>
@@ -156,7 +173,7 @@ import {
 	nextTick,
 	onBeforeUnmount,
 } from 'vue'
-import { ChevronRight, NotebookPen } from 'lucide-vue-next'
+import { ChevronRight, FileUp, NotebookPen } from 'lucide-vue-next'
 import { useDebounceFn, useEventListener } from '@vueuse/core'
 import { enablePlyr, sanitizeEditorJs } from '@/utils'
 import {
@@ -171,7 +188,9 @@ import { resourceErrorMessage, submitResource } from '@/utils/resource'
 import { hasVideoContent } from '@/utils/video'
 import BlockEditor from '@/components/BlockEditor.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
+import DocumentImportDialog from '@/components/DocumentImportDialog.vue'
 import SwitchRow from '@/components/Controls/SwitchRow.vue'
+import { createDialog } from '@/utils/dialogs'
 import { useScreenSize } from '@/utils/composables'
 import { useOnboarding } from '@framework/ui/components/Onboarding/index'
 import { seesOnboarding } from '@/utils/onboarding'
@@ -183,6 +202,7 @@ import {
 
 const { isMobile } = useScreenSize()
 const showLessonDetails = ref(false)
+const showImportDialog = ref(false)
 
 const editor = ref(null)
 const instructorEditor = ref(null)
@@ -508,25 +528,80 @@ const lessonDetails = createResource({
 	},
 })
 
-const addLessonContent = (data) => {
+// The one render path for stored EditorJS content: wait for the editor, parse
+// the stored JSON, sanitise, render. The lesson load and a document import both
+// go through it, so imported blocks behave exactly like saved ones.
+const renderStoredEditorJs = (content) => {
 	// Editor can unmount mid-load; render() on a null ref throws.
 	if (!editor.value) return Promise.resolve()
 	// Return render promise so callers wait for blocks in DOM.
 	return editor.value.isReady().then(() => {
 		if (!editor.value) return
-		if (data.lesson.content) {
-			const stored = parseStoredEditorJs(data.lesson.content)
-			// Throwing here abandons the rest of the load chain, leaving the form
-			// permanently un-loaded, and the notes editor's edits with it.
-			if (!stored) return markUnreadable('content')
-			return editor.value.render(sanitizeEditorJs(stored))
-		} else if (data.lesson.body) {
-			let blocks = convertToJSON(data.lesson)
-			return editor.value.render({
-				blocks: blocks,
-			})
-		}
+		const stored = parseStoredEditorJs(content)
+		// Throwing here abandons the rest of the load chain, leaving the form
+		// permanently un-loaded, and the notes editor's edits with it.
+		if (!stored) return markUnreadable('content')
+		return editor.value.render(sanitizeEditorJs(stored))
 	})
+}
+
+const addLessonContent = (data) => {
+	if (data.lesson.content) return renderStoredEditorJs(data.lesson.content)
+	if (!editor.value || !data.lesson.body) return Promise.resolve()
+	return editor.value.isReady().then(() => {
+		if (!editor.value) return
+		let blocks = convertToJSON(data.lesson)
+		return editor.value.render({
+			blocks: blocks,
+		})
+	})
+}
+
+// The chapter the import endpoint gates on: the loaded chapter, or the draft's
+// chapter before the lesson exists.
+const importChapter = computed(
+	() => lessonDetails.data?.chapter?.name || draftChapter
+)
+
+// A document import is dry: render into the editor and let the autosave
+// persist it, exactly as with typed content. No save/set_value from here.
+const applyImportedContent = async (content) => {
+	// Fold the live editors first so the emptiness check reads the blocks on
+	// screen (a lesson loaded from legacy body must confirm too).
+	await captureEditors()
+	if (storedContentHasBody()) {
+		createDialog({
+			title: __('Replace lesson content?'),
+			message: __('This replaces the current lesson content.'),
+			actions: [
+				{
+					label: __('Cancel'),
+					onClick({ close }) {
+						close()
+					},
+				},
+				{
+					label: __('Replace'),
+					variant: 'solid',
+					onClick({ close }) {
+						close()
+						renderImportedContent(content)
+					},
+				},
+			],
+		})
+		return
+	}
+	renderImportedContent(content)
+}
+
+const renderImportedContent = (content) => {
+	// A successful import replaces whatever the editor held, readable or not:
+	// drop the load-time unreadable flag so the autosave persists the new
+	// blocks instead of protecting the old string forever. If the returned
+	// content still fails to parse, renderStoredEditorJs re-marks it.
+	unreadable.content = false
+	renderStoredEditorJs(content).then(() => markDirty())
 }
 
 const addInstructorNotes = (data) => {
