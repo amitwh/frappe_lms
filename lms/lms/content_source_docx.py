@@ -22,6 +22,7 @@ filesystem path or an attachment name (the advisory behind the mammoth
 """
 
 import io
+import re
 import zipfile
 
 import mammoth
@@ -29,6 +30,8 @@ import mammoth.images
 
 DOCX_MARKER = "word/document.xml"
 MAX_DOCX_BYTES = 10_000_000
+
+_CID_SRC = re.compile(r"""src=(["'])(cid:\d+)\1""")
 
 
 def docx_to_html(data: bytes) -> tuple[str, list[tuple[str, str, bytes]]]:
@@ -72,3 +75,21 @@ def docx_to_html(data: bytes) -> tuple[str, list[tuple[str, str, bytes]]]:
 		(f"cid:{number}", content_type, blob) for number, (content_type, blob) in enumerate(captured, start=1)
 	]
 	return result.value, images
+
+
+def _cid_to_urls(html: str, url_by_cid: dict[str, str]) -> str:
+	"""Rewrite the ``cid:<n>`` image placeholders of :func:`docx_to_html`'s html.
+
+	Only ``src`` attributes are touched, in both quote styles; a placeholder
+	with no entry in ``url_by_cid`` (mammoth invented one the caller has no
+	stored file for) is left as it came. Pure string rewrite: no frappe, no
+	I/O — the docx-to-blocks endpoint applies it before ``html_to_blocks``.
+	"""
+
+	def replace(match: re.Match) -> str:
+		url = url_by_cid.get(match.group(2))
+		if url is None:
+			return match.group(0)
+		return f"src={match.group(1)}{url}{match.group(1)}"
+
+	return _CID_SRC.sub(replace, html)

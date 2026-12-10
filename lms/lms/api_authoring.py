@@ -3,17 +3,21 @@
 
 """Whitelisted authoring endpoints over the content-source converters.
 
-Turns Markdown or HTML source into lesson content and a Markdown question
-paper into an LMS Quiz with its LMS Question rows. The app's own machinery does
-the real work: `api.create_lesson` for new lessons, `can_modify_course` for the
-course gate, and the doctype controllers' validate hooks for cleaning and
-assessment checks, so nothing here bypasses a save-time rule.
+Turns Markdown or HTML source into lesson content, an uploaded .docx (or its
+pasted HTML) into lesson content, and a Markdown question paper into an LMS
+Quiz with its LMS Question rows. The app's own machinery does the real work:
+`api.create_lesson` for new lessons, `can_modify_course` for the course gate,
+and the doctype controllers' validate hooks for cleaning and assessment
+checks, so nothing here bypasses a save-time rule.
 """
 
+import io
 import json
 import re
 import time
+import zipfile
 from html import escape
+from pathlib import Path
 
 import frappe
 from frappe import _
@@ -21,10 +25,27 @@ from frappe.utils import cint
 
 from lms.lms.api import _clean_lesson_title, can_modify_course, create_lesson, has_moderator_role
 from lms.lms.content_source import html_to_blocks, markdown_to_blocks, parse_question_paper
+from lms.lms.content_source_docx import DOCX_MARKER, MAX_DOCX_BYTES, _cid_to_urls, docx_to_html
 
 EDITOR_VERSION = "2.29.0"
 SOURCE_FORMATS = {"markdown": markdown_to_blocks, "html": html_to_blocks}
 _ANY_TAG = re.compile(r"</?[A-Za-z][^>]*>")
+MAX_HTML_SOURCE_CHARS = 2_000_000
+# Files have no content_type column; the extension on file_name is the
+# persisted type, and frappe serves the stored bytes with the matching MIME.
+IMPORT_IMAGE_SUFFIXES = {
+	"image/png": ".png",
+	"image/jpeg": ".jpg",
+	"image/gif": ".gif",
+	"image/webp": ".webp",
+	"image/bmp": ".bmp",
+	"image/tiff": ".tiff",
+	"image/svg+xml": ".svg",
+	# legacy Word drawings: legacy .docx drawings ride the VML path this
+	# import converts, so these arrive here in the wild
+	"image/x-emf": ".emf",
+	"image/x-wmf": ".wmf",
+}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -55,12 +76,7 @@ def upsert_lesson_from_source(
 		# same 422-shaped ValidationError a bad question paper gets.
 		frappe.throw(str(error), frappe.ValidationError)
 
-	editor_doc = {
-		"time": int(time.time() * 1000),
-		"version": EDITOR_VERSION,
-		"blocks": blocks,
-	}
-	content = json.dumps(editor_doc)
+	content = _editor_envelope(blocks)
 
 	if not lesson:
 		course = frappe.db.get_value("Course Chapter", chapter, "course")
@@ -78,6 +94,146 @@ def upsert_lesson_from_source(
 	lesson_doc.content = content
 	lesson_doc.save()
 	return lesson
+
+
+def _editor_envelope(blocks: list[dict]) -> str:
+	"""The EditorJS document the lesson content field stores: the blocks wrapped
+	with the editor's time and version."""
+	return json.dumps(
+		{
+			"time": int(time.time() * 1000),
+			"version": EDITOR_VERSION,
+			"blocks": blocks,
+		}
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+def document_to_blocks(
+	chapter: str,
+	source_format: str,
+	source: str | None = None,
+	file_url: str | None = None,
+	lesson: str | None = None,
+) -> dict:
+	"""Turn an imported document into lesson content, without saving any lesson.
+
+	`source_format` html takes the pasted `source`; docx takes the `file_url` of
+	an uploaded File (the docx's images are stored as private Files attached to
+	`lesson`, or to `chapter` without one, and the html's `cid:<n>` placeholders
+	are rewritten to their URLs). The caller puts the returned `content` on the
+	lesson itself, so the usual save-time cleaning still runs.
+	"""
+	course = frappe.db.get_value("Course Chapter", chapter, "course")
+	if not course:
+		frappe.throw(_("Invalid chapter."))
+	if not can_modify_course(course):
+		frappe.throw(_("You do not have permission to add a lesson."), frappe.PermissionError)
+
+	if source_format == "html":
+		html = _html_source(source)
+	elif source_format == "docx":
+		html = _docx_source(file_url, chapter, lesson)
+	else:
+		frappe.throw(_('source_format must be one of "html" or "docx".'), frappe.ValidationError)
+
+	try:
+		blocks = html_to_blocks(html)
+	except ValueError as error:
+		# The converters validate as they parse and already word the message.
+		frappe.throw(str(error), frappe.ValidationError)
+	return {"content": _editor_envelope(blocks)}
+
+
+def _html_source(source: str | None) -> str:
+	if not source or not isinstance(source, str):
+		frappe.throw(_("source is required for html source_format."), frappe.ValidationError)
+	if len(source) > MAX_HTML_SOURCE_CHARS:
+		frappe.throw(
+			_("The source is {0} characters, over the {1} character import cap.").format(
+				len(source), MAX_HTML_SOURCE_CHARS
+			),
+			frappe.ValidationError,
+		)
+	return source
+
+
+def _docx_source(file_url: str | None, chapter: str, lesson: str | None) -> str:
+	"""The html of an uploaded docx File, its images stored and re-pointed."""
+	from lms.lms.api_documents import _file_for_url, _require_upload_permission
+
+	if not file_url:
+		frappe.throw(_("file_url is required for docx source_format."), frappe.ValidationError)
+	if lesson and frappe.db.get_value("Course Lesson", lesson, "chapter") != chapter:
+		frappe.throw(_("This lesson is not in that chapter."))
+
+	_require_upload_permission()
+	file_doc = _file_for_url(file_url)
+	full_path = Path(file_doc.get_full_path())
+	if not full_path.is_file():
+		frappe.throw(
+			_("The file behind {0} is not stored on this site.").format(file_url), frappe.ValidationError
+		)
+	data = full_path.read_bytes()
+	if len(data) > MAX_DOCX_BYTES:
+		frappe.throw(
+			_("This file is {0} bytes, over the {1} byte import cap.").format(len(data), MAX_DOCX_BYTES),
+			frappe.ValidationError,
+		)
+	if not _is_docx_archive(data):
+		frappe.throw(
+			_("This file is not a docx document (a Word .docx carries word/document.xml)."),
+			frappe.ValidationError,
+		)
+
+	try:
+		raw_html, images = docx_to_html(data)
+	except Exception as error:
+		# A bad upload is a 422-shaped answer, never a traceback: mammoth's
+		# parse failures and its ValueErrors all land here, worded for the user.
+		frappe.throw(
+			_("This file could not be read as a docx document: {0}").format(error),
+			frappe.ValidationError,
+		)
+
+	attached_to = (
+		{"attached_to_doctype": "Course Lesson", "attached_to_name": lesson}
+		if lesson
+		else {"attached_to_doctype": "Course Chapter", "attached_to_name": chapter}
+	)
+	url_by_cid = {
+		cid: _save_import_image(number, content_type, blob, attached_to)
+		for number, (cid, content_type, blob) in enumerate(images, start=1)
+	}
+	return _cid_to_urls(raw_html, url_by_cid)
+
+
+def _is_docx_archive(data: bytes) -> bool:
+	"""Is ``data`` a zip carrying the docx marker part? Mirrors
+	``office_type_of``'s central-directory sniff (api_documents) for bytes."""
+	try:
+		with zipfile.ZipFile(io.BytesIO(data)) as archive:
+			names = set(archive.namelist())
+	except (zipfile.BadZipFile, OSError, ValueError):
+		return False
+	return DOCX_MARKER in names
+
+
+def _save_import_image(number: int, content_type: str, blob: bytes, attached_to: dict) -> str:
+	"""Store one docx image as a private File like a lesson image upload:
+	private, attached to the lesson (or the chapter), extension carrying the
+	type. Returns the file_url the html's placeholder is rewritten to."""
+	suffix = IMPORT_IMAGE_SUFFIXES.get((content_type or "").lower(), ".bin")
+	file = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": f"document-import-{number}{suffix}",
+			"is_private": 1,
+			"content": blob,
+			**attached_to,
+		}
+	).insert()
+	return file.file_url
 
 
 @frappe.whitelist(methods=["POST"])
