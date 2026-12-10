@@ -5,6 +5,7 @@ import { Quiz } from '@/utils/quiz'
 import { ProtectedVideo } from '@/utils/protectedVideo'
 import { ProtectedDocument } from '@/utils/protectedDocument'
 import { SvgBlock } from '@/utils/svgBlock'
+import { Callout, normalizeCalloutVariant } from '@/utils/calloutBlock'
 import { Program } from '@/utils/program'
 import { Assignment } from '@/utils/assignment'
 import { Upload } from '@/utils/upload'
@@ -194,6 +195,11 @@ export function getEditorTools(
 			class: SvgBlock,
 			config: uploadContext,
 		},
+		// Callout aside: a tinted box with a variant accent and one
+		// inline-markdown sentence. Registered unconditionally like `quiz` so
+		// the learner's read-only editor resolves it; there is no upload, so it
+		// registers bare.
+		callout: Callout,
 		// The submission renders in an iframe (a separate app instance), so
 		// provide/inject can't reach it. Pass Student View through the tool
 		// config and on into the iframe URL.
@@ -924,11 +930,27 @@ const sanitizeSvgBlockData = (data) => {
 	return clean
 }
 
+// A callout's text is ordinary lesson text and takes the default string pass,
+// exactly like every other block's text fields. The variant only picks one of
+// four presets, so anything outside them — a typo, an empty one, a missing
+// one — falls back to the plain info look instead of breaking the render.
+const sanitizeCalloutBlockData = (data) => {
+	if (!data || typeof data !== 'object') return data
+	const clean = { ...data }
+	if (typeof clean.text === 'string') {
+		clean.text = sanitizeJSON(clean.text)
+	}
+	clean.variant = normalizeCalloutVariant(clean.variant)
+	return clean
+}
+
 export const sanitizeEditorJs = (data) => {
 	if (!data || !Array.isArray(data.blocks)) return data
 	for (const node of data.blocks) {
 		if (node && node.type === 'svgBlock') {
 			node.data = sanitizeSvgBlockData(node.data)
+		} else if (node && node.type === 'callout') {
+			node.data = sanitizeCalloutBlockData(node.data)
 		} else if (node && node.type !== 'code') {
 			node.data = sanitizeJSON(node.data)
 		}
