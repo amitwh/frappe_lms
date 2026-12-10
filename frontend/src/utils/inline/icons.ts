@@ -6,6 +6,8 @@
 import boldIcon from 'lucide-static/icons/bold.svg?raw'
 import underlineIcon from 'lucide-static/icons/underline.svg?raw'
 import strikethroughIcon from 'lucide-static/icons/strikethrough.svg?raw'
+import superscriptIcon from 'lucide-static/icons/superscript.svg?raw'
+import subscriptIcon from 'lucide-static/icons/subscript.svg?raw'
 import alignLeftIcon from 'lucide-static/icons/align-left.svg?raw'
 import alignCenterIcon from 'lucide-static/icons/align-center.svg?raw'
 import alignRightIcon from 'lucide-static/icons/align-right.svg?raw'
@@ -14,6 +16,8 @@ export {
 	boldIcon,
 	underlineIcon,
 	strikethroughIcon,
+	superscriptIcon,
+	subscriptIcon,
 	alignLeftIcon,
 	alignCenterIcon,
 	alignRightIcon,

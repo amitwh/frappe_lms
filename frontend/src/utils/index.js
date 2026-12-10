@@ -23,6 +23,8 @@ import InlineCode from '@editorjs/inline-code'
 import { Bold } from '@/utils/inline/Bold'
 import { Underline } from '@/utils/inline/Underline'
 import { Strikethrough } from '@/utils/inline/Strikethrough'
+import { Superscript } from '@/utils/inline/Superscript'
+import { Subscript } from '@/utils/inline/Subscript'
 import { AlignLeft, AlignCenter, AlignRight } from '@/utils/inline/TextAlign'
 import {
 	clipboardTunes,
@@ -135,6 +137,8 @@ const INLINE_TOOLBAR_ORDER = [
 	'inlineCode',
 	'underline',
 	'strikeThrough',
+	'superscript',
+	'subscript',
 ]
 
 // The embed tool parses these html strings, so a translated title is escaped
@@ -245,6 +249,8 @@ export function getEditorTools(
 		},
 		underline: Underline,
 		strikeThrough: Strikethrough,
+		superscript: Superscript,
+		subscript: Subscript,
 		alignLeft: AlignLeft,
 		alignCenter: AlignCenter,
 		alignRight: AlignRight,
