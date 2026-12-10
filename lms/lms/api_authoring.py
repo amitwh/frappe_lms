@@ -5,9 +5,10 @@
 
 Turns Markdown or HTML source into lesson content, an uploaded .docx (or its
 pasted HTML) into lesson content, and a Markdown question paper into an LMS
-Quiz with its LMS Question rows. The app's own machinery does the real work:
-`api.create_lesson` for new lessons, `can_modify_course` for the course gate,
-and the doctype controllers' validate hooks for cleaning and assessment
+Quiz with its LMS Question rows — the paper can also be parsed alone for a
+preview, or appended to an existing quiz. The app's own machinery does the real
+work: `api.create_lesson` for new lessons, `can_modify_course` for the course
+gate, and the doctype controllers' validate hooks for cleaning and assessment
 checks, so nothing here bypasses a save-time rule.
 """
 
@@ -329,6 +330,61 @@ def _question_html(text: str) -> str:
 	if _ANY_TAG.search(text):
 		return text
 	return f"<p>{escape(text, quote=False)}</p>"
+
+
+MAX_PAPER_SOURCE_CHARS = 100_000
+
+
+def _validated_paper(paper: str) -> dict:
+	"""The paper checks both quiz-paper endpoints share: `paper` required and
+	under the cap, then the parse, with the parser's own `Q<n>`-worded
+	ValueErrors surfaced as the same 422-shaped ValidationError."""
+	if not paper or not isinstance(paper, str):
+		frappe.throw(_("paper is required."), frappe.ValidationError)
+	if len(paper) > MAX_PAPER_SOURCE_CHARS:
+		frappe.throw(
+			_("The paper is {0} characters, over the {1} character import cap.").format(
+				len(paper), MAX_PAPER_SOURCE_CHARS
+			),
+			frappe.ValidationError,
+		)
+	try:
+		return parse_question_paper(paper)
+	except ValueError as error:
+		# The parser already names the offending question with its Q<n> numbering.
+		frappe.throw(str(error), frappe.ValidationError)
+
+
+@frappe.whitelist(methods=["POST"])
+def parse_question_paper_preview(paper: str) -> dict:
+	"""Parse a Markdown question paper and return the quiz it describes without
+	creating anything: title, passing percentage and the questions with their
+	types, marks, options and answers. Moderator-only; the frontend shows the
+	preview before an import is attempted."""
+	if not has_moderator_role():
+		frappe.throw(_("You do not have permission to import a question paper."), frappe.PermissionError)
+	return _validated_paper(paper)
+
+
+@frappe.whitelist(methods=["POST"])
+def import_paper_into_quiz(quiz: str, paper: str) -> dict:
+	"""Append a Markdown question paper's questions to an existing LMS Quiz as
+	new question rows. Allowed for Moderators and for anyone who may modify the
+	quiz's course. The quiz's own validate stays the authority: a paper mixing
+	Open Ended with other questions (or otherwise tripping a quiz rule) fails
+	the save with the quiz's wording, untouched."""
+	if not quiz or not frappe.db.exists("LMS Quiz", quiz):
+		frappe.throw(_("Invalid quiz."), frappe.ValidationError)
+	quiz_doc = frappe.get_doc("LMS Quiz", quiz)
+	if not (can_modify_course(quiz_doc.course) or has_moderator_role()):
+		frappe.throw(_("You do not have permission to modify this quiz."), frappe.PermissionError)
+
+	quiz_data = _validated_paper(paper)
+	question_names = [_create_question(question) for question in quiz_data["questions"]]
+	for name, question in zip(question_names, quiz_data["questions"], strict=True):
+		quiz_doc.append("questions", {"question": name, "marks": question["marks"]})
+	quiz_doc.save()
+	return {"quiz": quiz_doc.name, "added": len(question_names)}
 
 
 ASSIGNMENT_TYPES = {"Document", "PDF", "URL", "Image", "Text", "Audio", "Video"}
