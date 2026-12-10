@@ -39,6 +39,16 @@
 			/>
 		</template>
 
+		<template #actions>
+			<Button
+				variant="subtle"
+				icon="lucide-download"
+				:aria-label="__('Export')"
+				:tooltip="__('Export')"
+				@click="exportSubmissions()"
+			/>
+		</template>
+
 		<template #cell="{ column, row, value }">
 			<span v-if="column.key === 'score'">
 				{{ (row as { score: number }).score }} /
@@ -70,13 +80,14 @@
 </template>
 
 <script setup lang="ts">
-import { Button, createListResource, usePageMeta } from 'frappe-ui'
+import { Button, createListResource, toast, usePageMeta } from 'frappe-ui'
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { sessionStore } from '@/stores/session'
 import Link from '@/components/Controls/Link.vue'
 import ListPage from '@/components/Layouts/ListPage.vue'
 import { useBulkDeleteAction } from '@/utils/bulkDelete'
+import { downloadMethodFile } from '@/utils/dashboard/export'
 import type { LMSQuizSubmission } from '@/types/lms/LMSQuizSubmission'
 import type {
 	Breadcrumb,
@@ -174,6 +185,42 @@ watch(
 	},
 	{ deep: true }
 )
+
+const EXPORT_METHOD = 'lms.lms.dashboard.quiz.export_quiz_submissions'
+const EXPORT_FILENAME = 'quiz-submissions.xlsx'
+
+// The dashboard's export control is a single icon button with no format menu,
+// so this mirrors it: one click takes the workbook the page defaults to. A csv
+// stays one argument away on the endpoint, not a second control here.
+async function exportSubmissions(
+	format: 'xlsx' | 'csv' = 'xlsx'
+): Promise<void> {
+	// The query carries only the filters in force, the way activeFilters()
+	// narrows the list itself — a blank quiz= means "every quiz" to the server
+	// and a blank one here would too.
+	const params: Record<string, string> = { file_format: format }
+	filterFields.forEach((field) => {
+		if (filters.value[field]) params[field] = filters.value[field]
+	})
+	// The list's current header sort rides along, the same order the rows on
+	// screen carry. A cleared sort reaches here as an empty string; sending no
+	// order then leaves the server on its own creation desc.
+	const order = String(submissions.orderBy ?? '')
+		.trim()
+		.split(' ')
+	if (order.length === 2 && order[0] && order[1]) {
+		params.order_by = order[0]
+		params.order = order[1]
+	}
+	try {
+		await downloadMethodFile(EXPORT_METHOD, params, EXPORT_FILENAME)
+	} catch (error) {
+		// A refusal comes back as the error's message; read it out rather than
+		// let the click die quietly.
+		const message = (error as { message?: string })?.message
+		toast.error(message || __('Could not export the submissions'))
+	}
+}
 
 const { deleting, run: deleteSubmissions } = useBulkDeleteAction(
 	'LMS Quiz Submission',
