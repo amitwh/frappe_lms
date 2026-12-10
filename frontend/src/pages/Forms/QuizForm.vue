@@ -92,6 +92,16 @@
 						</Button>
 						<Button
 							variant="subtle"
+							:disabled="isNew"
+							@click="paperImportOpen = true"
+						>
+							<template #prefix
+								><span class="lucide-file-up size-4"
+							/></template>
+							{{ __('Import paper') }}
+						</Button>
+						<Button
+							variant="subtle"
 							:disabled="isNew || (bankOpen && !bankSelectionCount)"
 							@click="bankOpen ? addSelectedFromBank() : openBank()"
 						>
@@ -392,6 +402,14 @@
 			</fieldset>
 		</div>
 	</div>
+
+	<PaperImportDialog
+		v-if="paperImportOpen"
+		:quiz="quizDetails.doc.name"
+		:course="quizDetails.doc.course"
+		@imported="onPaperImported"
+		@close="paperImportOpen = false"
+	/>
 </template>
 <script setup>
 import {
@@ -413,6 +431,7 @@ import { toDatetimeLocal, fromDatetimeLocal } from '@/utils/schedule'
 import Draggable from 'vuedraggable'
 import QuestionCard from '@/components/Quiz/QuestionCard.vue'
 import QuestionBankPanel from '@/components/Quiz/QuestionBankPanel.vue'
+import PaperImportDialog from '@/components/PaperImportDialog.vue'
 import Quiz from '@/components/Quiz.vue'
 import {
 	allowedUiTypesFor,
@@ -788,6 +807,23 @@ const addQuestionsFromBank = (added = []) => {
 	for (const payload of added)
 		quizDetails.value.doc.questions.push(localRow(payload))
 	refreshQuestionMeta()
+}
+
+// The paper dialog mounts and unmounts its own Dialog (AssessmentPlugin's pattern);
+// the toolbar button only raises it.
+const paperImportOpen = ref(false)
+
+// The import appended rows on the server, which this form's local question list
+// knows nothing about, so reload the way the page does after loading a quiz — the
+// reload replaces doc.questions and the meta fetch re-serves the usage counts.
+const onPaperImported = (result) => {
+	quizDetails.value.reload().then(() => refreshQuestionMeta())
+	const added = result?.added ?? 0
+	toast.success(
+		added === 1
+			? __('Imported 1 question')
+			: __('Imported {0} questions').format(added)
+	)
 }
 
 // Writes nothing. The draft is local until the card asks to be persisted.
