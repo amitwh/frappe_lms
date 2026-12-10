@@ -72,9 +72,16 @@ const addFile = (file) => {
 const validateFile = (file) => {
 	let extension = file.name.split('.').pop().toLowerCase()
 	if (
-		!['jpg', 'jpeg', 'png', 'mp4', 'mov', 'pdf', ...AUDIO_EXTENSIONS].includes(
-			extension
-		)
+		![
+			'jpg',
+			'jpeg',
+			'png',
+			'svg',
+			'mp4',
+			'mov',
+			'pdf',
+			...AUDIO_EXTENSIONS,
+		].includes(extension)
 	) {
 		return __('Upload an image, video, audio or PDF file.')
 	}

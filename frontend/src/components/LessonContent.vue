@@ -92,6 +92,11 @@
 				<source :src="safeUrl(getId(block))" type="audio/mp3" />
 			</audio>
 		</div>
+		<!-- An SVG diagram: the macro carries the file url; the view fetches it
+		     and renders it through the SVG allowlist. -->
+		<div v-else-if="block.includes('{{ SVG')">
+			<SvgBlockView :fileUrl="getId(block)" />
+		</div>
 		<div
 			v-else-if="block.includes('{{ Embed')"
 			class="not-prose my-5 overflow-hidden rounded-7"
@@ -119,6 +124,7 @@ import Quiz from '@/components/QuizBlock.vue'
 import PdfBlock from '@/components/PdfBlock.vue'
 import ProtectedVideoPlayer from '@/components/ProtectedVideoPlayer.vue'
 import ProtectedFileViewer from '@/components/ProtectedFileViewer.vue'
+import SvgBlockView from '@/components/SvgBlockView.vue'
 // @ts-expect-error markdown-it ships no type declarations
 import MarkdownIt from 'markdown-it'
 import { extractYoutubeID, getMacroArg } from '@/utils/lessonMacros'

@@ -4,6 +4,7 @@ import { ASSESSMENT_BLOCK_SELECTOR } from '@/utils/blockMount'
 import { Quiz } from '@/utils/quiz'
 import { ProtectedVideo } from '@/utils/protectedVideo'
 import { ProtectedDocument } from '@/utils/protectedDocument'
+import { SvgBlock } from '@/utils/svgBlock'
 import { Program } from '@/utils/program'
 import { Assignment } from '@/utils/assignment'
 import { Upload } from '@/utils/upload'
@@ -31,6 +32,7 @@ import { SafeEmbed } from '@/utils/safeEmbed'
 import LessonImage from '@/utils/lessonImage'
 import Table from '@editorjs/table'
 import DOMPurify from 'dompurify'
+import { safeSvgSanitize } from '@/directives/safeSvg'
 import { decodeEntities } from './inertHtml'
 import { escapeHTML } from '@/utils/format'
 
@@ -183,6 +185,15 @@ export function getEditorTools(
 		// `protected_video`: unconditional so read-only editors resolve it, with
 		// the toolbox entry appearing only in an editable (instructor) editor.
 		protected_document: ProtectedDocument,
+		// SVG diagram block: paste source or upload an .svg file, with a
+		// caption. Render-time sanitizing happens in the block's own view; the
+		// save-time SVG profile runs in sanitizeEditorJs below and again on the
+		// server. uploadContext attaches the uploaded file to the lesson, the
+		// way the `upload` block does.
+		svgBlock: {
+			class: SvgBlock,
+			config: uploadContext,
+		},
 		// The submission renders in an iframe (a separate app instance), so
 		// provide/inject can't reach it. Pass Student View through the tool
 		// config and on into the iframe URL.
@@ -893,10 +904,32 @@ const sanitizeJSON = (node) => {
 	return node
 }
 
+// svgBlock's markup is SVG, not HTML: the default string pass keeps no svg
+// tags and would eat the drawing, so it goes through the SVG profile instead
+// (the same one the save-time server sanitizer enforces). caption and
+// file_url stay ordinary strings and take the default pass, exactly like
+// every other block's fields.
+const sanitizeSvgBlockData = (data) => {
+	if (!data || typeof data !== 'object') return data
+	const clean = { ...data }
+	if (typeof clean.markup === 'string' && clean.markup) {
+		clean.markup = safeSvgSanitize(clean.markup)
+	}
+	if (typeof clean.caption === 'string') {
+		clean.caption = sanitizeJSON(clean.caption)
+	}
+	if (typeof clean.file_url === 'string') {
+		clean.file_url = sanitizeJSON(clean.file_url)
+	}
+	return clean
+}
+
 export const sanitizeEditorJs = (data) => {
 	if (!data || !Array.isArray(data.blocks)) return data
 	for (const node of data.blocks) {
-		if (node && node.type !== 'code') {
+		if (node && node.type === 'svgBlock') {
+			node.data = sanitizeSvgBlockData(node.data)
+		} else if (node && node.type !== 'code') {
 			node.data = sanitizeJSON(node.data)
 		}
 	}

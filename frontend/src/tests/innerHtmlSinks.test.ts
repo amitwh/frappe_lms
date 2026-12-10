@@ -32,6 +32,10 @@ describe('innerHTML writes go through the sanitizer', () => {
 			'the one deliberate write: an inert DOMParser document, pre-sanitizer',
 		],
 		['../utils/inline/ToolButton.ts', 'module-constant icon markup'],
+		[
+			'../directives/safeSvg.ts',
+			'the write sanitizes through DOMPurify\u2019s SVG profile (safeSvgSanitize)',
+		],
 	])
 
 	it('finds sources to scan', () => {
