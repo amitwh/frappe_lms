@@ -8,7 +8,8 @@ Block shapes follow the Editor.js blocks stored in ``Course Lesson.content``:
 paragraph ``{"text"}``, header ``{"text", "level"}`` (2-4), list
 ``{"style", "items": [{"content", "items": []}]}``, table
 ``{"withHeadings", "content"}``, image ``{"url", "caption"}``,
-codeBox ``{"code", "language"}``.
+codeBox ``{"code", "language"}``, svgBlock ``{"markup"}`` (a raw ``<svg>``
+element, sanitized later at lesson save).
 """
 
 import re
@@ -29,6 +30,7 @@ EDITOR_BLOCK_TYPES = frozenset(
 		"quiz",
 		"assignment",
 		"program",
+		"svgBlock",  # a raw <svg> drawing kept verbatim from imported html
 	}
 )
 
@@ -410,6 +412,34 @@ class _DropFrame:
 		pass
 
 
+class _SvgFrame:
+	"""One ``<svg>`` element, captured verbatim; on close it becomes a svgBlock.
+
+	The markup is sliced straight out of the source between the ``<svg>`` start
+	tag and its ``</svg>`` (a self-closing tag ends at its own ``>``), so
+	attributes, children and namespaces survive exactly as authored. Nothing is
+	sanitized here — the lesson save hook (``CourseLesson.validate`` ->
+	``sanitize_lesson_svg_blocks``) owns that. An ``out`` of ``None`` (a nested
+	svg, or a scope with no place for a drawing) only swallows the subtree.
+	"""
+
+	def __init__(self, out, parser):
+		self.tag = "svg"
+		self.out = out
+		self._parser = parser
+		self._start = parser._offset()
+
+	def close(self):
+		if self.out is None:
+			return
+		source = self._parser._source
+		found = source.find(">", self._parser._offset())
+		end = len(source) if found == -1 else found + 1
+		markup = source[self._start : end].strip()
+		if markup:
+			self.out.append({"type": "svgBlock", "data": {"markup": markup}})
+
+
 class _ContainerFrame:
 	"""Transparent wrapper (html, body, div, ...): children become blocks."""
 
@@ -579,10 +609,20 @@ class _CellFrame:
 
 
 class _BlockParser(HTMLParser):
-	def __init__(self):
+	def __init__(self, source=""):
 		super().__init__(convert_charrefs=True)
 		self.blocks = []
 		self.stack = [_ContainerFrame(None, self.blocks)]
+		self._source = source
+		# Offsets of the line starts, to turn getpos()'s line/column pair into
+		# a sliceable absolute offset for the verbatim svg capture.
+		self._line_starts = [0]
+		for match in re.finditer("\n", source):
+			self._line_starts.append(match.end())
+
+	def _offset(self):
+		line, column = self.getpos()
+		return self._line_starts[line - 1] + column
 
 	@staticmethod
 	def _paragraph_emitter(out):
@@ -600,6 +640,12 @@ class _BlockParser(HTMLParser):
 			self.stack.append(_InlineTagFrame(tag, scope))
 
 	def handle_starttag(self, tag, attrs):
+		if isinstance(self.stack[-1], _SvgFrame):
+			# Inside a captured svg everything stays in its markup slice; a
+			# nested svg pushes a frame only to keep the end-tag walk balanced.
+			if tag == "svg":
+				self.stack.append(_SvgFrame(None, self))
+			return
 		if tag in _DROP_TAGS:
 			if tag not in _VOID_TAGS:
 				self.stack.append(_DropFrame(tag))
@@ -611,6 +657,10 @@ class _BlockParser(HTMLParser):
 					self.stack.append(_DropFrame(tag))
 				return
 			if isinstance(frame, _PreFrame | _CellFrame | _BlockquoteFrame):
+				if tag == "svg":
+					# These capture scopes have no block for a drawing: swallow
+					# the svg whole instead of leaking its text into the frame.
+					self.stack.append(_SvgFrame(None, self))
 				return
 			if isinstance(frame, _TableFrame):
 				if tag == "tr":
@@ -644,6 +694,10 @@ class _BlockParser(HTMLParser):
 					else:
 						target, depth = frame.item["items"], frame.depth + 1
 					self.stack.append(_ListFrame(tag, target, depth))
+				elif tag == "svg":
+					# A drawing cannot live inside a list item's text: swallow
+					# it rather than leaking its text into the item.
+					self.stack.append(_SvgFrame(None, self))
 				elif tag in _INLINE_TAGS:
 					self._append_inline_tag(frame, tag, attrs)
 				elif tag == "li":
@@ -685,6 +739,8 @@ class _BlockParser(HTMLParser):
 				self.stack.append(_BlockquoteFrame(frame.out))
 			elif tag == "table":
 				self.stack.append(_TableFrame(frame.out))
+			elif tag == "svg":
+				self.stack.append(_SvgFrame(frame.out, self))
 			elif tag == "img":
 				self._emit_image(frame.out, attrs)
 			elif tag in _INLINE_TAGS:
@@ -697,6 +753,8 @@ class _BlockParser(HTMLParser):
 
 	def handle_endtag(self, tag):
 		frame = self.stack[-1]
+		if isinstance(frame, _SvgFrame) and tag != "svg":
+			return  # an end tag inside a captured svg stays in its markup slice
 		if isinstance(frame, _DropFrame):
 			if tag in _DROP_TAGS:
 				self.stack.pop()
@@ -711,7 +769,7 @@ class _BlockParser(HTMLParser):
 		frame = self.stack[-1]
 		if isinstance(frame, _PreFrame | _CellFrame | _BlockquoteFrame):
 			frame.parts.append(data)
-		elif isinstance(frame, _DropFrame | _TableFrame | _RowFrame | _ListFrame):
+		elif isinstance(frame, _DropFrame | _TableFrame | _RowFrame | _ListFrame | _SvgFrame):
 			pass
 		elif isinstance(frame, _InlineTagFrame):
 			frame.scope.append(_escape_text(data))
@@ -726,7 +784,7 @@ class _BlockParser(HTMLParser):
 
 def html_to_blocks(html_text):
 	"""Convert HTML to Editor.js block dicts, stripping unsafe content."""
-	parser = _BlockParser()
+	parser = _BlockParser(html_text)
 	parser.feed(html_text)
 	parser.close()
 	while len(parser.stack) > 1:

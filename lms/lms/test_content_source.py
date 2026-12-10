@@ -270,6 +270,71 @@ class TestHtmlToBlocks(unittest.TestCase):
 		self.assertEqual(blocks[0]["data"]["text"], "Quoted")
 		self.assertEqual(blocks[1]["data"]["text"], "beforeafter")
 
+	def test_html_svg_becomes_svg_block(self):
+		# An <svg> drawing is one svgBlock whose markup is the raw element:
+		# attributes and namespace declarations survive exactly as authored.
+		blocks = html_to_blocks("<p>a</p><svg xmlns='x'><rect/></svg>")
+		self.assertEqual([b["type"] for b in blocks], ["paragraph", "svgBlock"])
+		self.assertEqual(blocks[0]["data"]["text"], "a")
+		self.assertEqual(blocks[1]["data"], {"markup": "<svg xmlns='x'><rect/></svg>"})
+		self.assertIn("svgBlock", EDITOR_BLOCK_TYPES)
+		self.assertEqual(html_to_blocks("<svg/>")[0]["data"]["markup"], "<svg/>")
+
+	def test_html_svg_script_kept_raw_for_the_save_hook(self):
+		# The converter must not mutate the drawing: a <script> inside it stays
+		# RAW here. The sanitizer is the save-time hook CourseLesson.validate ->
+		# sanitize_lesson_svg_blocks, not this layer.
+		blocks = html_to_blocks("<svg><script>alert(1)</script><rect width='2'/></svg>")
+		self.assertEqual([b["type"] for b in blocks], ["svgBlock"])
+		self.assertEqual(
+			blocks[0]["data"]["markup"],
+			"<svg><script>alert(1)</script><rect width='2'/></svg>",
+		)
+
+	def test_html_svg_nested_in_a_paragraph_is_hoisted(self):
+		# An svg inside a paragraph opens its own block at its position: the
+		# text before and after it still forms the surrounding paragraphs, and
+		# no svg text leaks into either.
+		blocks = html_to_blocks("<p>text<svg viewBox='0 0 1 1'><circle/></svg> more</p>")
+		self.assertEqual([b["type"] for b in blocks], ["paragraph", "svgBlock", "paragraph"])
+		self.assertEqual(blocks[0]["data"]["text"], "text")
+		self.assertEqual(blocks[1]["data"]["markup"], "<svg viewBox='0 0 1 1'><circle/></svg>")
+		self.assertEqual(blocks[2]["data"]["text"], "more")
+
+	def test_html_svg_element_matching_an_open_ancestor_stays_whole(self):
+		# An end tag inside the drawing must not close an open ancestor above
+		# it: the inner </div> here may not truncate the svg at "<div>x</div>".
+		blocks = html_to_blocks("<div><svg><div>x</div></svg><p>after</p></div>")
+		self.assertEqual([b["type"] for b in blocks], ["svgBlock", "paragraph"])
+		self.assertEqual(blocks[0]["data"]["markup"], "<svg><div>x</div></svg>")
+		self.assertEqual(blocks[1]["data"]["text"], "after")
+
+	def test_html_no_svg_output_unchanged(self):
+		# Regression: the svgBlock work must leave documents without svg
+		# byte-identical; this expected list is frozen from the pre-svg output.
+		html = (
+			"<div><h2>Mix design</h2>"
+			"<p>Water &amp; cement <em>ratio</em> 0.5</p>"
+			"<ol><li>mix</li><li>pour</li></ol>"
+			"<blockquote>Cure 7 days</blockquote>"
+			"</div>"
+		)
+		self.assertEqual(
+			html_to_blocks(html),
+			[
+				{"type": "header", "data": {"text": "Mix design", "level": 2}},
+				{"type": "paragraph", "data": {"text": "Water &amp; cement <em>ratio</em> 0.5"}},
+				{
+					"type": "list",
+					"data": {
+						"style": "ordered",
+						"items": [{"content": "mix", "items": []}, {"content": "pour", "items": []}],
+					},
+				},
+				{"type": "paragraph", "data": {"text": "Cure 7 days"}},
+			],
+		)
+
 	def test_html_header_level_clamped(self):
 		blocks = html_to_blocks("<h3>mid</h3><h5>deep</h5><h6>deepest</h6>")
 		self.assertEqual(
@@ -338,7 +403,7 @@ class TestHtmlToBlocks(unittest.TestCase):
 		md = "# H\n\npara\n\n- a\n  - b\n\n```py\nx=1\n```\n\n![alt](/i.png)\n"
 		for block in markdown_to_blocks(md):
 			self.assertIn(block["type"], EDITOR_BLOCK_TYPES)
-		html = "<div><h5>x</h5><p>y <em>z</em></p><ul><li>z</li></ul><blockquote>q</blockquote></div>"
+		html = "<div><h5>x</h5><p>y <em>z</em></p><ul><li>z</li></ul><blockquote>q</blockquote><svg xmlns='x'><rect/></svg></div>"
 		for block in html_to_blocks(html):
 			self.assertIn(block["type"], EDITOR_BLOCK_TYPES)
 
