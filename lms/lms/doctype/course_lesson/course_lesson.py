@@ -20,6 +20,7 @@ from lms.lms.doctype.lms_enrollment.lms_enrollment import (
 	batched_enrollment_updates,
 	update_enrollment,
 )
+from lms.lms.html_sanitizer import sanitize_lesson_svg_blocks
 from lms.lms.lesson_assessments import lesson_assessment_rows
 from lms.lms.permissions import (
 	INSTRUCTOR_FIELDS,
@@ -68,6 +69,7 @@ class CourseLesson(Document):
 		self.content = sanitize_editorjs(self.content)
 		self.instructor_content = sanitize_editorjs(self.instructor_content)
 		self.sync_lesson_assessments()
+		self.content = sanitize_lesson_svg_blocks(self.content)
 
 	def sync_lesson_assessments(self):
 		"""Rebuild this lesson's placement rows from its own content, never hand-edited.

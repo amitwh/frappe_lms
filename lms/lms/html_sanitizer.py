@@ -1,6 +1,7 @@
 # Copyright (c) 2026, Frappe and contributors
 # For license information, please see license.txt
 
+import json
 import re
 
 import frappe
@@ -180,3 +181,51 @@ def sanitize_svg(markup: str) -> str:
 
 	_clean_svg_element(root)
 	return etree.tostring(root, encoding="unicode")
+
+
+def _sanitize_svg_blocks(data: dict) -> None:
+	"""Clean every svgBlock's markup in `data`'s block list, in place. A block that
+	isn't a dict, or whose `data` isn't, is left as it came: not this function's
+	shape to fix."""
+	blocks = data.get("blocks")
+	if not isinstance(blocks, list):
+		return
+	for block in blocks:
+		if not isinstance(block, dict) or block.get("type") != "svgBlock":
+			continue
+		block_data = block.get("data")
+		if not isinstance(block_data, dict):
+			continue
+		markup = block_data.get("markup")
+		if not isinstance(markup, str) or not markup:
+			continue
+		clean = sanitize_svg(markup)
+		if clean:
+			block_data["markup"] = clean
+		else:
+			del block_data["markup"]
+
+
+def sanitize_lesson_svg_blocks(content: dict | str | None) -> dict | str | None:
+	"""Run every svgBlock a lesson stores through `sanitize_svg`, in place.
+
+	Lesson content reaches validate both as the dict the SPA posts and as the JSON
+	string the field stores, so the input type is kept. A block whose markup cleans
+	to nothing (not SVG, unparsable) keeps its place with the `markup` key gone, so
+	it renders nothing rather than failing the save. Content that is not EditorJS
+	JSON -- a legacy HTML body with `{{ Macro }}` text -- is returned untouched, and
+	a string that does not parse never breaks a save.
+	"""
+	if isinstance(content, dict):
+		_sanitize_svg_blocks(content)
+		return content
+	if isinstance(content, str):
+		try:
+			data = json.loads(content)
+		except (TypeError, ValueError, RecursionError):
+			return content
+		if isinstance(data, dict) and isinstance(data.get("blocks"), list):
+			_sanitize_svg_blocks(data)
+			return json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+		return content
+	return content
