@@ -63,6 +63,7 @@ class TestQuizPaperImport(BaseTestUtils):
 		cls.chapter = cls._create_chapter(f"Paper Import Chapter {hash}", cls.course.name)
 		objective = cls._create_quiz_questions()[:2]
 		cls.quiz = cls._create_quiz(objective, title=f"Paper Import Objective Quiz {hash}")
+		cls._set_authors("LMS Quiz", cls.quiz.name, [cls.author.name])
 		cls._stamp_legacy_quiz_placement(cls.quiz.name, cls.course.name)
 
 	def setUp(self):

@@ -125,14 +125,9 @@ class TestBatchAnnouncementsScope(BaseTestUtils):
 		self.assertEqual(bcc, self.student)
 
 	def test_a_sent_announcement_is_listed(self):
-		def make(**kwargs):
-			"""Saves the Communication the real one would, without sending mail."""
-			self._mail(kwargs["subject"], user=self.instructor, announcement=0)
-			return {"name": frappe.db.get_value("Communication", {"subject": kwargs["subject"]}, "name")}
-
 		frappe.set_user(self.instructor)
 		try:
-			with patch("frappe.core.doctype.communication.email._make", side_effect=make):
+			with patch.dict(frappe.local.flags, {"mute_emails": True}):
 				send_batch_announcement(self.batch, "Sent through the form", "Body", self.instructor)
 		finally:
 			frappe.set_user("Administrator")
