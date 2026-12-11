@@ -15,15 +15,16 @@ export const LESSON_PRIVATE_MEDIA_ENDPOINT =
 	'/api/method/lms.lms.doctype.course_lesson.course_lesson.serve_resource?file_url='
 
 // The exact address rule rewrite_private_media matches: /private/files/ followed
-// by a tail carrying no quote or backslash.
+// by a tail carrying no quote or backslash, wherever it sits in the address.
 const PRIVATE_FILE_ADDRESS = /\/private\/files\/[^"'\\]+/
 
 /** The address an <img> may load for a stored lesson image: a private file goes
- * through the gated endpoint, anything else loads as it is. */
+ * through the gated endpoint as its path (an origin in front is not part of the
+ * file address), anything else loads as it is. */
 export function lessonImageDisplayUrl(storedUrl: string): string {
-	return PRIVATE_FILE_ADDRESS.test(storedUrl)
-		? LESSON_PRIVATE_MEDIA_ENDPOINT + encodeURIComponent(storedUrl)
-		: storedUrl
+	const match = storedUrl.match(PRIVATE_FILE_ADDRESS)
+	if (!match) return storedUrl
+	return LESSON_PRIVATE_MEDIA_ENDPOINT + encodeURIComponent(match[0])
 }
 
 /** The inverse: the stored address behind a url this tool handed out. */
@@ -62,9 +63,12 @@ export default class LessonImage extends SimpleImage {
 	}
 	declare CSS: Record<string, string>
 
-	// The url exactly as the lesson stores it, and the one the <img> may load.
-	private storedUrl: string
-	private displayUrl: string
+	// The address the lesson keeps for the image this block currently shows
+	// (the private path when one is being shown through the endpoint), and the
+	// address the <img> may load. Recorded by the data setter, so they follow
+	// the block when its image is replaced.
+	declare private storedUrl: string
+	declare private displayUrl: string
 	private loadFailureMessage: HTMLParagraphElement | null = null
 
 	constructor(config: {
@@ -72,19 +76,24 @@ export default class LessonImage extends SimpleImage {
 	} & Record<string, unknown>) {
 		const storedUrl =
 			typeof config?.data?.url === 'string' ? config.data.url : ''
+		// Handing the display address through data lets the setter record the
+		// pair, so the constructor needs no bookkeeping of its own.
 		super({
 			...config,
 			data: { ...config?.data, url: lessonImageDisplayUrl(storedUrl) },
 		})
-		this.storedUrl = storedUrl
-		this.displayUrl = lessonImageDisplayUrl(storedUrl)
 	}
 
 	// The base must only ever see a display address: whatever lands here is
 	// rewritten before it reaches the base setter, which is what feeds the <img>.
+	// The pair is recorded here as well, so save() knows which address the
+	// lesson keeps for the image the block shows now. A value without a url —
+	// a caption-only update — changes neither.
 	set data(value: Partial<LessonImageData>) {
 		if (value && typeof value.url === 'string') {
-			value = { ...value, url: lessonImageDisplayUrl(value.url) }
+			this.displayUrl = lessonImageDisplayUrl(value.url)
+			this.storedUrl = lessonImageStoredUrl(this.displayUrl)
+			value = { ...value, url: this.displayUrl }
 		}
 		super.data = value
 	}
@@ -103,12 +112,18 @@ export default class LessonImage extends SimpleImage {
 	}
 
 	// The base copies the <img>'s current src into the data before this returns,
-	// so compare beforehand: a pasted, dropped or re-typed url is no longer the
-	// display address this block started with, and is saved as it is.
+	// so compare beforehand. A private address still shown through the endpoint
+	// (the image was not replaced) is saved as the address the lesson keeps;
+	// anything else — public, external, a data: url, or a replaced image — is
+	// saved exactly as the base produced it.
 	save(block: HTMLElement) {
-		const keptTheStoredImage = this.data.url === this.displayUrl
+		const rewritten = this.storedUrl !== this.displayUrl
+		const unchanged =
+			this.data.url === this.displayUrl ||
+			// After a previous save the data holds the stored address itself.
+			this.data.url === this.storedUrl
 		const saved = super.save(block)
-		if (!keptTheStoredImage || !this.storedUrl) return saved
+		if (!rewritten || !unchanged || !this.storedUrl) return saved
 		saved.url = this.storedUrl
 		return saved
 	}

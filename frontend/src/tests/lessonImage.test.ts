@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+// @ts-expect-error @editorjs/simple-image ships no type declarations
+import SimpleImage from '@editorjs/simple-image'
 import LessonImage, {
 	IMAGE_LINK,
 	LESSON_PRIVATE_MEDIA_ENDPOINT,
@@ -38,6 +40,17 @@ describe('the display address of a stored lesson image', () => {
 		)
 	})
 
+	it('rewrites a private address that carries an origin as its path', () => {
+		expect(
+			lessonImageDisplayUrl(
+				'https://lms.concreteinfo.online/private/files/ccqs_x.png'
+			)
+		).toBe(
+			LESSON_PRIVATE_MEDIA_ENDPOINT +
+				encodeURIComponent('/private/files/ccqs_x.png')
+		)
+	})
+
 	it.each([
 		'/files/hero.jpg',
 		'https://lms.b-cdn.net/hero.webp?width=600',
@@ -59,6 +72,14 @@ describe('the stored address behind a gated url', () => {
 		expect(lessonImageStoredUrl(lessonImageDisplayUrl(stored))).toBe(stored)
 	})
 
+	it('decodes a gated url built from an origin address to its path', () => {
+		const absolute =
+			'https://lms.concreteinfo.online/private/files/ccqs_x.png'
+		expect(lessonImageStoredUrl(lessonImageDisplayUrl(absolute))).toBe(
+			'/private/files/ccqs_x.png'
+		)
+	})
+
 	it.each([
 		'/files/hero.jpg',
 		'https://lms.b-cdn.net/hero.webp?width=600',
@@ -71,16 +92,18 @@ describe('the lesson image tool', () => {
 	const PRIVATE = '/private/files/ccqs_m1_strength_gain.png'
 	const GATED = LESSON_PRIVATE_MEDIA_ENDPOINT + encodeURIComponent(PRIVATE)
 
+	const makeApi = () => ({
+		blocks: { getCurrentBlockIndex: () => 0, stretchBlock: vi.fn() },
+		styles: { block: 'cdx-block', loader: 'cdx-loader', input: 'cdx-input' },
+		i18n: { t: (text: string) => text },
+	})
+
 	const makeTool = (data: Record<string, unknown> = {}) => {
-		const api = {
-			blocks: { getCurrentBlockIndex: () => 0, stretchBlock: vi.fn() },
-			styles: { block: 'cdx-block', loader: 'cdx-loader', input: 'cdx-input' },
-			i18n: { t: (text: string) => text },
-		}
+		const api = makeApi()
 		const tool = new LessonImage({ data, api, readOnly: false })
 		const wrapper = tool.render()
 		document.body.append(wrapper)
-		return { tool, wrapper }
+		return { tool, wrapper, api }
 	}
 
 	it('hands the base class the gated url, never the stored one', () => {
@@ -98,10 +121,50 @@ describe('the lesson image tool', () => {
 		expect(tool.save(wrapper).url).toBe(PRIVATE)
 	})
 
+	it('saves an absolute private address back as its path', () => {
+		const { tool, wrapper } = makeTool({
+			url: 'https://lms.concreteinfo.online/private/files/ccqs_x.png',
+		})
+		tool.nodes.image.dispatchEvent(new Event('load'))
+		expect(tool.save(wrapper).url).toBe('/private/files/ccqs_x.png')
+	})
+
 	it('saves a newly pasted image as itself', () => {
 		const { tool, wrapper } = makeTool({ url: PRIVATE })
 		tool.data = { url: 'https://lms.b-cdn.net/replacement.jpg' }
 		expect(tool.save(wrapper).url).toBe('https://lms.b-cdn.net/replacement.jpg')
+	})
+
+	it('saves a replacement private address as itself, not the endpoint', () => {
+		const { tool, wrapper } = makeTool({ url: PRIVATE })
+		tool.data = { url: '/private/files/replaced_diagram.png' }
+		tool.nodes.image.dispatchEvent(new Event('load'))
+		expect(tool.save(wrapper).url).toBe('/private/files/replaced_diagram.png')
+	})
+
+	it('saves a replacement external address exactly as the base does', () => {
+		const external = 'https://lms.b-cdn.net/replacement.jpg'
+		const { tool, wrapper, api } = makeTool({ url: PRIVATE })
+		tool.data = { url: external }
+		tool.nodes.image.dispatchEvent(new Event('load'))
+
+		// The same block on the unmodified base class, in the same state.
+		const plain = new SimpleImage({
+			data: { url: external },
+			api,
+			readOnly: false,
+		})
+		const plainWrapper = plain.render()
+		plain.nodes.image.dispatchEvent(new Event('load'))
+
+		expect(tool.save(wrapper)).toEqual(plain.save(plainWrapper))
+	})
+
+	it('keeps saving the stored address over repeated saves', () => {
+		const { tool, wrapper } = makeTool({ url: PRIVATE })
+		tool.nodes.image.dispatchEvent(new Event('load'))
+		expect(tool.save(wrapper).url).toBe(PRIVATE)
+		expect(tool.save(wrapper).url).toBe(PRIVATE)
 	})
 
 	it('behaves as before on a block that never had a stored url', () => {
