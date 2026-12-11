@@ -28,6 +28,10 @@ class TestQuizSubmissionExport(BaseTestUtils):
 		cls.quiz = cls._create_quiz(questions, title=f"Export Quiz {hash}").name
 		cls._set_authors("LMS Quiz", cls.quiz, [cls.staff])
 		cls.empty_quiz = cls._create_quiz(questions, title=f"Empty Export Quiz {hash}").name
+		cls._set_authors("LMS Quiz", cls.empty_quiz, [cls.staff])
+		# A course scope with no submission under it: staff reach must come from the
+		# course itself, there is no other member's row to be seen.
+		cls.empty_course = cls._create_course(title=f"Empty Export Course {hash}", instructor=cls.staff).name
 
 		# A pass and a fail: the pass answered two questions (one right, one wrong),
 		# the fail one. The pass is the newer submission, so the list's default
@@ -182,6 +186,22 @@ class TestQuizSubmissionExport(BaseTestUtils):
 		self.assertEqual(book.sheetnames, ["Summary", "Answers"])
 		self.assertEqual(len(list(book["Summary"].iter_rows(values_only=True))), 1)
 		self.assertEqual(len(list(book["Answers"].iter_rows(values_only=True))), 1)
+
+	def test_a_learner_is_refused_for_the_empty_quiz(self):
+		with self.assertRaises(frappe.PermissionError):
+			frappe.set_user(self.learner)
+			export_quiz_submissions(quiz=self.empty_quiz, file_format="csv")
+
+	def test_a_course_author_exports_a_course_scope_with_no_submissions(self):
+		frappe.set_user(self.staff)
+		export_quiz_submissions(course=self.empty_course, file_format="csv")
+		lines = frappe.response.result[len(EXCEL_MARK) :].splitlines()
+		self.assertEqual(next(csv.reader([lines[0]])), self._summary_header())
+		self.assertEqual(len(lines), 1)
+
+		with self.assertRaises(frappe.PermissionError):
+			frappe.set_user(self.learner)
+			export_quiz_submissions(course=self.empty_course, file_format="csv")
 
 	def test_an_off_allowlist_order_is_refused(self):
 		frappe.set_user(self.staff)

@@ -223,8 +223,11 @@ def _is_docx_archive(data: bytes) -> bool:
 def _save_import_image(number: int, content_type: str, blob: bytes, attached_to: dict) -> str:
 	"""Store one docx image as a private File like a lesson image upload:
 	private, attached to the lesson (or the chapter), extension carrying the
-	type. Returns the file_url the html's placeholder is rewritten to."""
+	type. Returns the file_url the html's placeholder is rewritten to. The
+	authorisation is the course gate at the top of `document_to_blocks`, so the
+	insert itself skips DocPerms."""
 	suffix = IMPORT_IMAGE_SUFFIXES.get((content_type or "").lower(), ".bin")
+	# nosemgrep: lms-unjustified-ignore-permissions - the course-authority gate at the top of document_to_blocks (can_modify_course, the lesson-in-chapter check and _require_upload_permission) is the authorization; a course author holds no DocPerm write on a lesson another user created, which File.validate_attachment_references checks
 	file = frappe.get_doc(
 		{
 			"doctype": "File",
@@ -233,7 +236,7 @@ def _save_import_image(number: int, content_type: str, blob: bytes, attached_to:
 			"content": blob,
 			**attached_to,
 		}
-	).insert()
+	).insert(ignore_permissions=True)
 	return file.file_url
 
 

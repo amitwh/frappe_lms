@@ -15,7 +15,12 @@ from frappe.utils import cint
 
 from lms.lms.dashboard.common import MAX_EXPORT_ROWS, _display_datetime, _validate_student_order
 from lms.lms.downloads import send_grid
-from lms.lms.permissions import _is_unrestricted
+from lms.lms.permissions import (
+	_is_unrestricted,
+	can_administer_assessment,
+	can_author_course,
+	can_manage_organisation,
+)
 
 QUIZ_ORDER_FIELDS = ("member", "member_name", "quiz_title", "score", "percentage", "creation")
 
@@ -159,6 +164,16 @@ def _check_export_access(scope: dict) -> None:
 	exists_scope = dict(scope)
 	exists_scope["member"] = ("!=", user)
 	if frappe.get_list("LMS Quiz Submission", filters=exists_scope, limit_page_length=1):
+		return
+	# On an empty scope the rows cannot prove reach — a quiz nobody has submitted
+	# to shows no other member's row even to its own staff — so the scope's own
+	# target decides. Nothing beyond the caller's reach is revealed: the rows are
+	# still read under the permission-checked frappe.get_list.
+	if scope.get("quiz") and can_administer_assessment("LMS Quiz", scope["quiz"], user=user):
+		return
+	if scope.get("course") and (
+		can_author_course(scope["course"], user=user) or can_manage_organisation(scope["course"], user=user)
+	):
 		return
 	frappe.throw(
 		_("Only staff who can see the Quiz Submissions list can export its submissions."),
