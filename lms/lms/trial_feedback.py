@@ -4,6 +4,7 @@ from frappe.rate_limiter import rate_limit
 from frappe.utils import escape_html, get_url
 from frappe.utils.change_log import get_versions
 
+from lms.lms.branded_mail import send_branded_mail
 from lms.lms.day1_email import on_frappe_cloud
 from lms.lms.html_sanitizer import sanitize_rich_text
 from lms.lms.onboarding import can_send_email
@@ -40,12 +41,17 @@ def email_support(issue: str) -> None:
 
 	# Screenshots are private uploads, so they travel inside the email rather than as links.
 	body, inline_images = prepare_inline_images(sanitize_rich_text(issue))
-	frappe.sendmail(
+	# Every mail leaves through the helper, so the support message carries the
+	# ConcreteInfo masthead rather than an unbranded document.
+	send_branded_mail(
 		recipients=[SUPPORT_EMAIL],
 		reply_to=frappe.db.get_value("User", frappe.session.user, "email"),
 		subject=_("Learning trial issue on {0}").format(frappe.local.site),
 		content=body + get_site_details(),
 		inline_images=inline_images,
+		# Addressed to Frappe support; the standing owner copy would be a
+		# second audience this message was never meant for.
+		copy_owner=False,
 	)
 
 
