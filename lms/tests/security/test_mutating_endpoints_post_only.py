@@ -134,6 +134,7 @@ READ_ONLY_ENDPOINTS = (
 	"lms.lms.onboarding.get_setup_state",
 	"lms.lms.organisation_certificates.export_organisation_records",
 	"lms.lms.organisation_members.get_organisation_members",
+	"lms.lms.trial_feedback.can_email_support",
 	"lms.lms.utils.get_assessments",
 	"lms.lms.utils.get_assignment",
 	"lms.lms.utils.get_batch_chart_data",
