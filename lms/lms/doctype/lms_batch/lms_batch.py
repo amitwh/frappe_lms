@@ -406,6 +406,9 @@ def send_email_notification_for_published_batch(batch):
 
 	send_branded_mail(
 		recipients=[instructor.name for instructor in instructors],
+		# A published-batch notice already reaches the owner among the
+		# students below; the standing copy would be a second one.
+		copy_owner=False,
 		bcc=students,
 		subject=subject,
 		template=template,

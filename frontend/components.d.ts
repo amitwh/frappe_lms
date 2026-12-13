@@ -232,6 +232,7 @@ declare module 'vue' {
     TransactionForm: typeof import('./src/components/Settings/Transactions/TransactionForm.vue')['default']
     Transactions: typeof import('./src/components/Settings/Transactions/Transactions.vue')['default']
     TrialCard: typeof import('./src/components/Sidebar/TrialCard.vue')['default']
+    TrialFeedbackModal: typeof import('./src/components/Modals/TrialFeedbackModal.vue')['default']
     UnsavedChangesDialog: typeof import('./src/components/Settings/Raven/UnsavedChangesDialog.vue')['default']
     UnsplashImageBrowser: typeof import('./src/components/UnsplashImageBrowser.vue')['default']
     UpcomingEvaluations: typeof import('./src/components/UpcomingEvaluations.vue')['default']
