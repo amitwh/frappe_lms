@@ -613,9 +613,15 @@
 								<Badge
 									data-testid="quiz-verdict"
 									size="md"
-									:theme="passed ? 'green' : 'red'"
+									:theme="hasPassMark ? (passed ? 'green' : 'red') : 'gray'"
 								>
-									{{ passed ? __('Passed') : __('Failed') }}
+									{{
+										hasPassMark
+											? passed
+												? __('Passed')
+												: __('Failed')
+											: __('Completed')
+									}}
 								</Badge>
 								<p class="text-base tabular-nums text-ink-gray-8">
 									{{
@@ -1812,6 +1818,16 @@ const summaryLog = computed<ViolationEvent[]>(() =>
 let attemptStartedAt: number | null = null
 const secondsIntoAttempt = (): number | undefined =>
 	attemptStartedAt === null ? undefined : (Date.now() - attemptStartedAt) / 1000
+
+// A quiz with no pass mark (0%) is a questionnaire, not a test: every
+// submission clears it, so calling the learner "Passed" would claim a standard
+// the quiz never set. The verdict then reads "Completed".
+const hasPassMark = computed(() => {
+	const mark = quiz.data?.passing_percentage
+	// A missing mark is a quiz from before the field was always filled; the
+	// server treats that as 100, so it still has a standard.
+	return mark === undefined || mark === null ? true : Number(mark) > 0
+})
 
 const passed = computed(() => {
 	const result = quizSubmission.data

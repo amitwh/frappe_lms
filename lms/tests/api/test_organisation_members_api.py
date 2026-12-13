@@ -182,6 +182,32 @@ class TestOrganisationMembersApi(BaseTestUtils):
 		self.assertEqual(member.role, "Learner")
 		self.assertTrue(member.active)
 
+	def test_an_org_admin_cannot_claim_another_orgs_member(self):
+		# A membership decides the person's tenant, so an Admin of one client
+		# adding a learner who already belongs to another would move them between
+		# clients without either side asking.
+		self._as(self.admin)
+		with self.assertRaises(frappe.PermissionError) as context:
+			add_organisation_member(organisation=self.org_a, role="Learner", member=self.other_admin)
+		self.assertIn("already a member", str(context.exception))
+		self.assertFalse(
+			frappe.db.exists(
+				"LMS Organisation Member",
+				{"organisation": self.org_a, "member": self.other_admin},
+			)
+		)
+
+	def test_a_moderator_may_move_a_member_between_orgs(self):
+		self._as(self.moderator)
+		result = add_organisation_member(organisation=self.org_a, role="Learner", member=self.other_admin)
+		self.assertEqual(result["member"], self.other_admin)
+		self.assertTrue(
+			frappe.db.exists(
+				"LMS Organisation Member",
+				{"organisation": self.org_a, "member": self.other_admin, "active": 1},
+			)
+		)
+
 	def test_admin_creates_a_new_person_and_the_welcome_mail_goes_out(self):
 		self._as(self.admin)
 		email = f"om-new-{self.hash}@example.com"
@@ -429,6 +455,18 @@ class TestOrganisationMembersApi(BaseTestUtils):
 			"Activity Log", filters={"user": self.admin, "subject": ("like", f"%{self.existing}%")}
 		)
 		self.assertEqual(len(logs), 1)
+
+	def test_a_number_another_account_holds_is_refused(self):
+		number = "919" + "".join(str(int(c, 16) % 10) for c in self.hash)[:9]
+		frappe.db.set_value("User", self.existing, "mobile_no", number)
+
+		self._as(self.admin)
+		with self.assertRaises(frappe.ValidationError):
+			set_organisation_member_phone(organisation=self.org_a, member=self.outsider, phone=number)
+		with self.assertRaises(frappe.ValidationError):
+			add_organisation_member(
+				organisation=self.org_a, role="Learner", member=self.outsider, phone=number
+			)
 
 	def test_a_moderator_sets_a_members_phone(self):
 		self._as(self.moderator)

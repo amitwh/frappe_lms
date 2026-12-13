@@ -1380,7 +1380,8 @@ def apply_gst(amount: float, country: str = None) -> tuple:
 	country = get_billing_country(country)
 
 	if apply_gst and country == "India":
-		gst_applied = amount * 0.18
+		gst_rate = flt(frappe.db.get_single_value("LMS Settings", "gst_rate")) or 18.0
+		gst_applied = amount * gst_rate / 100
 		amount += gst_applied
 
 	return amount, gst_applied
@@ -4310,7 +4311,7 @@ def get_field_meta(doctype, fieldnames):
 
 def is_demo_course(course: str) -> bool:
 	title = frappe.db.get_value("LMS Course", course, "title")
-	return title == "A guide to Frappe Learning"
+	return title in ("A guide to ConcreteInfo LMS", "A guide to Frappe Learning")
 
 
 def sanitize_editorjs(raw):

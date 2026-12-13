@@ -65,6 +65,8 @@ export interface OrgMemberRow {
 export interface OrgMembersResult {
 	/** True for a Supervisor, who reads the list but may not change it. */
 	readonly: boolean
+	/** True for site staff, who alone may erase a learner's personal data. */
+	is_moderator?: boolean
 	members: OrgMemberRow[]
 }
 

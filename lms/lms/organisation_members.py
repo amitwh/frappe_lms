@@ -141,7 +141,7 @@ def get_organisation_members() -> dict:
 				"mobile_no": normalise_phone(member.mobile_no) if member else None,
 			}
 		)
-	return {"readonly": readonly, "members": members}
+	return {"readonly": readonly, "is_moderator": has_moderator_role(), "members": members}
 
 
 def _last_nudges_by_member(rows) -> dict:
@@ -204,6 +204,7 @@ def add_organisation_member(
 
 	# A bad number is refused before any account is created or mailed.
 	mobile_no = _checked_phone(phone)
+	_require_free_number(mobile_no, member=member)
 
 	if member:
 		user = require_user(member)
@@ -224,6 +225,8 @@ def add_organisation_member(
 				intro=_new_member_intro(user.first_name, organisation_row.organisation_name),
 				copy_owner=False,
 			)
+
+	_require_unclaimed_user(organisation, user.name)
 
 	frappe.get_doc(
 		{
@@ -248,6 +251,32 @@ def add_organisation_member(
 		"organisation": organisation,
 		"mobile_no": frappe.db.get_value("User", user.name, "mobile_no"),
 	}
+
+
+def _require_unclaimed_user(organisation: str, member: str) -> None:
+	"""Refuse an existing person who is an active member of another organisation.
+
+	A membership row decides the person's tenant, and `User.lms_organisation`
+	follows the newest active row, so letting an organisation's Admin add a
+	learner who belongs somewhere else would quietly move them between clients.
+	Site staff (a Moderator) may still do it; an organisation's own Admin may
+	not claim another organisation's person.
+	"""
+	if has_moderator_role():
+		return
+	claimed_by = frappe.get_all(
+		"LMS Organisation Member",
+		filters={"member": member, "active": 1, "organisation": ("!=", organisation)},
+		pluck="organisation",
+		limit=1,
+	)
+	if claimed_by:
+		frappe.throw(
+			_("{0} is already a member of {1}. Ask a site administrator to move them.").format(
+				member, claimed_by[0]
+			),
+			frappe.PermissionError,
+		)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -287,6 +316,7 @@ def set_organisation_member_phone(organisation: str, member: str, phone: str | N
 	_require_member(organisation, member)
 
 	mobile_no = _checked_phone(phone)
+	_require_free_number(mobile_no, member=member)
 	frappe.db.set_value("User", member, "mobile_no", mobile_no)
 	frappe.clear_document_cache("User", member)
 	frappe.get_doc(
@@ -439,6 +469,25 @@ def _invitation_mail_text(organisation: str) -> tuple[str, str]:
 			get_url().rstrip("/"),
 		),
 	)
+
+
+def _require_free_number(mobile_no: str | None, member: str | None = None) -> None:
+	"""Refuse a number another account already holds.
+
+	User.mobile_no is unique, and `db.set_value` bypasses the controller that
+	turns a duplicate into a readable error, so the check is made here before
+	the write. The person keeping their own number is not a clash.
+	"""
+	if not mobile_no:
+		return
+	filters = {"mobile_no": mobile_no}
+	if member:
+		filters["name"] = ("!=", member)
+	if frappe.db.exists("User", filters):
+		frappe.throw(
+			_("The number {0} is already on another account.").format(mobile_no),
+			frappe.ValidationError,
+		)
 
 
 def _checked_phone(phone: str | None) -> str | None:

@@ -174,6 +174,8 @@ import {
 import type { OrgMemberRow } from '@/components/Settings/Organisation/organisation'
 import type { SettingsListColumn } from '@/types'
 import { openExternal } from '@/utils/openExternal'
+import { createDialog } from '@/utils/dialogs'
+import { call } from 'frappe-ui'
 
 // Settings > Organisation: the members of every organisation the caller
 // administers, one table per organisation, with the two writes the desk
@@ -189,6 +191,9 @@ defineProps<{ label: string }>()
 const loading = ref(false)
 const refused = ref(false)
 const readOnly = ref(false)
+// Site staff alone may erase a learner's personal data; the server enforces
+// it, and this only keeps the action off an org Admin's menu.
+const isModerator = ref(false)
 const rows = ref<OrgMemberRow[]>([])
 // The member a toggle is in flight for, so its switch cannot be flipped
 // again before the server has answered the first flip.
@@ -216,6 +221,7 @@ const load = async () => {
 		const result = await getMembers()
 		refused.value = false
 		readOnly.value = Boolean(result.readonly)
+		isModerator.value = Boolean(result.is_moderator)
 		rows.value = result.members ?? []
 	} catch (error) {
 		if (isPermissionError(error)) {
@@ -308,6 +314,101 @@ const copySignInLink = async (row: OrgMemberRow) => {
 	} catch (error) {
 		toast.error(
 			orgMemberError(error as FrappeResourceError, __('Could not do that'))
+		)
+	} finally {
+		pending.delete(row.member)
+	}
+}
+
+const exportLearner = async (row: OrgMemberRow) => {
+	if (pending.has(row.member)) return
+	pending.add(row.member)
+	try {
+		const data = await call('lms.lms.privacy.export_learner_data', {
+			member: row.member,
+		})
+		const blob = new Blob([JSON.stringify(data, null, 2)], {
+			type: 'application/json',
+		})
+		const url = URL.createObjectURL(blob)
+		const anchor = document.createElement('a')
+		anchor.href = url
+		anchor.download = `learner-data-${row.member}.json`
+		anchor.click()
+		URL.revokeObjectURL(url)
+		toast.success(__('Exported the data held for {0}').format(row.member_name))
+	} catch (error) {
+		toast.error(
+			orgMemberError(
+				error as FrappeResourceError,
+				__('Could not export the data')
+			)
+		)
+	} finally {
+		pending.delete(row.member)
+	}
+}
+
+const confirmErase = (row: OrgMemberRow) => {
+	createDialog({
+		title: __('Erase personal data for {0}?').format(row.member_name),
+		message: __(
+			'The account is disabled, the notes, files and submissions they wrote are deleted, and the training record is kept under "Erased learner". This cannot be undone.'
+		),
+		actions: [
+			{
+				label: __('Erase'),
+				theme: 'red',
+				variant: 'solid',
+				onClick({ close }) {
+					eraseLearner(row, close)
+				},
+			},
+		],
+	})
+}
+
+const eraseLearner = async (row: OrgMemberRow, close: () => void) => {
+	if (pending.has(row.member)) return
+	pending.add(row.member)
+	try {
+		await call('lms.lms.privacy.erase_learner_data', {
+			member: row.member,
+			confirm: 'ERASE',
+		})
+		close()
+		toast.success(__('Personal data erased for {0}').format(row.member_name))
+		await load()
+	} catch (error) {
+		close()
+		toast.error(
+			orgMemberError(
+				error as FrappeResourceError,
+				__('Could not erase the data')
+			)
+		)
+	} finally {
+		pending.delete(row.member)
+	}
+}
+
+const sendSignInLinkOverWhatsApp = async (row: OrgMemberRow) => {
+	if (pending.has(row.member)) return
+	pending.add(row.member)
+	try {
+		await call('lms.lms.whatsapp.send_sign_in_link', {
+			organisation: row.organisation,
+			member: row.member,
+		})
+		toast.success(
+			__('Sign-in link sent to {0} on WhatsApp').format(row.member_name)
+		)
+	} catch (error) {
+		toast.error(
+			orgMemberError(
+				error as FrappeResourceError,
+				__('Could not send the link')
+			)
 		)
 	} finally {
 		pending.delete(row.member)
@@ -455,6 +556,29 @@ const columns = computed<SettingsListColumn[]>(() => {
 					icon: 'lucide-message-circle',
 					onClick: () => askWhatsapp(row),
 				},
+				...(whatsappReady(row)
+					? [
+							{
+								label: __('Send sign-in link by the app'),
+								icon: 'lucide-send',
+								onClick: () => sendSignInLinkOverWhatsApp(row),
+							},
+					  ]
+					: []),
+				...(isModerator.value
+					? [
+							{
+								label: __('Export learner data'),
+								icon: 'lucide-download',
+								onClick: () => exportLearner(row),
+							},
+							{
+								label: __('Erase personal data'),
+								icon: 'lucide-trash-2',
+								onClick: () => confirmErase(row),
+							},
+					  ]
+					: []),
 			],
 		})
 	}

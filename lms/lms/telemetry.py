@@ -18,8 +18,8 @@ import frappe
 from frappe.utils.telemetry import capture
 from frappe.utils.telemetry.pulse.client import is_enabled as pulse_enabled
 
-DEMO_COURSE_TITLE = "A guide to Frappe Learning"
-DEMO_QUIZ_TITLE = "Do you know Frappe Learning?"
+DEMO_COURSE_TITLE = "A guide to ConcreteInfo LMS"
+DEMO_QUIZ_TITLE = "Do you know ConcreteInfo LMS?"
 DEMO_BATCH_TITLE = "Course Builders Cohort"
 DEMO_BATCH_KEY = "lms_demo_batch"
 

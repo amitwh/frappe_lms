@@ -72,6 +72,7 @@
 		"exception_country",
 		"column_break_cfcv",
 		"apply_gst",
+		"gst_rate",
 		"show_usd_equivalent",
 		"apply_rounding",
 		"send_payment_reminders_for_batch",
@@ -190,6 +191,14 @@
 			"fieldname": "apply_gst",
 			"fieldtype": "Check",
 			"label": "Apply GST for India"
+		},
+		{
+			"default": "18",
+			"depends_on": "apply_gst",
+			"description": "Full GST rate in percent; CGST and SGST each take half. 18 is the standard rate for training services.",
+			"fieldname": "gst_rate",
+			"fieldtype": "Float",
+			"label": "GST Rate (%)"
 		},
 		{
 			"default": "0",

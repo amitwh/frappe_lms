@@ -46,6 +46,7 @@ USER_FIELDS = {
 	"college",
 	"branch",
 	"lms_organisation",
+	"whatsapp_opt_out",
 }
 
 SEEDED = {

@@ -55,6 +55,18 @@ class LMSCourse(Document):
 		self.image = validate_image(self.image)
 		self.validate_card_gradient()
 		self.validate_organisation()
+		self.validate_sessions()
+
+	def validate_sessions(self):
+		"""Give every session row its stable id before the child table is written.
+
+		Frappe does not call a child document's own `validate` on a parent save, so
+		the id is minted here. Attendance and the reminder dedupe key both point at
+		it; a row that already has one keeps it.
+		"""
+		for row in self.sessions:
+			if not row.session_id:
+				row.session_id = frappe.generate_hash(length=12)
 
 	def validate_organisation(self):
 		"""The organisation of a course may only be set by someone entitled to it, and

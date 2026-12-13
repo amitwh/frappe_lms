@@ -3,9 +3,9 @@ import frappe
 from . import __version__ as app_version
 
 app_name = "frappe_lms"
-app_title = "Learning"
-app_publisher = "Frappe"
-app_description = "Open Source Learning Management System built with Frappe Framework"
+app_title = "ConcreteInfo LMS"
+app_publisher = "ConcreteInfo"
+app_description = "ConcreteInfo's learning management system for technical training"
 app_icon_url = "/assets/lms/homepage/assets/round-icon-192.png"
 app_icon_title = "ConcreteInfo LMS"
 app_icon_route = "/lms"
@@ -191,6 +191,7 @@ permission_query_conditions = {
 	"LMS Organisation": "lms.lms.permissions.organisation_query_conditions",
 	"LMS Organisation Member": "lms.lms.permissions.organisation_member_query_conditions",
 	"LMS Nudge": "lms.lms.permissions.nudge_query_conditions",
+	"LMS WhatsApp Message": "lms.lms.permissions.whatsapp_message_query_conditions",
 }
 
 has_permission = {
@@ -225,6 +226,7 @@ has_permission = {
 	"LMS Organisation": "lms.lms.permissions.organisation_has_permission",
 	"LMS Organisation Member": "lms.lms.permissions.organisation_member_has_permission",
 	"LMS Nudge": "lms.lms.permissions.nudge_has_permission",
+	"LMS WhatsApp Message": "lms.lms.permissions.whatsapp_message_has_permission",
 }
 
 # DocType Class
@@ -351,6 +353,12 @@ scheduler_events = {
 		],
 		"30 9 * * 1": [
 			"lms.lms.nudges.send_weekly_digest",
+		],
+		# Session reminders are due at each course's own two times, so the
+		# dispatcher checks every minute; the flush sends what is queued.
+		"* * * * *": [
+			"lms.lms.whatsapp.queue_session_reminders",
+			"lms.lms.whatsapp.flush_outbox",
 		],
 	},
 }

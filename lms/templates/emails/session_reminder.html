@@ -1,0 +1,20 @@
+<p>
+	{{ _("Hi {0},").format(first_name | e) }}
+</p>
+<br>
+<p>
+	{{ _("This is a reminder of your session on {0}.").format(course_title | e) }}
+</p>
+<br>
+<p>
+	<b>{{ session_title | e }}</b><br>
+	{{ session_date }} at {{ session_time }} IST{% if mode %} · {{ mode | e }}{% endif %}{% if venue %} · {{ venue | e }}{% endif %}
+</p>
+<br>
+<p>
+	<a href="{{ link }}">{{ _("Open the course") }}</a>
+</p>
+<br>
+<p>
+	{{ _("Sent by {0} for {1}.").format(app_name | e, course_title | e) }}
+</p>

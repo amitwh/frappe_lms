@@ -8,6 +8,7 @@
 		<div class="space-y-8 p-5 md:overflow-y-auto">
 			<CourseDetailsSection />
 			<CourseOverviewSection />
+			<CourseSessionsSection />
 		</div>
 		<aside
 			class="border-t md:overflow-y-auto md:border-s md:border-t-0 md:px-3"
@@ -44,6 +45,7 @@ import { exportCourseAsZip } from '@/utils/exportCourse'
 import SkeletonLoader from '@/components/SkeletonLoader.vue'
 import CourseDetailsSection from '@/components/Courses/CourseDetailsSection.vue'
 import CourseOverviewSection from '@/components/Courses/CourseOverviewSection.vue'
+import CourseSessionsSection from '@/components/Courses/CourseSessionsSection.vue'
 import CoursePublishSettings from '@/pages/Courses/CoursePublishSettings.vue'
 import type { LMSCourse } from '@/types/lms/LMSCourse'
 import type { CourseInstructor } from '@/types/lms/CourseInstructor'

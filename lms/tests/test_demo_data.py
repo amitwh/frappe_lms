@@ -27,7 +27,9 @@ class TestDemoData(BaseTestUtils):
 
 		self.assertEqual(frappe.db.get_value("User", self.real_user.name, "user_image"), "/files/real.png")
 		self.assertNotIn("Moderator", frappe.get_roles(self.real_user.name))
-		course = frappe.db.get_value("LMS Course", {"title": "A guide to Frappe Learning"})
+		course = frappe.db.get_value(
+			"LMS Course", {"title": ("in", ["A guide to ConcreteInfo LMS", "A guide to Frappe Learning"])}
+		)
 		instructors = frappe.get_all("Course Instructor", {"parent": course}, pluck="instructor")
 		self.assertEqual(instructors, [DEMO_INSTRUCTOR])
 
@@ -50,7 +52,9 @@ class TestDemoData(BaseTestUtils):
 		self.assertTrue(batch.published)
 		self.assertTrue(batch.notification_sent)
 		self.assertGreaterEqual(str(batch.end_date), frappe.utils.today())
-		course = frappe.db.get_value("LMS Course", {"title": "A guide to Frappe Learning"})
+		course = frappe.db.get_value(
+			"LMS Course", {"title": ("in", ["A guide to ConcreteInfo LMS", "A guide to Frappe Learning"])}
+		)
 		self.assertEqual([row.course for row in batch.courses], [course])
 		self.assertEqual(frappe.db.count("LMS Batch Enrollment", {"batch": batch.name}), 3)
 
@@ -129,7 +133,9 @@ class TestDemoData(BaseTestUtils):
 
 		log_error.assert_not_called()
 		self.assertEqual(frappe.session.user, user)
-		course = frappe.db.get_value("LMS Course", {"title": "A guide to Frappe Learning"})
+		course = frappe.db.get_value(
+			"LMS Course", {"title": ("in", ["A guide to ConcreteInfo LMS", "A guide to Frappe Learning"])}
+		)
 		self.assertEqual(frappe.db.count("LMS Course Review", {"course": course}), 1)
 
 	def test_a_failed_demo_leaves_the_request_as_the_user_who_ran_it(self):

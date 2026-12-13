@@ -52,7 +52,12 @@
   "enrollments",
   "lessons",
   "rating",
-  "notification_sent"
+  "notification_sent",
+  "sessions_section",
+  "sessions",
+  "session_reminder_evening",
+  "session_reminder_morning",
+  "session_reminder_help"
  ],
  "fields": [
   {
@@ -323,6 +328,38 @@
    "fieldtype": "Check",
    "label": "Notification Sent",
    "read_only": 1
+  },
+  {
+   "fieldname": "sessions_section",
+   "fieldtype": "Section Break",
+   "label": "Sessions"
+  },
+  {
+   "description": "One row per live session. Learners are reminded before each one.",
+   "fieldname": "sessions",
+   "fieldtype": "Table",
+   "label": "Sessions",
+   "options": "LMS Course Session"
+  },
+  {
+   "default": "18:00:00",
+   "description": "Evening reminder for the next day's sessions; leave empty to switch it off.",
+   "fieldname": "session_reminder_evening",
+   "fieldtype": "Time",
+   "label": "Session reminder (evening)"
+  },
+  {
+   "default": "08:00:00",
+   "description": "Morning reminder for that day's sessions; leave empty to switch it off.",
+   "fieldname": "session_reminder_morning",
+   "fieldtype": "Time",
+   "label": "Session reminder (morning)"
+  },
+  {
+   "fieldname": "session_reminder_help",
+   "fieldtype": "HTML",
+   "label": "Session reminder help",
+   "options": "<p class=\"text-muted small\">Reminders go by email, and by WhatsApp where the channel is on and the learner has a number. All times are IST.</p>"
   }
  ],
  "is_published_field": "published",

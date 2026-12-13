@@ -1024,6 +1024,14 @@
 			"export"
 		]
 	},
+	"LMS Session Attendance": {
+		"Moderator#0": [
+			"read",
+			"share",
+			"report",
+			"export"
+		]
+	},
 	"LMS Settings": {
 		"Moderator#0": [
 			"read",
@@ -1084,6 +1092,14 @@
 			"write",
 			"create",
 			"delete",
+			"share",
+			"report",
+			"export"
+		]
+	},
+	"LMS WhatsApp Message": {
+		"Moderator#0": [
+			"read",
 			"share",
 			"report",
 			"export"

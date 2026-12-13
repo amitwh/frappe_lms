@@ -261,6 +261,15 @@
 			"label": "LMS Organisation",
 			"options": "LMS Organisation",
 			"permlevel": 0
+		},
+		{
+			"default": "0",
+			"description": "Tick to stop course notices and session reminders on WhatsApp. Sign-in links requested by an administrator still go.",
+			"fieldname": "whatsapp_opt_out",
+			"fieldtype": "Check",
+			"insert_after": "lms_organisation",
+			"label": "WhatsApp opt-out",
+			"permlevel": 0
 		}
 	],
 	"Communication": [

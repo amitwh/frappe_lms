@@ -145,7 +145,7 @@ describe('SetupPreview', () => {
 	it('lists the demo course alone before any answer, then courses for the use case', async () => {
 		const fresh = await preview({})
 		expect(courses(fresh).map((c) => c.title)).toEqual([
-			'A guide to Frappe Learning',
+			'A guide to ConcreteInfo LMS',
 		])
 		expect(courses(fresh)[0].image).toBe('/assets/lms/images/course_card.jpeg')
 		expect(activeLink(fresh)).toEqual(['Courses'])
@@ -250,7 +250,7 @@ describe('SetupPreview', () => {
 		])
 		const landed = await preview({
 			answers: { usage_context: 'School' },
-			landing: { view: 'Courses', rows: [{ name: 'demo', title: 'A guide to Frappe Learning' }] },
+			landing: { view: 'Courses', rows: [{ name: 'demo', title: 'A guide to ConcreteInfo LMS' }] },
 		})
 		expect(badges(landed)).toEqual([])
 	})

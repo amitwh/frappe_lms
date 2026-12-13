@@ -151,6 +151,32 @@
 				v-if="
 					tab?.key === 'dashboard' && dashboardState === 'ready' && isMobile
 				"
+				variant="subtle"
+				class="!size-9"
+				:label="__('Message participants')"
+				:tooltip="__('Message participants')"
+				data-testid="course-message-participants"
+				@click="noticeOpen = true"
+			>
+				<template #icon>
+					<span class="lucide-message-circle size-4" />
+				</template>
+			</Button>
+			<Button
+				v-else-if="tab?.key === 'dashboard' && dashboardState === 'ready'"
+				variant="subtle"
+				data-testid="course-message-participants"
+				@click="noticeOpen = true"
+			>
+				<template #prefix>
+					<span class="lucide-message-circle size-4" />
+				</template>
+				{{ __('Message participants') }}
+			</Button>
+			<Button
+				v-if="
+					tab?.key === 'dashboard' && dashboardState === 'ready' && isMobile
+				"
 				variant="solid"
 				class="!size-9"
 				:label="__('Enroll')"
@@ -279,6 +305,11 @@
 		:training="courseName"
 		@close="sessionReportOpen = false"
 	/>
+	<MessageParticipantsDialog
+		v-if="course.data?.name"
+		v-model:open="noticeOpen"
+		:course="course.data.name"
+	/>
 
 	<router-view />
 </template>
@@ -320,6 +351,7 @@ import CourseForm from '@/pages/Courses/CourseForm.vue'
 import LessonHelp from '@/components/LessonHelp.vue'
 import ExportAnalyticsDialog from '@/components/Dashboard/ExportAnalyticsDialog.vue'
 import SessionReportDialog from '@/components/Settings/Organisation/SessionReportDialog.vue'
+import MessageParticipantsDialog from '@/components/Courses/MessageParticipantsDialog.vue'
 import ShortcutTooltip from '@/components/ShortcutTooltip.vue'
 import HeaderButton from '@/components/HeaderButton.vue'
 import { openFormRoute } from '@/composables/useFormRoute'
@@ -475,6 +507,7 @@ const showExport = ref(false)
 // Mounted on first use: most visits to the dashboard never export.
 const exportMounted = ref(false)
 const sessionReportOpen = ref(false)
+const noticeOpen = ref(false)
 
 function exportAnalytics(): void {
 	exportMounted.value = true

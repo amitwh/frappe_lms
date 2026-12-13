@@ -164,3 +164,8 @@ lms.patches.v16_0.seed_participant_invitation_template #07-12-2026
 lms.patches.v16_0.participant_invitation_setup_link #07-12-2026
 lms.patches.v16_0.sign_in_policy #08-12-2026
 lms.patches.v16_0.participant_invitation_signed_in_wording #08-12-2026
+
+lms.patches.v16_0.brand_footer #13-12-2026
+lms.patches.v16_0.lms_settings_gst_rate #13-12-2026
+lms.patches.v16_0.add_user_whatsapp_opt_out_field #13-12-2026
+lms.patches.v16_0.course_sessions #13-12-2026

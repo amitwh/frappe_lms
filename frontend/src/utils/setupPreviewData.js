@@ -1,5 +1,5 @@
 // A sample course and batch for the setup preview, by the answer to "Where will you be using
-// Frappe Learning?". Shaped like the rows CourseCard and BatchCard get from the server. Before
+// ConcreteInfo LMS?". Shaped like the rows CourseCard and BatchCard get from the server. Before
 // the owner lands on the site, the preview swaps them for the site's own demo course and batch.
 
 // Tools whose content comes in best from a spreadsheet.
@@ -200,11 +200,11 @@ export function samplesFor(usage) {
 	const fresh = () =>
 		sample(
 			[
-				__('A guide to Frappe Learning'),
+				__('A guide to ConcreteInfo LMS'),
 				5,
 				0,
 				0,
-				__('Learn how to build and run courses on Frappe Learning.'),
+				__('Learn how to build and run courses on ConcreteInfo LMS.'),
 				'',
 			],
 			[

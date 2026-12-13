@@ -2943,6 +2943,37 @@ def organisation_member_has_permission(doc, ptype="read", user=None) -> bool:
 	return role == ORGANISATION_ADMIN
 
 
+def whatsapp_message_query_conditions(user=None) -> str:
+	"""A message list shows the caller their own organisations' messages only.
+
+	The outbox carries a phone number and the text sent to it, so the same
+	tenant rule the nudges use applies: site staff read all, an organisation's
+	people read its own, everyone else reads none.
+	"""
+	user = user or frappe.session.user
+	if is_site_administrator(user) or "Moderator" in frappe.get_roles(user):
+		return ""
+	organisations = user_organisations(user)
+	if not organisations:
+		return "1 = 0"
+	message = frappe.qb.DocType("LMS WhatsApp Message")
+	return _render(message.organisation.isin(organisations))
+
+
+def whatsapp_message_has_permission(doc, ptype="read", user=None) -> bool:
+	"""The document counterpart of the outbox's list rule."""
+	user = user or frappe.session.user
+	if is_site_administrator(user):
+		return True
+	if "Moderator" in frappe.get_roles(user):
+		return ptype in READ_PERMISSION_TYPES
+	return (
+		ptype in READ_PERMISSION_TYPES
+		and bool(doc.get("organisation"))
+		and doc.organisation in user_organisations(user)
+	)
+
+
 def nudge_query_conditions(user=None) -> str:
 	"""A nudge list shows the caller the nudges of their own organisations only."""
 	user = user or frappe.session.user

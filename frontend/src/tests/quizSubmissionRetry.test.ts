@@ -552,6 +552,22 @@ describe('Quiz.vue result', () => {
 		wrapper.unmount()
 	})
 
+	it('says Completed when the quiz has no pass mark', async () => {
+		// A 0% threshold is a questionnaire: every submission clears it, so a
+		// Passed/Failed verdict would invent a standard the quiz never set.
+		const wrapper = await finish(
+			{ enable_proctoring: 0, passing_percentage: 0 },
+			{ ...failedWithRetries, score: 10, percentage: 100, pass: true }
+		)
+		;(wrapper.vm as any).submitQuiz()
+		await runDeferredSubmit()
+
+		expect(wrapper.get('[data-testid="quiz-verdict"]').text()).toBe(
+			'Completed'
+		)
+		wrapper.unmount()
+	})
+
 	it('says Passed on a pass', async () => {
 		const wrapper = await finish(
 			{ enable_proctoring: 0 },

@@ -12,7 +12,7 @@
 				class="flex items-center gap-2 text-base font-medium text-ink-gray-9"
 			>
 				<LMSLogo class="size-6" />
-				{{ __('Frappe Learning') }}
+				{{ __('ConcreteInfo LMS') }}
 			</div>
 		</template>
 
@@ -104,7 +104,7 @@
 				app-name="lms"
 				class="mx-auto w-full max-w-md"
 				:label="
-					__('Help improve Frappe Learning by sharing anonymous usage data')
+					__('Help improve ConcreteInfo LMS by sharing anonymous usage data')
 				"
 				:error-message="__('Could not save your choice. Please try again.')"
 			/>
@@ -119,7 +119,7 @@
 					:tabs="[
 						{
 							key: 'app',
-							title: brand.name.trim() || __('Frappe Learning'),
+							title: brand.name.trim() || __('ConcreteInfo LMS'),
 							active: true,
 						},
 					]"
@@ -493,7 +493,7 @@ function openApp() {
 
 // The tab shows the logo as soon as it is uploaded, and keeps it when setup opens the app.
 usePageMeta(() => ({
-	title: __('Set up Frappe Learning'),
+	title: __('Set up ConcreteInfo LMS'),
 	...(brand.logo ? { icon: brand.logo } : {}),
 }))
 </script>

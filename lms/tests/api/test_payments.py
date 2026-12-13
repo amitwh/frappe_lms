@@ -5,7 +5,7 @@ import frappe
 from lms.lms import payments as payments_module
 from lms.lms.payments import record_payment
 from lms.lms.test_helpers import BaseTestUtils
-from lms.lms.utils import get_order_summary
+from lms.lms.utils import apply_gst, get_order_summary
 
 
 class FakeRazorpayController:
@@ -171,6 +171,19 @@ class TestPaymentLink(BaseTestUtils):
 
 		self.assertEqual(self.controller.get_payment_url_calls[0]["amount"], 590)
 		self.assertEqual(payment.amount_with_gst, 590)
+
+	def test_the_gst_rate_comes_from_settings(self):
+		"""The rate was a literal 18 in apply_gst; a site selling a service taxed
+		at another rate can now say so once, in LMS Settings."""
+		for field, value in (("apply_gst", 1), ("gst_rate", 12)):
+			original = frappe.db.get_single_value("LMS Settings", field)
+			frappe.db.set_single_value("LMS Settings", field, value)
+			self.addCleanup(frappe.db.set_single_value, "LMS Settings", field, original)
+
+		amount, gst = apply_gst(500, "India")
+
+		self.assertEqual(amount, 560)
+		self.assertEqual(gst, 60)
 
 	def test_no_gst_for_a_billing_address_outside_india(self):
 		payment = self._buy_course_billed_to("Nepal", country="India")
