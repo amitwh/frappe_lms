@@ -187,29 +187,34 @@ learner refused) and the 0%-threshold quiz verdict; both were added.
   after checking the diff was only those two entries). The snapshot test is
   green.
 
-## To go live (after a review of this working tree)
+## Deployed 13/12/2026
 
-1. Commit this working tree; the changes are **not committed**.
-2. In the wrapper `~/apps/frappe_lms_16_custom`, bump `LMS_APP_REV` to the
-   fork commit and deploy ubs2. `bench migrate` runs the four patches: it
-   creates `LMS Course Session`, `LMS Session Attendance`, `LMS WhatsApp
-   Message`, the course session/reminder fields, `gst_rate` and
-   `User.whatsapp_opt_out`, and writes the ConcreteInfo footer.
-3. Set `whatsapp_gateway_url` and `whatsapp_gateway_token` from Coolify env
+The fork is committed and pushed (`cilms/customizations`, revision `6b789b5`),
+and the wrapper pins it (`LMS_APP_REV=2026-12-13-sixgaps-6b789b5`, wrapper
+commit `3cecfbc`). The ubs2 site was backed up first (08:17 IST). Both hosts
+built the revision; `bench migrate` on ubs2 ran the five patches: it created
+`LMS Course Session`, `LMS Session Attendance` and `LMS WhatsApp Message`, the
+course session/reminder fields, `gst_rate`, `User.whatsapp_opt_out`, and wrote
+the ConcreteInfo footer. The app now uses the instance's default GitHub App
+(`gifted-grivet`, `app_id 4684227`) and a repo webhook makes a push to the
+wrapper's `main` deploy ubs2 as well as hs.
+
+Still to do, in order:
+
+1. Set `whatsapp_gateway_url` and `whatsapp_gateway_token` from Coolify env
    (never through `bench`) and start the gateway service; link the device once.
    Until the URL is set the channel is off and nothing is queued as sendable.
-4. On ubs2: turn on the SJCPL organisation's nudge switches and weekly digest
-   (they are off today), and check `LMS Settings.gst_rate`.
-5. Fill the two courses' session tables. The 11/12 design's timetable seeding
+2. On ubs2: turn on the SJCPL organisation's nudge switches and weekly digest
+   (they are off today).
+3. Fill the two courses' session tables. The 11/12 design's timetable seeding
    is a one-off content script that was not part of this build; the editor now
    accepts the rows.
-6. Try one test message to Amit's own number before a notice to a cohort.
+4. Try one test message to Amit's own number before a notice to a cohort.
 
 ## Not done, on purpose
 
-- **Production deploy.** The wrapper bump (`LMS_APP_REV`), the Peewee-free
-  migration, the gateway service and the linked device are left to Amit; the
-  first live run of a messaging channel should have a person watching it.
+- **Gateway service and the linked device**: ops, and the first live run of a
+  messaging channel should have a person watching it.
 - **Refunds/credit notes**: needs an accounting decision the build cannot make
   safely unattended.
 - **Second organisation in staging**, gateway proxy and smoke checks: ops.
