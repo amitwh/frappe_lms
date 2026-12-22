@@ -5,9 +5,67 @@ import { ShieldCheck } from 'lucide-vue-next'
 import ProtectedVideoPlayer from '@/components/ProtectedVideoPlayer.vue'
 import { registerDirectives } from '@/directives'
 import { mountBlock } from '@/utils/blockMount'
+import { uploadFile } from '@/utils/chunkedUpload'
 import { pollAsset, uploadVideo } from '@/utils/mediaUpload'
 import { createUploadField } from '@/utils/mediaUploadField'
 import type { UploadField } from '@/utils/mediaUploadField'
+
+type CaptionTrack = { language_code: string; label: string; url: string }
+
+// The caption list rides the session cookie like mediaUpload's calls do. The
+// GET answers with the tracks themselves (frappe passes the endpoint's
+// werkzeug Response straight to the wire); the POSTs answer in `message`.
+const captionsUrl = (asset: string) =>
+	`/api/method/lms.lms.api_media.get_media_captions?asset=${encodeURIComponent(
+		asset
+	)}`
+
+const answered = (status: number) =>
+	__('The server answered {0}. Try again.').format(String(status))
+
+const serverMessage = (body: {
+	_server_messages?: string
+	message?: string
+}): string => {
+	try {
+		return JSON.parse(JSON.parse(body._server_messages || '[]')[0]).message
+	} catch {
+		return body?.message || ''
+	}
+}
+
+async function listCaptions(asset: string): Promise<CaptionTrack[]> {
+	const response = await fetch(captionsUrl(asset), { credentials: 'include' })
+	if (!response.ok) throw new Error(answered(response.status))
+	return response.json()
+}
+
+async function postCaption(
+	method: string,
+	body: Record<string, unknown>
+): Promise<any> {
+	const response = await fetch(`/api/method/${method}`, {
+		method: 'POST',
+		credentials: 'include',
+		headers: {
+			'Content-Type': 'application/json',
+			'X-Frappe-CSRF-Token': window.csrf_token || '',
+		},
+		body: JSON.stringify(body),
+	})
+	const payload = (await response.json().catch(() => ({}))) as {
+		message?: unknown
+		_server_messages?: string
+	}
+	if (!response.ok) {
+		// serverMessage only reads what a frappe error body carries.
+		const shown = serverMessage(
+			payload as { message?: string; _server_messages?: string }
+		)
+		throw new Error(shown || answered(response.status))
+	}
+	return payload.message
+}
 
 type ProtectedVideoData = {
 	asset?: string
@@ -24,6 +82,11 @@ export class ProtectedVideo {
 	wrapper!: HTMLDivElement
 	playerApp: App | null = null
 	uploadField: UploadField | null = null
+	captionField: UploadField | null = null
+	captionList: HTMLElement | null = null
+	captionAlert: HTMLElement | null = null
+	captionLanguage!: HTMLInputElement
+	captionLabel!: HTMLInputElement
 
 	constructor({
 		data,
@@ -116,6 +179,158 @@ export class ProtectedVideo {
 		box.append(this.makeField('poster', __('Poster image URL')))
 
 		this.wrapper.append(box)
+		// Captions live on the asset, not in the block's data: any lesson using
+		// this asset gets them, so they are managed here only when one is named.
+		if (this.data.asset) this.renderCaptions(box)
+	}
+
+	// The caption section of the edit form: the tracks already on the asset,
+	// and the language/label inputs plus the .vtt picker that add one. A pick
+	// uploads the file privately against the asset and saves the row at once.
+	private renderCaptions(box: HTMLElement): void {
+		const section = document.createElement('div')
+		section.className =
+			'mt-3 flex flex-col gap-2 border-t border-outline-gray-2 pt-3'
+
+		const heading = document.createElement('div')
+		heading.className = 'text-p-sm-medium text-ink-gray-8'
+		heading.textContent = __('Captions')
+		section.append(heading)
+
+		this.captionList = document.createElement('ul')
+		this.captionList.dataset.captionList = ''
+		this.captionList.className = 'flex flex-col gap-1'
+		section.append(this.captionList)
+
+		this.captionAlert = document.createElement('div')
+		this.captionAlert.className = 'text-p-sm text-ink-red-5'
+		this.captionAlert.setAttribute('role', 'alert')
+		this.captionAlert.hidden = true
+		section.append(this.captionAlert)
+
+		const language = this.makeCaptionInput(__('Language code (e.g. en)'))
+		language.input.dataset.captionLanguage = ''
+		const label = this.makeCaptionInput(__('Label shown on the player'))
+		label.input.dataset.captionLabel = ''
+		this.captionLanguage = language.input
+		this.captionLabel = label.input
+
+		this.captionField = createUploadField({
+			label: __('Add captions (.vtt)…'),
+			accept: '.vtt',
+			// Dropped files skip the picker's filter, so refuse them here too.
+			accepts: (file) => file.name.toLowerCase().endsWith('.vtt'),
+			run: async (file, report, signal) => {
+				const languageCode = this.captionLanguage.value.trim()
+				const captionLabel = this.captionLabel.value.trim()
+				if (!languageCode || !captionLabel) {
+					throw new Error(
+						__('Enter a language code and a label for the captions.')
+					)
+				}
+				const saved = await uploadFile(
+					file,
+					{ doctype: 'LMS Media Asset', docname: this.data.asset },
+					// uploadFile reports two numbers, unlike uploadVideo's object.
+					(uploaded, total) =>
+						report({
+							phase: 'uploading',
+							percent: Math.floor((uploaded / total) * 100),
+						}),
+					signal
+				)
+				await postCaption('lms.lms.api_media.add_media_caption', {
+					asset: this.data.asset,
+					language_code: languageCode,
+					label: captionLabel,
+					file_name: saved?.name,
+				})
+				this.captionLanguage.value = ''
+				this.captionLabel.value = ''
+				await this.refreshCaptions()
+				return languageCode
+			},
+			onBusyChange: (busy) => {
+				this.captionLanguage.disabled = busy
+				this.captionLabel.disabled = busy
+			},
+		})
+		this.captionField.element.dataset.captionPicker = ''
+		section.append(language.row, label.row, this.captionField.element)
+
+		box.append(section)
+		void this.refreshCaptions()
+	}
+
+	private makeCaptionInput(label: string): {
+		row: HTMLElement
+		input: HTMLInputElement
+	} {
+		const row = document.createElement('label')
+		row.className = 'not-prose flex flex-col gap-1 text-p-sm text-ink-gray-7'
+		const caption = document.createElement('span')
+		caption.textContent = label
+		const input = document.createElement('input')
+		input.type = 'text'
+		input.className =
+			'rounded-5 border-0 bg-surface-gray-1 px-2 py-1 text-p-base text-ink-gray-9 outline-none'
+		// EditorJS must not read typing in the config form as block shortcuts.
+		input.addEventListener('keydown', (event) => event.stopPropagation())
+		row.append(caption, input)
+		return { row, input }
+	}
+
+	private async refreshCaptions(): Promise<void> {
+		const list = this.captionList
+		if (!list || !this.data.asset) return
+		try {
+			const tracks = await listCaptions(this.data.asset)
+			list.replaceChildren(...tracks.map((track) => this.captionRow(track)))
+			this.captionAlert!.hidden = true
+		} catch (error) {
+			this.captionAlert!.hidden = false
+			this.captionAlert!.textContent = (error as Error).message
+		}
+	}
+
+	private captionRow(track: CaptionTrack): HTMLLIElement {
+		const row = document.createElement('li')
+		row.className = 'flex items-center justify-between gap-2'
+		row.dataset.languageCode = track.language_code
+
+		const name = document.createElement('span')
+		name.className = 'flex items-center gap-2 text-p-sm text-ink-gray-7'
+		const code = document.createElement('span')
+		code.className = 'text-p-sm-medium text-ink-gray-8'
+		code.textContent = track.language_code.toUpperCase()
+		const label = document.createElement('span')
+		label.textContent = track.label
+		name.append(code, label)
+
+		const remove = document.createElement('button')
+		remove.type = 'button'
+		remove.dataset.removeCaption = ''
+		remove.className =
+			'rounded-5 border-0 bg-surface-gray-3 px-2 py-1 text-p-sm text-ink-gray-8 cursor-pointer'
+		remove.textContent = __('Remove')
+		remove.addEventListener('click', async () => {
+			remove.disabled = true
+			try {
+				await postCaption('lms.lms.api_media.remove_media_caption', {
+					asset: this.data.asset,
+					language_code: track.language_code,
+				})
+				row.remove()
+			} catch (error) {
+				this.captionAlert!.hidden = false
+				this.captionAlert!.textContent = (error as Error).message
+			} finally {
+				remove.disabled = false
+			}
+		})
+
+		row.append(name, remove)
+		return row
 	}
 
 	private makeUploadField(assetInput: HTMLInputElement): UploadField {
@@ -172,6 +387,8 @@ export class ProtectedVideo {
 	destroy(): void {
 		this.uploadField?.destroy()
 		this.uploadField = null
+		this.captionField?.destroy()
+		this.captionField = null
 		this.playerApp?.unmount()
 		this.playerApp = null
 	}

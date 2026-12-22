@@ -101,6 +101,9 @@ describe('Protected video upload', () => {
 			}
 			if (url.includes('complete_media_upload'))
 				return Promise.resolve(reply({ message: 'MA-2026-00007' }))
+			// The edit form lists the asset's captions when one is named; these
+			// tests carry none, and the answer must not eat the scripted statuses.
+			if (url.includes('get_media_captions')) return Promise.resolve(reply([]))
 			return Promise.resolve(reply({ data: statuses.shift() }))
 		})
 		return { release: () => release() }
