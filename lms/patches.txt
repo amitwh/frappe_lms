@@ -170,3 +170,5 @@ lms.patches.v16_0.lms_settings_gst_rate #13-12-2026
 lms.patches.v16_0.add_user_whatsapp_opt_out_field #13-12-2026
 lms.patches.v16_0.course_sessions #13-12-2026
 lms.patches.v16_0.lms_settings_gst_rate_backfill #13-12-2026
+
+lms.patches.v16_0.prune_blob_watch_rows #22-12-2026

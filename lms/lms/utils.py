@@ -2353,7 +2353,7 @@ def get_video_details(lesson_name: str) -> list:
 	return frappe.get_all(
 		"LMS Video Watch Duration",
 		{"lesson": lesson_name, "member": frappe.session.user},
-		["source", "watch_time"],
+		["source", "watch_time", "last_position"],
 	)
 
 

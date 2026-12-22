@@ -3463,30 +3463,34 @@ def track_video_watch_duration(lesson: str, videos: list):
 		videos = json.loads(videos)
 
 	for video in videos:
+		# A protected player keys its row on the stable asset name, never the
+		# ephemeral blob: src it happens to stream from.
+		source = video.get("asset") or video.get("source")
 		filters = {
 			"lesson": lesson,
-			"source": video.get("source"),
+			"source": source,
 			"member": frappe.session.user,
 		}
 		existing_record = frappe.db.get_value(
 			"LMS Video Watch Duration", filters, ["name", "watch_time"], as_dict=True
 		)
-		if existing_record and flt(existing_record.watch_time) < flt(video.get("watch_time")):
-			frappe.db.set_value(
-				"LMS Video Watch Duration",
-				filters,
-				"watch_time",
-				video.get("watch_time"),
-			)
-		elif not existing_record:
+		if existing_record:
+			# last_position is the pause point and the newest report wins,
+			# while watch_time stays a high-water mark.
+			updates = {"last_position": flt(video.get("last_position"))}
+			if flt(existing_record.watch_time) < flt(video.get("watch_time")):
+				updates["watch_time"] = flt(video.get("watch_time"))
+			frappe.db.set_value("LMS Video Watch Duration", filters, updates)
+		else:
 			track_new_watch_time(lesson, video)
 
 
 def track_new_watch_time(lesson: str, video: dict):
 	doc = frappe.new_doc("LMS Video Watch Duration")
 	doc.lesson = lesson
-	doc.source = video.get("source")
+	doc.source = video.get("asset") or video.get("source")
 	doc.watch_time = video.get("watch_time")
+	doc.last_position = video.get("last_position") or 0
 	doc.member = frappe.session.user
 	doc.save()
 
