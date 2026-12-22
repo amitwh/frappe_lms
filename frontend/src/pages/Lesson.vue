@@ -17,39 +17,6 @@
 			</template>
 		</PageHeader>
 
-		<div
-			v-if="isMobile && lessonTotal"
-			class="flex items-center gap-2 border-b bg-surface-base px-5 py-2.5"
-		>
-			<Button
-				variant="subtle"
-				class="!size-9"
-				:label="__('Previous lesson')"
-				:disabled="!hasPrev"
-				@click="goPrev()"
-			>
-				<template #icon>
-					<span class="lucide-chevron-left size-4 rtl:rotate-180" />
-				</template>
-			</Button>
-			<div
-				class="min-w-0 flex-1 text-center text-p-xs font-medium tabular-nums text-ink-gray-6"
-			>
-				{{ lessonIndex }} / {{ lessonTotal }}
-			</div>
-			<Button
-				v-if="canGoNext"
-				variant="subtle"
-				class="!size-9"
-				:label="__('Next lesson')"
-				@click="goNext()"
-			>
-				<template #icon>
-					<span class="lucide-chevron-right size-4 rtl:rotate-180" />
-				</template>
-			</Button>
-		</div>
-
 		<div class="grid md:grid-cols-[70%,30%] sm:h-[94vh]">
 			<div v-if="lesson.data.no_preview" class="sm:border-e">
 				<div class="shadow rounded-5 w-3/4 mt-10 mx-auto text-center p-4">
@@ -329,7 +296,12 @@
 
 		<div
 			v-if="isMobile"
-			class="pointer-events-none sticky bottom-4 z-10 flex justify-end px-4"
+			class="pointer-events-none sticky z-10 flex justify-end px-4"
+			:class="
+				lessonTotal
+					? 'bottom-[calc(5rem_+_env(safe-area-inset-bottom))]'
+					: 'bottom-4'
+			"
 		>
 			<Button
 				variant="outline"
@@ -340,6 +312,44 @@
 					<span class="lucide-layers size-4" />
 				</template>
 				{{ __('Chapters') }}
+			</Button>
+		</div>
+
+		<!-- The phone pager sits at the end of the content so sticky-bottom pins
+		     it to the viewport edge while the lesson scrolls — prev/next stay in
+		     thumb reach the whole way down. Same sticky pattern as the Chapters
+		     pill above; the safe-area padding mirrors the tab bar in
+		     MobileLayout, and 44px squares clear the WCAG touch-target floor. -->
+		<div
+			v-if="isMobile && lessonTotal"
+			class="pb-safe-2.5 sticky bottom-0 z-20 flex items-center gap-2 border-t bg-surface-base px-5 pt-2.5"
+		>
+			<Button
+				variant="subtle"
+				class="!size-11"
+				:label="__('Previous lesson')"
+				:disabled="!hasPrev"
+				@click="goPrev()"
+			>
+				<template #icon>
+					<span class="lucide-chevron-left size-4 rtl:rotate-180" />
+				</template>
+			</Button>
+			<div
+				class="min-w-0 flex-1 text-center text-p-xs font-medium tabular-nums text-ink-gray-6"
+			>
+				{{ lessonIndex }} / {{ lessonTotal }}
+			</div>
+			<Button
+				v-if="canGoNext"
+				variant="subtle"
+				class="!size-11"
+				:label="__('Next lesson')"
+				@click="goNext()"
+			>
+				<template #icon>
+					<span class="lucide-chevron-right size-4 rtl:rotate-180" />
+				</template>
 			</Button>
 		</div>
 
@@ -531,7 +541,7 @@ const realUser = inject<UserResource & SessionUser>('$user')!
 // handles provideStudentView returns rather than calling useStudentView().
 const { isStudentView, mockedUser } = provideStudentView(
 	realUser,
-	() => route.query.studentView === '1'
+	() => route.query.studentView === '1',
 )
 // Shadows every user.data read below and in every child, so the page renders
 // exactly what a student sees.
@@ -544,26 +554,26 @@ const allowDiscussions = ref(false)
 const canUseDiscussions = computed(
 	() =>
 		canReadDiscussions(user) &&
-		Boolean(lesson.data?.membership || isAdmin.value)
+		Boolean(lesson.data?.membership || isAdmin.value),
 )
 const showDiscussions = computed(
-	() => allowDiscussions.value && canUseDiscussions.value
+	() => allowDiscussions.value && canUseDiscussions.value,
 )
 // Lesson Q&A admits the audience the server does: the course's learners and the
 // people who run it. It has its own doctypes, so Discussion perms do not apply.
 const canUseLessonQA = computed(() =>
-	Boolean(user.data && (lesson.data?.membership || isAdmin.value))
+	Boolean(user.data && (lesson.data?.membership || isAdmin.value)),
 )
 // Notes belong to an enrolment: a learner previewing a lesson has none to keep.
 const canReadNotes = computed(
 	() =>
 		Boolean(lesson.data?.membership) &&
-		hasDoctypePermission(user, 'LMS Lesson Note')
+		hasDoctypePermission(user, 'LMS Lesson Note'),
 )
 const canCreateNotes = computed(
 	() =>
 		Boolean(lesson.data?.membership) &&
-		hasDoctypePermission(user, 'LMS Lesson Note', 'create')
+		hasDoctypePermission(user, 'LMS Lesson Note', 'create'),
 )
 const editor = ref<EditorJS | null>(null)
 const instructorEditor = ref<EditorJS | null>(null)
@@ -678,7 +688,7 @@ const contentUnreadable = ref(false)
 // A single stored block is EditorJS's empty default, so notes only count from
 // two up. Unreadable notes render nothing at all.
 const hasInstructorNotesToRender = (
-	instructorContent: string | null | undefined
+	instructorContent: string | null | undefined,
 ): instructorContent is string =>
 	(parseStoredEditorJs(instructorContent)?.blocks?.length ?? 0) > 1
 
@@ -711,7 +721,7 @@ const setupLesson = (data: LessonPayload): void => {
 	if (hasInstructorNotesToRender(data.instructor_content))
 		instructorEditor.value = renderEditor(
 			'instructor-content',
-			data.instructor_content
+			data.instructor_content,
 		)
 	editor.value?.isReady.then(() => {
 		checkIfDiscussionsAllowed()
@@ -804,7 +814,7 @@ const markProgress = () => {
 				progressSubmitting = false
 				console.error(err)
 			},
-		}
+		},
 	)
 }
 
@@ -876,33 +886,35 @@ outline.fetch()
 
 watch(
 	() => props.courseName,
-	() => outline.reload()
+	() => outline.reload(),
 )
 
 const lessonNumbers = computed<string[]>(() =>
 	(outline.data ?? []).flatMap(
-		(c: OutlineChapter) => c.lessons?.map((l) => l.number) ?? []
-	)
+		(c: OutlineChapter) => c.lessons?.map((l) => l.number) ?? [],
+	),
 )
 const currentIndex = computed(() =>
-	lessonNumbers.value.indexOf(`${props.chapterNumber}-${props.lessonNumber}`)
+	lessonNumbers.value.indexOf(`${props.chapterNumber}-${props.lessonNumber}`),
 )
 const lessonTotal = computed(() => lessonNumbers.value.length)
 const progressLabel = computed(() =>
-	__('{0}% completed').format(Math.ceil(lesson.data?.membership?.progress ?? 0))
+	__('{0}% completed').format(
+		Math.ceil(lesson.data?.membership?.progress ?? 0),
+	),
 )
 const lessonIndex = computed(() =>
-	currentIndex.value >= 0 ? currentIndex.value + 1 : 0
+	currentIndex.value >= 0 ? currentIndex.value + 1 : 0,
 )
 const hasPrev = computed(() => currentIndex.value > 0)
 const hasNext = computed(
-	() => currentIndex.value >= 0 && currentIndex.value < lessonTotal.value - 1
+	() => currentIndex.value >= 0 && currentIndex.value < lessonTotal.value - 1,
 )
 const outlineLessons = computed(() =>
-	(outline.data ?? []).flatMap((c: OutlineChapter) => c.lessons ?? [])
+	(outline.data ?? []).flatMap((c: OutlineChapter) => c.lessons ?? []),
 )
 const nextLessonLocked = computed(
-	() => !!outlineLessons.value[currentIndex.value + 1]?.locked
+	() => !!outlineLessons.value[currentIndex.value + 1]?.locked,
 )
 const outlineReady = computed(() => Array.isArray(outline.data))
 // Next used to be outline-independent (v-if="lesson.data.next"). Keep that
@@ -927,12 +939,11 @@ const nextLessonTarget = computed(() => {
 
 // A certificate the membership actually holds — issued on completion or paid
 // for up front. Nothing shows while both fields are empty.
-const certificateReady = computed(
-	() =>
-		Boolean(
-			lesson.data?.membership?.certificate ||
-				lesson.data?.membership?.purchased_certificate
-		)
+const certificateReady = computed(() =>
+	Boolean(
+		lesson.data?.membership?.certificate ||
+		lesson.data?.membership?.purchased_certificate,
+	),
 )
 
 // The card's Next button is a manual click; the download waits for the
@@ -955,7 +966,7 @@ const downloadCertificate = () => {
 
 const goToLessonNumber = (
 	number: string,
-	{ replace = false }: { replace?: boolean } = {}
+	{ replace = false }: { replace?: boolean } = {},
 ): void => {
 	trackVideoWatchDuration()
 	const [chapterNumber, lessonNumber] = number.split('-')
@@ -1013,7 +1024,7 @@ watch(
 	[() => route.params.chapterNumber, () => route.params.lessonNumber],
 	async (
 		[newChapterNumber, newLessonNumber],
-		[oldChapterNumber, oldLessonNumber]
+		[oldChapterNumber, oldLessonNumber],
 	) => {
 		if (newChapterNumber || newLessonNumber) {
 			plyrSources.value = []
@@ -1023,12 +1034,12 @@ watch(
 			checkIfDiscussionsAllowed()
 			checkQuiz()
 		}
-	}
+	},
 )
 
 const resetLessonState = (
 	newChapterNumber: string | string[],
-	newLessonNumber: string | string[]
+	newLessonNumber: string | string[],
 ): void => {
 	destroyEditors()
 	allowDiscussions.value = false
@@ -1056,7 +1067,7 @@ const seedVideoTracker = (videos: WatchedVideo[] | undefined): void => {
 	reportedAssets.clear()
 	videoTracker = createLessonVideoTracking(
 		(videos ?? []).filter((video) => isAssetSource(video.source)),
-		({ asset }) => reportedAssets.add(asset)
+		({ asset }) => reportedAssets.add(asset),
 	)
 }
 
@@ -1156,7 +1167,7 @@ watch(
 		const hasVideoListener =
 			plyrSources.value.length > 0 || !!document.querySelector('video')
 		const enforceVideo = Boolean(
-			Number(settingsStore.settings?.data?.enforce_video_completion ?? 0)
+			Number(settingsStore.settings?.data?.enforce_video_completion ?? 0),
 		)
 		// When the lesson has video AND enforcement is on, suppress dwell so
 		// completion is gated on play-to-end. When enforcement is off, dwell
@@ -1186,11 +1197,11 @@ watch(
 						if (gen !== fallbackGeneration) return
 						fallbackToDwellTimer('html5-video-error')
 					},
-					{ once: true }
+					{ once: true },
 				)
 			})
 		}
-	}
+	},
 )
 
 const getPlyrSource = async () => {
@@ -1198,7 +1209,7 @@ const getPlyrSource = async () => {
 	if (plyrSources.value.length == 0) {
 		plyrSources.value = [...(await enablePlyr()), ...enableBunnyPlayers()]
 		const enforceVideo = Boolean(
-			Number(settingsStore.settings?.data?.enforce_video_completion ?? 0)
+			Number(settingsStore.settings?.data?.enforce_video_completion ?? 0),
 		)
 		if (
 			shouldAttachVideoFallback({
@@ -1215,7 +1226,7 @@ const getPlyrSource = async () => {
 				player.on('error', (event) => {
 					if (gen !== fallbackGeneration) return
 					fallbackToDwellTimer(
-						'plyr-error: ' + (event?.detail?.message || 'unknown')
+						'plyr-error: ' + (event?.detail?.message || 'unknown'),
 					)
 				})
 				setTimeout(() => {
@@ -1295,7 +1306,7 @@ const completeIfWatched = (watchTime: number, duration: number): void => {
 // Bunny reports its duration only with timeupdate, so at ready it is still 0.
 const completePlayerIfWatched = (
 	player: LessonPlayer,
-	watchTime: number
+	watchTime: number,
 ): void => {
 	if (player.duration > 0) return completeIfWatched(watchTime, player.duration)
 	let checked = false
@@ -1340,8 +1351,8 @@ const fallbackToDwellTimer = (reason: string): void => {
 	console.warn('[Lesson] video fallback engaged:', reason)
 	toast.warning(
 		__(
-			'Video failed to load. This lesson will still be marked complete after you spend some time on it.'
-		)
+			'Video failed to load. This lesson will still be marked complete after you spend some time on it.',
+		),
 	)
 	clearInterval(timerInterval)
 	timer.value = 0
@@ -1351,7 +1362,7 @@ const fallbackToDwellTimer = (reason: string): void => {
 const startTimer = () => {
 	if (!lesson.data?.membership) return
 	const dwell = resolveDwellSeconds(
-		settingsStore.settings?.data?.lesson_dwell_time
+		settingsStore.settings?.data?.lesson_dwell_time,
 	)
 	if (dwell === null) return
 	timerInterval = setInterval(() => {
@@ -1390,7 +1401,7 @@ const checkIfDiscussionsAllowed = () => {
 					if (block.type === 'quiz') {
 						hasQuiz.value = true
 					}
-				}
+				},
 			)
 		} catch {
 			// legacy markdown lessons
@@ -1407,7 +1418,7 @@ const checkIfDiscussionsAllowed = () => {
 const isAdmin = computed(() => {
 	const isInstructor = isInstructorOf(
 		lesson.data?.instructors,
-		user.data?.username
+		user.data?.username,
 	)
 	return Boolean(user.data?.is_moderator) || isInstructor
 })
@@ -1416,7 +1427,7 @@ const isAdmin = computed(() => {
 // has to carry the flag, or Prev / Next / the sidebar silently drops the
 // moderator back into their own identity mid-course.
 const studentViewQuery = computed(() =>
-	isStudentView.value ? { studentView: 1 } : undefined
+	isStudentView.value ? { studentView: 1 } : undefined,
 )
 
 // Reads the real user, not the student-view shadow, so the way back to the
@@ -1424,7 +1435,7 @@ const studentViewQuery = computed(() =>
 const canEditLesson = computed(() => {
 	const isInstructor = isInstructorOf(
 		lesson.data?.instructors,
-		realUser.data?.username
+		realUser.data?.username,
 	)
 	return Boolean(realUser.data?.is_moderator) || isInstructor
 })
@@ -1459,7 +1470,7 @@ const enrollStudent = () => {
 				toast.error(__(err.messages?.[0] || err.message))
 				console.error(err)
 			},
-		}
+		},
 	)
 }
 
@@ -1553,7 +1564,7 @@ watch(
 			currentTab.value = options[0]?.value
 		}
 	},
-	{ immediate: true }
+	{ immediate: true },
 )
 
 usePageMeta(() => {

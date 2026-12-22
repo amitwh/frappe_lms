@@ -1,8 +1,20 @@
 <template>
 	<Dialog v-model:open="show" :title="__('Add quiz to this video')" size="2xl">
 		<template #default>
-			<div class="text-base">
-				<div class="flex items-end gap-4">
+			<!-- On a short viewport — a phone in landscape — the dialog body is
+			     capped to the viewport height and scrolls inside the frame, so the
+			     time/quiz/Add controls and the quiz list share it without the
+			     dialog overflowing the screen or one overlapping the other. The
+			     cap is height-media only: taller (portrait, desktop) viewports
+			     render exactly as before. -->
+			<div
+				data-testid="quiz-in-video-body"
+				class="text-base [@media(max-height:500px)]:max-h-[60vh] [@media(max-height:500px)]:overflow-y-auto"
+			>
+				<div
+					data-testid="quiz-in-video-form"
+					class="flex flex-wrap items-end gap-4 gap-y-2"
+				>
 					<FormControl
 						:label="__('Time in Video')"
 						v-model="quiz.time"

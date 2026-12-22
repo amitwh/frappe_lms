@@ -72,9 +72,13 @@
 			</span>
 		</div>
 
+		<!-- The transport: one row on a pointer-sized screen; on a phone it wraps
+		     into two — the seek slider takes the top row (ordered ahead of play)
+		     and the buttons share the row under it, so nothing clips at 360px.
+		     max-sm only: desktop layout is untouched. -->
 		<div
 			v-else
-			class="absolute bottom-0 start-0 end-0 z-20 mx-auto flex items-center gap-x-2 bg-gradient-to-b from-transparent to-black-overlay-700 px-1 py-2 rounded-5"
+			class="absolute bottom-0 start-0 end-0 z-20 mx-auto flex items-center gap-x-2 bg-gradient-to-b from-transparent to-black-overlay-700 px-1 py-2 rounded-5 max-sm:flex-wrap max-sm:gap-y-2"
 			:class="{
 				'invisible group-hover:visible group-focus-within:visible [@media(hover:none)]:visible':
 					playing,
@@ -82,7 +86,7 @@
 		>
 			<Button
 				variant="ghost"
-				class="hover:bg-transparent"
+				class="hover:bg-transparent max-sm:!h-11 max-sm:!w-11"
 				:label="playing ? __('Pause') : __('Play')"
 				:aria-label="playing ? __('Pause') : __('Play')"
 				@click="togglePlay"
@@ -96,7 +100,9 @@
 				</template>
 			</Button>
 
-			<div class="relative flex w-full min-w-0 flex-1 items-center">
+			<div
+				class="relative flex w-full min-w-0 flex-1 items-center max-sm:order-first max-sm:min-w-full"
+			>
 				<input
 					type="range"
 					min="0"
@@ -104,18 +110,20 @@
 					step="0.1"
 					:value="currentTime"
 					:aria-label="__('Seek')"
-					class="duration-slider h-1 w-full"
+					class="duration-slider h-1 w-full max-sm:h-2"
 					@input="seekTo(($event.target as HTMLInputElement).value)"
 				/>
 			</div>
 
-			<span class="shrink-0 whitespace-nowrap text-sm-medium text-white">
+			<span
+				class="shrink-0 whitespace-nowrap text-sm-medium text-white max-sm:text-xs"
+			>
 				{{ formatSeconds(currentTime) }} / {{ formatSeconds(duration) }}
 			</span>
 
 			<Button
 				variant="ghost"
-				class="hover:bg-transparent"
+				class="hover:bg-transparent max-sm:!h-11 max-sm:!w-11"
 				:label="muted ? __('Unmute') : __('Mute')"
 				:aria-label="muted ? __('Unmute') : __('Mute')"
 				@click="toggleMute"
@@ -138,14 +146,14 @@
 				step="0.05"
 				:value="volume"
 				:aria-label="__('Volume')"
-				class="duration-slider h-1 w-16"
+				class="duration-slider h-1 w-16 max-sm:h-2 max-sm:w-14"
 				@input="setVolumeFromInput(($event.target as HTMLInputElement).value)"
 			/>
 
 			<select
 				:aria-label="__('Playback speed')"
 				:value="playbackRate"
-				class="shrink-0 rounded-5 border-0 bg-transparent text-sm-medium text-white outline-none"
+				class="shrink-0 rounded-5 border-0 bg-transparent text-sm-medium text-white outline-none max-sm:min-h-11 max-sm:px-2"
 				@change="setSpeed(($event.target as HTMLSelectElement).value)"
 			>
 				<option v-for="speed in SPEED_OPTIONS" :key="speed" :value="speed">
@@ -155,7 +163,7 @@
 
 			<Button
 				variant="ghost"
-				class="hover:bg-transparent"
+				class="hover:bg-transparent max-sm:!h-11 max-sm:!w-11"
 				:label="__('Toggle fullscreen')"
 				:aria-label="__('Toggle fullscreen')"
 				@click="toggleFullscreen"
