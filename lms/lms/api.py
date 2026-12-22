@@ -114,6 +114,7 @@ from lms.lms.utils import (
 	get_evaluator,
 	get_field_meta,
 	get_instructors,
+	get_lesson_index,
 	get_lms_route,
 	guest_access_allowed,
 	has_course_instructor_role,
@@ -4514,6 +4515,60 @@ def get_popular_courses():
 		limit=3,
 		pluck="name",
 	)
+
+
+@frappe.whitelist()
+def get_continue_learning():
+	"""The session user's in-progress published courses for the Home widget.
+
+	Up to four rows, newest enrollment first, each `{course, title, course_image,
+	progress, current_lesson}`. The current lesson is the "chapter-lesson" index of
+	the enrollment pointer, computed through the lesson gate so it is never a locked
+	lesson (the same rule as get_course_details), and None while the learner has not
+	opened any lesson yet.
+	"""
+	published = frappe.get_all("LMS Course", filters={"published": 1}, pluck="name")
+	if not published:
+		return []
+
+	enrollments = frappe.get_all(
+		"LMS Enrollment",
+		filters={
+			"member": frappe.session.user,
+			"progress": ["<", 100],
+			"course": ["in", published],
+		},
+		fields=["course", "progress", "current_lesson"],
+		order_by="modified desc",
+		limit=4,
+	)
+
+	# Local import: permissions imports utils at call time, so importing it at module
+	# load would create a cycle (same reason get_course_details imports it lazily).
+	from lms.lms.permissions import get_lesson_gate
+
+	continue_learning = []
+	for enrollment in enrollments:
+		course = frappe.db.get_value("LMS Course", enrollment.course, ["title", "image"], as_dict=True)
+		if not course:
+			continue
+
+		current_lesson = None
+		if enrollment.current_lesson:
+			_locked, resume = get_lesson_gate(enrollment.course)
+			current_lesson = get_lesson_index(resume or enrollment.current_lesson)
+
+		continue_learning.append(
+			{
+				"course": enrollment.course,
+				"title": course.title,
+				"course_image": course.image,
+				"progress": enrollment.progress,
+				"current_lesson": current_lesson,
+			}
+		)
+
+	return continue_learning
 
 
 @frappe.whitelist()
