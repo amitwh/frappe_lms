@@ -375,6 +375,7 @@ import {
 	computed,
 	watch,
 	inject,
+	provide,
 	ref,
 	onMounted,
 	onBeforeUnmount,
@@ -430,6 +431,12 @@ import type { Note, Notes as NotesResource, SessionUser } from '@/types'
 import { isInstructorOf } from '@/utils/instructors'
 import { allowSkipUpTo } from '@/utils/videoSkipGuard'
 import {
+	createLessonVideoTracking,
+	isAssetSource,
+	LESSON_VIDEO_TRACKING,
+	type LessonVideoTracking,
+} from '@/utils/lessonVideoTracking'
+import {
 	enableBunnyPlayers,
 	isBunnyStreamSource,
 } from '@/utils/bunnyStreamPlayer'
@@ -458,6 +465,8 @@ interface LessonPayload {
 	membership?: { progress?: number } | null
 	content?: string | null
 	instructor_content?: string | null
+	/** Stored watch rows; asset-keyed ones seed the video tracker. */
+	videos?: WatchedVideo[]
 }
 
 interface OutlineChapter {
@@ -484,6 +493,10 @@ interface LessonPlayer {
 interface WatchedVideo {
 	source: string
 	watch_time: number
+	/** The pause point (float seconds) on asset-keyed rows. */
+	last_position?: number
+	/** The Media Asset name when the row comes from the protected player. */
+	asset?: string
 }
 
 type TrackedVideo = HTMLVideoElement & {
@@ -968,10 +981,38 @@ const resetLessonState = (
 	timer.value = 0
 }
 
+/* --- Protected-video watch tracking ----------------------------------- */
+
+// The tracker the protected players report to, re-seeded from the lesson's
+// watch rows every time lesson data lands. The provided object is a stable
+// shell over the current tracker, so players stay wired across navigations.
+let videoTracker = createLessonVideoTracking()
+const reportedAssets = new Set<string>()
+
+const seedVideoTracker = (videos: WatchedVideo[] | undefined): void => {
+	reportedAssets.clear()
+	videoTracker = createLessonVideoTracking(
+		(videos ?? []).filter((video) => isAssetSource(video.source)),
+		({ asset }) => reportedAssets.add(asset)
+	)
+}
+
+provide(LESSON_VIDEO_TRACKING, {
+	report: (asset, position, seconds) =>
+		videoTracker.report(asset, position, seconds),
+	resumeFor: (asset) => videoTracker.resumeFor(asset),
+	watchedFor: (asset) => videoTracker.watchedFor(asset),
+} satisfies LessonVideoTracking)
+
 const trackVideoWatchDuration = () => {
 	if (!lesson.data?.membership) return
-	let videoDetails = getVideoDetails()
-	videoDetails = videoDetails.concat(getPlyrSourceDetails())
+	const playerDetails = getProtectedVideoDetails()
+	// Player rows are keyed by asset and replace any DOM-scan row for the
+	// same source, then ride along with the Plyr rows.
+	const playerSources = new Set(playerDetails.map((video) => video.source))
+	const videoDetails = getVideoDetails()
+		.filter((video) => !playerSources.has(video.source))
+		.concat(getPlyrSourceDetails(), playerDetails)
 	call('lms.lms.api.track_video_watch_duration', {
 		lesson: lesson.data.name,
 		videos: videoDetails,
@@ -983,6 +1024,10 @@ const getVideoDetails = (): WatchedVideo[] => {
 	const videos = document.querySelectorAll('video')
 	if (videos.length > 0) {
 		videos.forEach((video) => {
+			// The protected player's element carries an ephemeral blob: URL;
+			// its progress arrives from the tracker's reports instead, keyed
+			// by the stable asset name.
+			if (video.src.startsWith('blob:')) return
 			if (isVideoComplete(video.currentTime, video.duration)) markProgress()
 			details.push({
 				source: video.src,
@@ -990,6 +1035,21 @@ const getVideoDetails = (): WatchedVideo[] => {
 			})
 		})
 	}
+	return details
+}
+
+// Player-reported rows, keyed by the asset name the backend stores. They
+// carry the pause point alongside the monotonic watch time.
+const getProtectedVideoDetails = (): WatchedVideo[] => {
+	const details: WatchedVideo[] = []
+	reportedAssets.forEach((asset) => {
+		details.push({
+			source: asset,
+			asset,
+			watch_time: videoTracker.watchedFor(asset),
+			last_position: videoTracker.resumeFor(asset),
+		})
+	})
 	return details
 }
 
@@ -1016,6 +1076,7 @@ const cleanYouTubeUrl = (url: string): string => {
 watch(
 	() => lesson.data,
 	async (data: LessonPayload) => {
+		seedVideoTracker(data.videos)
 		setupLesson(data)
 		// Settings drive dwell + enforcement; if they haven't resolved yet
 		// the timer reads undefined and falls back to 30s. Await the

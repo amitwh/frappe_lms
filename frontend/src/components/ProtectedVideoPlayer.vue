@@ -15,8 +15,8 @@
 			@contextmenu.prevent
 			@click="togglePlay"
 			@play="playing = true"
-			@pause="playing = false"
-			@ended="playing = false"
+			@pause="onPause"
+			@ended="onEnded"
 			@timeupdate="syncTime"
 			@loadedmetadata="syncDuration"
 			@durationchange="syncDuration"
@@ -182,6 +182,11 @@ import {
 	isAuthFailure,
 	playlistObjectUrl,
 } from '@/utils/mediaClient'
+import {
+	LESSON_VIDEO_TRACKING,
+	type LessonVideoTracking,
+} from '@/utils/lessonVideoTracking'
+import { allowSkipUpTo, clampSkipTarget } from '@/utils/videoSkipGuard'
 
 type PlayerStatus = 'loading' | 'ready' | 'error' | 'preview'
 
@@ -199,6 +204,13 @@ const props = defineProps<{
 // permits. Every transport below is ours.
 const containerRef = ref<HTMLElement | null>(null)
 const videoRef = ref<HTMLVideoElement | null>(null)
+
+// Lesson.vue provides the watch tracker; standalone mounts (editor previews,
+// other pages) have none and simply never report or resume.
+const lessonTracking = inject<LessonVideoTracking | null>(
+	LESSON_VIDEO_TRACKING,
+	null
+)
 
 const status = ref<PlayerStatus>(props.preview ? 'preview' : 'loading')
 const errorText = ref('')
@@ -320,6 +332,26 @@ const nativeHlsError = (): Error & { status?: number } => {
 	return error
 }
 
+/* --- Resume at the stored pause point ---------------------------------- */
+
+// Applied once per asset: on the first manifest parse (hls.js) or
+// loadedmetadata (native HLS) after the asset changed. Re-mints keep the
+// playing position through their own resume path above.
+let resumeApplied = false
+
+const seekToResume = (): void => {
+	if (resumeApplied) return
+	resumeApplied = true
+	const video = videoRef.value
+	if (!lessonTracking || !video) return
+	const position = lessonTracking.resumeFor(props.asset)
+	if (!(position > 0)) return
+	// Seed the skip guard with the furthest watched point BEFORE seeking, so
+	// the automatic resume is never read as a skip and snapped back.
+	allowSkipUpTo(video, lessonTracking.watchedFor(props.asset))
+	video.currentTime = clampSkipTarget(video, position)
+}
+
 const attachSource = async (url: string, resume: boolean): Promise<void> => {
 	const video = videoRef.value
 	if (!video) return
@@ -358,6 +390,7 @@ const attachSource = async (url: string, resume: boolean): Promise<void> => {
 				if (settled) return
 				settle()
 				if (resumeAt > 0) video.currentTime = resumeAt
+				seekToResume()
 				if (wasPlaying) video.play()?.catch(() => {})
 				resolve()
 			})
@@ -376,6 +409,7 @@ const attachSource = async (url: string, resume: boolean): Promise<void> => {
 			const onMetadata = () => {
 				settle()
 				if (resumeAt > 0) video.currentTime = resumeAt
+				seekToResume()
 				if (wasPlaying) video.play()?.catch(() => {})
 				resolve()
 			}
@@ -492,6 +526,9 @@ watch(
 		if (!asset || props.preview) return
 		remintAttempts = 0
 		mediaRecoveryTried = false
+		// A different video: its resume and reporting budget start fresh.
+		resumeApplied = false
+		lastReportAt = 0
 		errorText.value = ''
 		status.value = 'loading'
 		void mintAndAttach()
@@ -509,6 +546,38 @@ const togglePlay = (): void => {
 
 const syncTime = (): void => {
 	currentTime.value = videoRef.value?.currentTime ?? 0
+	reportProgress()
+}
+
+/* --- Watch-progress reporting ----------------------------------------- */
+
+// Lesson.vue listens for these reports to build its tracking payload; the
+// throttle keeps a playing video from reporting on every timeupdate, while a
+// pause or an end always lands a final position.
+const REPORT_THROTTLE_MS = 5_000
+let lastReportAt = 0
+
+const reportProgress = (force = false): void => {
+	const video = videoRef.value
+	if (!lessonTracking || !video) return
+	// Nothing before the first attach has played: a load-time timeupdate
+	// still sits at 0, and reporting it would write the stored pause point
+	// back to the start under last-write-wins.
+	if (!resumeApplied) return
+	const now = Date.now()
+	if (!force && now - lastReportAt < REPORT_THROTTLE_MS) return
+	lastReportAt = now
+	lessonTracking.report(props.asset, video.currentTime, video.duration)
+}
+
+const onPause = (): void => {
+	playing.value = false
+	reportProgress(true)
+}
+
+const onEnded = (): void => {
+	playing.value = false
+	reportProgress(true)
 }
 
 const syncDuration = (): void => {
