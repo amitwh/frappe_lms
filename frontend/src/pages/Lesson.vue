@@ -268,6 +268,16 @@
 								:quizId="lesson.data.quiz_id"
 							/>
 						</div>
+						<LessonCompleteCard
+							v-if="showCompleteCard"
+							class="mt-8"
+							:progress="lessonProgress"
+							:certificateReady="certificateReady"
+							:nextLesson="nextLessonTarget"
+							:courseName="courseName"
+							@next="switchLesson('next')"
+							@certificate="downloadCertificate()"
+						/>
 					</div>
 					<div
 						v-if="lesson.data && tabs.length"
@@ -409,6 +419,7 @@ import CertificationLinks from '@/components/CertificationLinks.vue'
 import CourseOutline from '@/components/CourseOutline.vue'
 import LockedLessonNotice from '@/components/LockedLessonNotice.vue'
 import LessonNavButtons from '@/components/LessonNavButtons.vue'
+import LessonCompleteCard from '@/components/LessonCompleteCard.vue'
 import StudentLessonSidebar from '@/components/StudentLessonSidebar.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
 import PageHeader from '@/components/Layouts/PageHeader.vue'
@@ -420,6 +431,8 @@ import { parseStoredEditorJs } from '@/utils/lessonForm'
 import { isLessonSelection } from '@/utils/lessonSelection'
 import { textDirection } from '@/utils/textDirection'
 import { getLmsRoute } from '@/utils/basePath'
+import { certificatePdfUrl } from '@/utils/certificate'
+import { openExternal } from '@/utils/openExternal'
 import { redirectToLogin } from '@/utils/login'
 import {
 	canReadDiscussions,
@@ -462,7 +475,11 @@ interface LessonPayload {
 	locked?: boolean
 	is_scorm_package?: boolean
 	chapter_name?: string
-	membership?: { progress?: number } | null
+	membership?: {
+		progress?: number
+		certificate?: string | null
+		purchased_certificate?: 0 | 1
+	} | null
 	content?: string | null
 	instructor_content?: string | null
 	/** Stored watch rows; asset-keyed ones seed the video tracker. */
@@ -562,6 +579,9 @@ const plyrSources = ref<LessonPlayer[]>([])
 const showInlineMenu = ref(false)
 const currentTab = ref<string | undefined>(undefined)
 const completedLesson = ref<string | null>(null)
+// The completion card is a one-shot celebration of the save that raised the
+// course progress; the next lesson change puts it away again.
+const showCompleteCard = ref(false)
 const settingsStore = useSettings()
 const { isMobile } = useScreenSize()
 const showChapters = ref(false)
@@ -775,7 +795,10 @@ const markProgress = () => {
 				// runs out first. Only a completion raises the course progress, and
 				// counting a declined save as one would drop the event that later
 				// reports the real one.
-				if (data > progressBefore) completedLesson.value = lesson.data?.name
+				if (data > progressBefore) {
+					completedLesson.value = lesson.data?.name
+					showCompleteCard.value = true
+				}
 			},
 			onError(err: unknown) {
 				progressSubmitting = false
@@ -891,6 +914,45 @@ const canGoNext = computed(() => {
 	return hasNext.value && !nextLessonLocked.value
 })
 
+// The completion card celebrates with the same forward target the nav buttons
+// act on; with nowhere to go it hands the learner back to the course instead.
+const nextLessonTarget = computed(() => {
+	if (!canGoNext.value || !lesson.data?.next) return null
+	const [chapterNumber, lessonNumber] = lesson.data.next.split('.')
+	return {
+		chapterNumber: Number(chapterNumber),
+		lessonNumber: Number(lessonNumber),
+	}
+})
+
+// A certificate the membership actually holds — issued on completion or paid
+// for up front. Nothing shows while both fields are empty.
+const certificateReady = computed(
+	() =>
+		Boolean(
+			lesson.data?.membership?.certificate ||
+				lesson.data?.membership?.purchased_certificate
+		)
+)
+
+// The card's Next button is a manual click; the download waits for the
+// certificate to exist (create_certificate returns the held one, else issues
+// it) and opens the PDF in a new tab, the same way the course page does.
+const certificate = createResource({
+	url: 'lms.lms.doctype.lms_certificate.lms_certificate.create_certificate',
+	makeParams() {
+		return { course: props.courseName }
+	},
+	onSuccess(data: { name: string; template: string }) {
+		openExternal(certificatePdfUrl(data))
+	},
+})
+
+const downloadCertificate = () => {
+	if (certificate.loading) return
+	certificate.submit()
+}
+
 const goToLessonNumber = (
 	number: string,
 	{ replace = false }: { replace?: boolean } = {}
@@ -970,6 +1032,7 @@ const resetLessonState = (
 ): void => {
 	destroyEditors()
 	allowDiscussions.value = false
+	showCompleteCard.value = false
 	lesson.submit({
 		chapter: newChapterNumber,
 		lesson: newLessonNumber,
