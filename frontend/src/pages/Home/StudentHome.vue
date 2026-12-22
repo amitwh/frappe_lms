@@ -1,6 +1,7 @@
 <template>
 	<div>
 		<div class="mt-10 space-y-10">
+			<ContinueLearning />
 			<UpcomingEvaluations :forHome="true" />
 			<div v-if="myLiveClasses.data?.length">
 				<h2 class="font-semibold text-md mb-3 text-ink-gray-9">
@@ -99,6 +100,7 @@ import { createResource } from 'frappe-ui'
 import CourseCard from '@/components/CourseCard.vue'
 import BatchCard from '@/pages/Batches/components/BatchCard.vue'
 import UpcomingEvaluations from '@/components/UpcomingEvaluations.vue'
+import ContinueLearning from '@/components/ContinueLearning.vue'
 import LiveClassCard from '@/pages/Home/LiveClassCard.vue'
 
 const user = inject<any>('$user')
