@@ -832,3 +832,83 @@ def get_media_caption(asset: str = "", lang: str = "", pt: str = "") -> Response
 			frappe.DoesNotExistError,
 		)
 	return _media_response(path.read_bytes(), VTT_MIME, f"{asset}-{lang}.vtt")
+
+
+def _caption_track_file(file_name: str) -> dict:
+	"""The uploaded private File a new caption row will point at.
+
+	The editor uploads the ``.vtt`` through ``lms.lms.uploads.upload_file``
+	before calling, so by the time this runs the File row exists; it must be
+	a WebVTT file, checked on the file's real name rather than the caller's
+	say-so about the row.
+	"""
+	file_name = (file_name or "").strip()
+	if not file_name:
+		frappe.throw(_("Choose a WebVTT (.vtt) file to upload."), frappe.ValidationError)
+	row = frappe.db.get_value("File", file_name, ["file_name", "file_url"], as_dict=True)
+	if row is None:
+		frappe.throw(_("Caption file {0} was not found.").format(file_name), frappe.DoesNotExistError)
+	if not (row.file_name or "").lower().endswith(".vtt"):
+		frappe.throw(
+			_("Captions must be WebVTT (.vtt) files; {0} is not one.").format(row.file_name),
+			frappe.ValidationError,
+		)
+	return row
+
+
+@frappe.whitelist(methods=["POST"])
+def add_media_caption(asset: str, language_code: str, label: str, file_name: str) -> dict:
+	"""Append one ``LMS Media Caption`` row, pointing at an uploaded WebVTT File.
+
+	The authoring gate is the asset-access check every other asset mutation
+	runs: the asset's owner, a Moderator or a site admin. The row is saved onto
+	the asset at once — the asset is the shared store, so every lesson using it
+	picks the track up without an edit to any of them.
+	"""
+	_require_asset_access(asset)
+
+	language_code = (language_code or "").strip()
+	label = (label or "").strip()
+	if not language_code:
+		frappe.throw(_("Language code is required."), frappe.ValidationError)
+	if not label:
+		frappe.throw(_("Caption label is required."), frappe.ValidationError)
+	if frappe.db.exists(
+		"LMS Media Caption",
+		{"parent": asset, "parenttype": "LMS Media Asset", "language_code": language_code},
+	):
+		frappe.throw(
+			_("Media asset {0} already has a {1} caption track.").format(asset, language_code),
+			frappe.ValidationError,
+		)
+	caption_file = _caption_track_file(file_name)
+
+	asset_doc = frappe.get_doc("LMS Media Asset", asset)
+	row = asset_doc.append(
+		"captions",
+		{"language_code": language_code, "label": label, "caption_file": caption_file.file_url},
+	)
+	# Who may change this asset was decided above; the doctype grants write to
+	# desk roles only, which an authoring user is not.
+	asset_doc.save(ignore_permissions=True)
+	return {"language_code": row.language_code, "label": row.label, "name": row.name}
+
+
+@frappe.whitelist(methods=["POST"])
+def remove_media_caption(asset: str, language_code: str) -> None:
+	"""Take one caption track off the asset, named by its language code."""
+	_require_asset_access(asset)
+	language_code = (language_code or "").strip()
+
+	asset_doc = frappe.get_doc("LMS Media Asset", asset)
+	row = next(
+		(row for row in asset_doc.get("captions") or [] if row.language_code == language_code),
+		None,
+	)
+	if row is None:
+		frappe.throw(
+			_("Media asset {0} has no {1} caption track.").format(asset, language_code),
+			frappe.DoesNotExistError,
+		)
+	asset_doc.remove(row)
+	asset_doc.save(ignore_permissions=True)

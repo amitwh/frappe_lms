@@ -14,6 +14,11 @@ from frappe.utils.file_manager import get_max_file_size
 # below max_file_size.
 UPLOAD_MAX_SIZE = 1024 * 1024 * 1024
 
+# Captions ride this same upload path (the video block's editor attaches a
+# .vtt to a media asset), but text/vtt is not in frappe's own list, so without
+# this no LMS role — none of whom have desk access yet — could attach one.
+ALLOWED_UPLOAD_MIMETYPES = [*ALLOWED_MIMETYPES, "text/vtt"]
+
 
 def frappe_takes_upload_chunks() -> bool:
 	"""Frappe's upload_file keys its chunk buffer by user and checks the size per chunk from v17."""
@@ -38,7 +43,7 @@ def upload_file():
 	# LMS roles have no desk access yet, so they get upload_file's list of types.
 	# Drop this with the desk access that frappe/lms#3557 gives them.
 	if not frappe.get_cached_doc("User", frappe.session.user).has_desk_access():
-		if guess_type(upload.filename or "")[0] not in ALLOWED_MIMETYPES:
+		if guess_type(upload.filename or "")[0] not in ALLOWED_UPLOAD_MIMETYPES:
 			frappe.throw(_("You can only upload JPG, PNG, GIF, PDF, TXT, CSV or Microsoft documents."))
 
 	content = get_upload_content(upload)
