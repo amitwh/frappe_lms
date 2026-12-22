@@ -12,7 +12,11 @@ import { test as base, expect } from "@playwright/test";
 // not a thrown exception — nothing is broken and the app carries on. It
 // fires on the combobox dropdowns that reposition themselves inside a
 // dialog, and which test it hits is down to timing.
-const IGNORED = /ResizeObserver loop/;
+// The socket.io client also races its own transport upgrade: a websocket
+// still connecting when the socket switches (or the page navigates) is
+// closed before the connection is established, the client quietly stays on
+// polling, and realtime keeps working. Transport noise, not an app error.
+const IGNORED = /ResizeObserver loop|WebSocket is closed before the connection is established/;
 
 // Console errors and warnings fail the test too, except these app messages,
 // each a known app bug to fix rather than noise to keep:
@@ -37,6 +41,13 @@ export const test = base.extend({
 		// frappe's telemetry client loads from the internet, so whether it
 		// arrives depends on the runner's network. Serve it empty instead.
 		await page.route("https://pulse.m.frappe.cloud/**", (route) =>
+			route.fulfill({ contentType: "application/javascript", body: "" })
+		);
+		// The flow daemon injects its launcher bundle into rendered pages; on
+		// benches whose frappe desk bundles were never built the script 404s
+		// and every page would fail on the resource error alone. It is bench
+		// harness, not app code under test — serve it empty like telemetry.
+		await page.route("**/flow_launcher.bundle.js", (route) =>
 			route.fulfill({ contentType: "application/javascript", body: "" })
 		);
 		const consoleMessages: string[] = [];
