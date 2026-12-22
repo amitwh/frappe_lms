@@ -13,7 +13,7 @@
 			>
 				<img
 					v-if="row.course_image"
-					:src="row.course_image"
+					:src="safeUrl(row.course_image)"
 					alt=""
 					class="w-full h-24 object-cover rounded-4"
 				/>
@@ -51,6 +51,7 @@
 import { computed } from 'vue'
 import { createResource } from 'frappe-ui'
 import { useRouter } from 'vue-router'
+import { safeUrl } from '@/utils/safeUrl'
 import ProgressBar from '@/components/ProgressBar.vue'
 import type { Resource } from '@/types'
 

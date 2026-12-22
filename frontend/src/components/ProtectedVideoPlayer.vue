@@ -32,7 +32,7 @@
 				kind="subtitles"
 				:srclang="activeCaptionTrack.language_code"
 				:label="activeCaptionTrack.label"
-				:src="activeCaptionTrack.url"
+				:src="safeUrl(activeCaptionTrack?.url)"
 			/>
 		</video>
 
@@ -198,7 +198,7 @@
 					data-cc-menu
 					role="menu"
 					:aria-label="__('Subtitles')"
-					class="absolute bottom-full end-0 z-30 mb-2 flex min-w-40 flex-col rounded-6 border border-outline-gray-2 bg-surface-white p-1 shadow-xl"
+					class="absolute bottom-full end-0 z-30 mb-2 flex min-w-40 flex-col rounded-6 border border-outline-gray-2 bg-surface-base p-1 shadow-xl"
 				>
 					<button
 						type="button"
@@ -248,6 +248,7 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button } from 'frappe-ui'
 import { formatSeconds } from '@/utils/format'
+import { safeUrl } from '@/utils/safeUrl'
 import {
 	errorMessage as errorTextFor,
 	fetchMediaPlaylist,
