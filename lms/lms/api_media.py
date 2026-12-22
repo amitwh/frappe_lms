@@ -35,6 +35,10 @@ playlist with every URI rewritten (``lms.lms.media_playlist``) to a
 token-gated endpoint; ``get_media_playlist_file`` (variant ``.m3u8``),
 ``get_media_segment`` (``.ts``) and ``get_media_key`` (the AES key) then gate
 purely on the token, whose 300 s TTL bounds how long a minted decision lives.
+Captions ride the same gate: ``get_media_captions`` makes the one entitlement
+decision and mints the token every listed ``get_media_caption`` URL carries, so
+the WebVTT tracks of a multi-language asset expire with the segments they
+subtitle.
 The endpoints return a werkzeug ``Response``, which frappe's handler passes
 straight to the wire (frappe/handler.py ``handle``), so they control their
 content types and the key's ``Cache-Control: no-store`` directly.
@@ -47,14 +51,17 @@ heavier app imports (``lms.lms.utils``, ``lms.lms.permissions``) are resolved
 inside the functions.
 """
 
+import json
 import re
 import shutil
 import uuid
+from pathlib import Path
 from urllib.parse import quote
 
 import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
+from frappe.utils.file_manager import get_file_path
 from werkzeug.wrappers import Response
 
 from lms.lms.media_paths import hls_dir, key_path, master_path, original_path, parts_dir
@@ -433,6 +440,8 @@ def retry_transcode(asset: str) -> str:
 HLS_MIME = "application/vnd.apple.mpegurl"
 SEGMENT_MIME = "video/mp2t"
 KEY_MIME = "application/octet-stream"
+JSON_MIME = "application/json"
+VTT_MIME = "text/vtt"
 
 # Rate limits sized for playback, not for a human UI — and keyed per viewer:
 # ``user_based=True`` makes frappe key every logged-in viewer by session user,
@@ -448,6 +457,8 @@ KEY_MIME = "application/octet-stream"
 # - VARIANT and KEY 3 600/h: fetched on player boot, rendition switch and seek
 #   — a handful per minute at worst, so one per second sustained absorbs
 #   aggressive ABR switching without being a free-for-all.
+# - CAPTION 3 600/h: fetched on listing and on every language switch, a
+#   handful per viewer per session — the same budget as the variant playlists.
 # - MASTER 60/h: the entitlement gate — every mint re-runs can_play_media, and
 #   guests share their IP's bucket here deliberately. A mint a minute per user
 #   is generous for real viewing; tokens live 300 s, so a tighter gate would
@@ -459,6 +470,7 @@ PLAYLIST_RATE = {"limit": 60, "seconds": 60 * 60, "user_based": True}
 PLAYLIST_FILE_RATE = {"limit": 3_600, "seconds": 60 * 60, "user_based": True}
 SEGMENT_RATE = {"limit": 60_000, "seconds": 60 * 60, "user_based": True}
 KEY_RATE = {"limit": 3_600, "seconds": 60 * 60, "user_based": True}
+CAPTION_RATE = {"limit": 3_600, "seconds": 60 * 60, "user_based": True}
 
 
 def playback_hmac_key() -> bytes:
@@ -751,3 +763,72 @@ def get_media_key(asset: str = "", pt: str = "") -> Response:
 		frappe.throw(_("Media asset {0} has no playback key.").format(asset), frappe.DoesNotExistError)
 	# no-store: a cached key outlives the token that authorised it otherwise.
 	return _media_response(key_file.read_bytes(), KEY_MIME, f"{asset}.bin", cache_control="no-store")
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(**CAPTION_RATE)
+def get_media_captions(asset: str = "") -> Response:
+	"""The asset's caption tracks as ``[{language_code, label, url}]`` JSON.
+
+	The entitlement decision happens here and only here, exactly as in
+	``get_media_playlist``: the per-language fetch endpoint below checks only
+	the token, so revoking access is revoking the next listing, and every URL
+	it minted dies with the token's 300 s TTL. One token serves every row —
+	the tracks all belong to the same asset.
+	"""
+	user = frappe.session.user
+	if not can_play_media(asset, user):
+		frappe.throw(
+			_("You do not have permission to play media asset {0}.").format(asset),
+			frappe.PermissionError,
+		)
+	captions = frappe.get_all(
+		"LMS Media Caption",
+		filters={"parent": asset, "parenttype": "LMS Media Asset"},
+		fields=["language_code", "label"],
+		order_by="idx asc",
+	)
+	token = _mint_playback_token(asset)
+	listing = [
+		{
+			"language_code": row.language_code,
+			"label": row.label,
+			"url": (
+				f"/api/method/lms.lms.api_media.get_media_caption"
+				f"?asset={asset}&lang={quote(row.language_code, safe='')}&pt={token}"
+			),
+		}
+		for row in captions
+	]
+	return _media_response(json.dumps(listing), JSON_MIME, f"{asset}-captions.json")
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(**CAPTION_RATE)
+def get_media_caption(asset: str = "", lang: str = "", pt: str = "") -> Response:
+	"""One caption track's WebVTT bytes, served on the token alone.
+
+	The gate is the same fail-closed check the segment endpoints run — any
+	TokenError is a PermissionError — so a caption URL without a valid ``pt``,
+	or one minted for another asset, is refused like a segment is.
+	"""
+	_verify_playback_token(asset, pt)
+	row = frappe.db.get_value(
+		"LMS Media Caption",
+		{"parent": asset, "parenttype": "LMS Media Asset", "language_code": lang},
+		["caption_file", "label"],
+		as_dict=True,
+		order_by="idx asc",
+	)
+	if row is None or not row.caption_file:
+		frappe.throw(
+			_("Media asset {0} has no {1} caption track.").format(asset, lang),
+			frappe.DoesNotExistError,
+		)
+	path = Path(get_file_path(row.caption_file))
+	if not path.is_file():
+		frappe.throw(
+			_("Caption file {0} was not found.").format(row.caption_file),
+			frappe.DoesNotExistError,
+		)
+	return _media_response(path.read_bytes(), VTT_MIME, f"{asset}-{lang}.vtt")

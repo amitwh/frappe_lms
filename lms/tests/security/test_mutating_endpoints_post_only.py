@@ -80,6 +80,8 @@ READ_ONLY_ENDPOINTS = (
 	"lms.lms.api_documents.get_protected_document",
 	"lms.lms.api_lesson_qa.get_questions_for_lesson",
 	# Reads only: the points boards and the media the player streams.
+	"lms.lms.api_media.get_media_caption",
+	"lms.lms.api_media.get_media_captions",
 	"lms.lms.api_media.get_media_key",
 	"lms.lms.api_media.get_media_playlist",
 	"lms.lms.api_media.get_media_playlist_file",

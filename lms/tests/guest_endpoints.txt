@@ -23,6 +23,8 @@ lms.lms.api.get_own_assignment_submission
 lms.lms.api.get_pwa_manifest
 lms.lms.api.get_sidebar_settings
 lms.lms.api.get_translations
+lms.lms.api_media.get_media_caption
+lms.lms.api_media.get_media_captions
 lms.lms.api_media.get_media_key
 lms.lms.api_media.get_media_playlist
 lms.lms.api_media.get_media_playlist_file
