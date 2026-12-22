@@ -21,7 +21,20 @@
 			@loadedmetadata="syncDuration"
 			@durationchange="syncDuration"
 			@error="onVideoError"
-		></video>
+		>
+			<!-- Captions ride the same token gate as the segments: one track
+			     element for the active language only, keyed so a switch
+			     re-creates it and the browser fetches the gated URL afresh.
+			     Absent entirely until the learner picks a language. -->
+			<track
+				v-if="activeCaptionTrack"
+				:key="activeCaptionTrack.language_code"
+				kind="subtitles"
+				:srclang="activeCaptionTrack.language_code"
+				:label="activeCaptionTrack.label"
+				:src="activeCaptionTrack.url"
+			/>
+		</video>
 
 		<!-- Forensic watermark: the learner's own identity, faint, untouchable
 		     and drifting, so a screen recording always carries it. -->
@@ -161,6 +174,58 @@
 				</option>
 			</select>
 
+			<div v-if="captionTracks.length" ref="ccRef" class="relative shrink-0">
+				<Button
+					data-cc-toggle
+					variant="ghost"
+					class="hover:bg-transparent max-sm:!h-11 max-sm:!w-11"
+					:label="__('Subtitles')"
+					:aria-label="__('Subtitles')"
+					aria-haspopup="menu"
+					:aria-expanded="captionMenuOpen"
+					@click="toggleCaptionMenu"
+				>
+					<template #icon>
+						<span
+							class="lucide-captions size-5 text-white"
+							aria-hidden="true"
+						></span>
+					</template>
+				</Button>
+
+				<div
+					v-if="captionMenuOpen"
+					data-cc-menu
+					role="menu"
+					:aria-label="__('Subtitles')"
+					class="absolute bottom-full end-0 z-30 mb-2 flex min-w-40 flex-col rounded-6 border border-outline-gray-2 bg-surface-white p-1 shadow-xl"
+				>
+					<button
+						type="button"
+						role="menuitemradio"
+						:aria-checked="activeCaption === null"
+						class="flex w-full items-center rounded-4 px-2.5 py-1.5 text-left text-p-sm text-ink-gray-8 hover:bg-surface-gray-2"
+						@click="chooseCaption(null)"
+					>
+						{{ __('Off') }}
+					</button>
+					<button
+						v-for="track in captionTracks"
+						:key="track.language_code"
+						type="button"
+						role="menuitemradio"
+						:aria-checked="activeCaption === track.language_code"
+						class="flex w-full items-center rounded-4 px-2.5 py-1.5 text-left text-p-sm text-ink-gray-8 hover:bg-surface-gray-2"
+						:class="
+							activeCaption === track.language_code ? 'bg-surface-gray-3' : ''
+						"
+						@click="chooseCaption(track.language_code)"
+					>
+						{{ track.label }}
+					</button>
+				</div>
+			</div>
+
 			<Button
 				variant="ghost"
 				class="hover:bg-transparent max-sm:!h-11 max-sm:!w-11"
@@ -194,6 +259,7 @@ import {
 	LESSON_VIDEO_TRACKING,
 	type LessonVideoTracking,
 } from '@/utils/lessonVideoTracking'
+import { useCaptions } from '@/utils/mediaCaptions'
 import { allowSkipUpTo, clampSkipTarget } from '@/utils/videoSkipGuard'
 
 type PlayerStatus = 'loading' | 'ready' | 'error' | 'preview'
@@ -358,6 +424,49 @@ const seekToResume = (): void => {
 	// the automatic resume is never read as a skip and snapped back.
 	allowSkipUpTo(video, lessonTracking.watchedFor(props.asset))
 	video.currentTime = clampSkipTarget(video, position)
+}
+
+/* --- Captions --------------------------------------------------------- */
+
+// The listing rides the same gated API as the playlist and starts captions
+// off; a refused or empty listing simply renders no CC button anywhere.
+// Previews never mint tokens, so they never list captions either.
+const {
+	tracks: captionTracks,
+	active: activeCaption,
+	select: selectCaption,
+	load: loadCaptions,
+} = useCaptions(computed(() => props.asset))
+
+// One track element, the active language only — its :key re-creates the
+// element when the language switches, so the browser re-fetches the gated
+// URL of that language instead of reusing the old track's response.
+const activeCaptionTrack = computed(() =>
+	captionTracks.value.find(
+		(track) => track.language_code === activeCaption.value
+	)
+)
+
+const captionMenuOpen = ref(false)
+const ccRef = ref<HTMLElement | null>(null)
+
+const toggleCaptionMenu = (): void => {
+	captionMenuOpen.value = !captionMenuOpen.value
+}
+
+const chooseCaption = (lang: string | null): void => {
+	selectCaption(lang)
+	captionMenuOpen.value = false
+}
+
+// The menu is popover-styled, so a pointer outside it reads as "not this" —
+// close without disturbing the selection. Registered for the component's
+// life; it only ever acts while the menu is open.
+const onDocumentPointerDown = (event: Event): void => {
+	if (!captionMenuOpen.value) return
+	const target = event.target as Node | null
+	if (!target || ccRef.value?.contains(target)) return
+	captionMenuOpen.value = false
 }
 
 const attachSource = async (url: string, resume: boolean): Promise<void> => {
@@ -540,6 +649,11 @@ watch(
 		errorText.value = ''
 		status.value = 'loading'
 		void mintAndAttach()
+		// Captions belong to the outgoing video: close the menu, drop its
+		// tracks, and load the new asset's list (which starts captions off).
+		captionMenuOpen.value = false
+		captionTracks.value = []
+		void loadCaptions()
 	}
 )
 
@@ -628,14 +742,19 @@ const toggleFullscreen = (): void => {
 /* --- Lifecycle -------------------------------------------------------- */
 
 onMounted(() => {
+	document.addEventListener('pointerdown', onDocumentPointerDown)
 	watermarkTimer = setInterval(() => {
 		watermarkPos.value = nextWatermarkPos()
 	}, WATERMARK_INTERVAL_MS)
 	setSpeed(1)
-	if (!props.preview && props.asset) void mintAndAttach()
+	if (!props.preview && props.asset) {
+		void mintAndAttach()
+		void loadCaptions()
+	}
 })
 
 onBeforeUnmount(() => {
+	document.removeEventListener('pointerdown', onDocumentPointerDown)
 	disposed = true
 	// The hls instance being destroyed below will never fire MANIFEST_PARSED,
 	// so an attach still settling must be released here rather than leak.
