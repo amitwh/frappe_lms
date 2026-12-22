@@ -436,6 +436,7 @@ const {
 	active: activeCaption,
 	select: selectCaption,
 	load: loadCaptions,
+	refresh: refreshCaptions,
 } = useCaptions(computed(() => props.asset))
 
 // One track element, the active language only — its :key re-creates the
@@ -452,6 +453,11 @@ const ccRef = ref<HTMLElement | null>(null)
 
 const toggleCaptionMenu = (): void => {
 	captionMenuOpen.value = !captionMenuOpen.value
+	// A listing minted when the video loaded dies with its 300 s token, so
+	// every open re-fetches before the learner picks. A failed refresh
+	// keeps the last-known entries and the button — stale URLs beat no
+	// menu.
+	if (captionMenuOpen.value) void refreshCaptions()
 }
 
 const chooseCaption = (lang: string | null): void => {

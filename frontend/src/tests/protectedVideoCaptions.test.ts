@@ -125,8 +125,11 @@ describe('Protected video captions in the editor', () => {
 		)
 		expect(upload).toBeDefined()
 		const form = upload![1].body as FormData
-		expect(form.get('doctype')).toBe('LMS Media Asset')
-		expect(form.get('docname')).toBe(ASSET)
+		// Private, but attached to nothing: attaching to the asset needs the
+		// write role no LMS author holds, and the caption row links the file by
+		// URL anyway.
+		expect(form.get('doctype')).toBeNull()
+		expect(form.get('docname')).toBeNull()
 		expect(form.get('is_private')).toBe('1')
 
 		await settle()

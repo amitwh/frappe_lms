@@ -228,9 +228,12 @@ export class ProtectedVideo {
 						__('Enter a language code and a label for the captions.')
 					)
 				}
+				// No doctype/docname fields: attaching to the asset needs the write
+				// role no LMS author holds (uploads.upload_file's check), and the
+				// caption row points at the file by its URL anyway.
 				const saved = await uploadFile(
 					file,
-					{ doctype: 'LMS Media Asset', docname: this.data.asset },
+					{},
 					// uploadFile reports two numbers, unlike uploadVideo's object.
 					(uploaded, total) =>
 						report({

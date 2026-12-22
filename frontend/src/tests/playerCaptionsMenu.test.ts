@@ -185,7 +185,10 @@ afterEach(() => {
 
 describe('protected player caption menu', () => {
 	it('noTrackActiveByDefault', async () => {
-		captionFetch.responses = [{ tracks: TWO_TRACKS }]
+		captionFetch.responses = [
+			{ tracks: TWO_TRACKS }, // the load at mount
+			{ tracks: TWO_TRACKS }, // the refresh the menu open fires
+		]
 		wrapper = mountPlayer()
 		await flushPromises()
 		await flushPromises()
@@ -220,8 +223,8 @@ describe('protected player caption menu', () => {
 		await wrapper.setProps({ asset: 'MA-2026-00002' })
 		await flushPromises()
 		await flushPromises()
-		expect(captionFetch.calls).toHaveLength(2)
-		expect(captionFetch.calls[1]).toContain('asset=MA-2026-00002')
+		expect(captionFetch.calls).toHaveLength(3)
+		expect(captionFetch.calls[2]).toContain('asset=MA-2026-00002')
 		expect(wrapper.find('video track').exists()).toBe(false)
 	})
 
@@ -238,7 +241,10 @@ describe('protected player caption menu', () => {
 	})
 
 	it('ccMenuListsLanguages', async () => {
-		captionFetch.responses = [{ tracks: TWO_TRACKS }]
+		captionFetch.responses = [
+			{ tracks: TWO_TRACKS }, // the load at mount
+			{ tracks: TWO_TRACKS }, // the refresh the menu open fires
+		]
 		wrapper = mountPlayer()
 		await flushPromises()
 		await flushPromises()
@@ -261,7 +267,13 @@ describe('protected player caption menu', () => {
 	})
 
 	it('selectingLanguageSetsTrackSrc', async () => {
-		captionFetch.responses = [{ tracks: TWO_TRACKS }]
+		captionFetch.responses = [
+			{ tracks: TWO_TRACKS }, // the load at mount
+			{ tracks: TWO_TRACKS }, // refresh on the first open
+			{ tracks: TWO_TRACKS }, // refresh on the reopen
+			{ tracks: TWO_TRACKS }, // refresh on the outside-click reopen
+			{ tracks: TWO_TRACKS }, // refresh on the Off reopen
+		]
 		wrapper = mountPlayer()
 		await flushPromises()
 		await flushPromises()
@@ -320,6 +332,111 @@ describe('protected player caption menu', () => {
 			.findAll('[role="menuitemradio"]')[0]
 			.trigger('click')
 		expect(wrapper.find('video track').exists()).toBe(false)
+	})
+
+	it('openingTheMenuRefreshesTokenizedUrls', async () => {
+		// The listing minted at video start dies with its 300 s token: a
+		// learner opening CC five minutes in must be offered URLs minted
+		// now, not the ones the page loaded with.
+		const stale = {
+			language_code: 'en',
+			label: 'English',
+			url: '/api/method/lms.lms.api_media.get_media_caption?asset=MA-2026-00001&lang=en&pt=token-at-load',
+		}
+		const refreshed = {
+			...stale,
+			url: '/api/method/lms.lms.api_media.get_media_caption?asset=MA-2026-00001&lang=en&pt=token-refreshed',
+		}
+		const refreshedAgain = {
+			...stale,
+			url: '/api/method/lms.lms.api_media.get_media_caption?asset=MA-2026-00001&lang=en&pt=token-refreshed-again',
+		}
+		const otherLanguage = {
+			language_code: 'ta',
+			label: 'தமிழ்',
+			url: '/api/method/lms.lms.api_media.get_media_caption?asset=MA-2026-00001&lang=ta&pt=token-other',
+		}
+
+		captionFetch.responses = [
+			{ tracks: [stale] }, // the load at mount
+			{ tracks: [refreshed] }, // refresh on the first open
+			{ tracks: [refreshedAgain] }, // refresh on the reopen while on
+			{ tracks: [otherLanguage] }, // refresh that drops the language
+			{ status: 500 }, // refresh that fails outright
+		]
+		const player = mountPlayer()
+		wrapper = player
+		await flushPromises()
+		await flushPromises()
+		expect(captionFetch.calls).toHaveLength(1)
+
+		// Opening the menu re-fetches the listing before anything is chosen.
+		await player.get('[data-cc-toggle]').trigger('click')
+		await flushPromises()
+		expect(captionFetch.calls).toHaveLength(2)
+		const items = player.get('[data-cc-menu]').findAll('[role="menuitemradio"]')
+		expect(items.map((item) => item.text())).toEqual(['Off', 'English'])
+
+		// Selecting after the refresh carries the NEW tokenized URL.
+		await items[1].trigger('click')
+		expect(player.get('video track').attributes('src')).toBe(refreshed.url)
+		expect(player.get('video track').attributes('srclang')).toBe('en')
+
+		// Reopened while captions are on: the refresh keeps the selection
+		// and swaps the track to the newer URL in place.
+		await player.get('[data-cc-toggle]').trigger('click')
+		await flushPromises()
+		expect(captionFetch.calls).toHaveLength(3)
+		expect(
+			player
+				.get('[data-cc-menu]')
+				.findAll('[role="menuitemradio"]')[1]
+				.attributes('aria-checked')
+		).toBe('true')
+		expect(player.get('video track').attributes('src')).toBe(refreshedAgain.url)
+
+		// An outside pointer closes the menu before the next open.
+		document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+		await nextTick()
+		expect(player.find('[data-cc-menu]').exists()).toBe(false)
+
+		// A refresh that no longer lists the chosen language turns captions
+		// off rather than keeping a track the asset has dropped.
+		await player.get('[data-cc-toggle]').trigger('click')
+		await flushPromises()
+		expect(captionFetch.calls).toHaveLength(4)
+		expect(player.find('video track').exists()).toBe(false)
+		expect(
+			player
+				.get('[data-cc-menu]')
+				.findAll('[role="menuitemradio"]')[0]
+				.attributes('aria-checked')
+		).toBe('true')
+		expect(
+			player
+				.get('[data-cc-menu]')
+				.findAll('[role="menuitemradio"]')
+				.map((item) => item.text())
+		).toEqual(['Off', 'தமிழ்'])
+
+		// An outside pointer closes it before the failing open.
+		document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+		await nextTick()
+		expect(player.find('[data-cc-menu]').exists()).toBe(false)
+
+		// A FAILED refresh keeps the stale list: the button stays and the
+		// menu still opens with its entries, and choosing from it uses the
+		// last good URL rather than nothing.
+		await player.get('[data-cc-toggle]').trigger('click')
+		await flushPromises()
+		expect(captionFetch.calls).toHaveLength(5)
+		expect(player.find('[data-cc-toggle]').exists()).toBe(true)
+		const staleItems = player
+			.get('[data-cc-menu]')
+			.findAll('[role="menuitemradio"]')
+		expect(staleItems.map((item) => item.text())).toEqual(['Off', 'தமிழ்'])
+		await staleItems[1].trigger('click')
+		expect(player.get('video track').attributes('src')).toBe(otherLanguage.url)
 	})
 
 	it('emptyCaptionListFromAssetOmitsMenu', async () => {

@@ -26,6 +26,13 @@ export interface MediaCaptions {
 	 * endpoint error leaves no tracks (no menu) and never throws.
 	 */
 	load: () => Promise<void>
+	/**
+	 * Re-fetch the list so a menu opened late in the video gets URLs minted
+	 * now — the ones from `load` die with their 300 s token. A failed
+	 * refresh keeps the last-known tracks and the current selection (as
+	 * long as its language is still listed); stale entries beat no menu.
+	 */
+	refresh: () => Promise<void>
 }
 
 /**
@@ -80,8 +87,10 @@ export function useCaptions(asset: string | Ref<string>): MediaCaptions {
 	// Apply a load's outcome only while its asset is still the one shown: a
 	// quick A→B switch leaves A's load in flight, and a slower stale answer
 	// must never overwrite B's menu with A's languages.
+	const isCurrent = (name: string): boolean => name === toValue(asset)
+
 	const apply = (name: string, listing: MediaCaptionTrack[] | null): void => {
-		if (name !== toValue(asset)) return
+		if (!isCurrent(name)) return
 		tracks.value = listing ?? []
 	}
 
@@ -108,5 +117,26 @@ export function useCaptions(asset: string | Ref<string>): MediaCaptions {
 		}
 	}
 
-	return { tracks, active, select, load }
+	const refresh = async (): Promise<void> => {
+		const name = toValue(asset)
+		if (!name) return
+		try {
+			const listing = await fetchMediaCaptions(name)
+			if (!isCurrent(name)) return
+			tracks.value = listing
+			// The selection survives a refresh only while its language is
+			// still listed; a track the asset dropped turns captions off.
+			if (
+				active.value !== null &&
+				!listing.some((t) => t.language_code === active.value)
+			) {
+				active.value = null
+			}
+		} catch {
+			// Fail soft on the refresh: the learner keeps the last-known
+			// entries and the button — only the URLs may lag behind.
+		}
+	}
+
+	return { tracks, active, select, load, refresh }
 }
