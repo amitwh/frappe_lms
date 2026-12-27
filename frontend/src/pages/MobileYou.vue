@@ -80,6 +80,7 @@ import { usePageMeta } from 'frappe-ui'
 import { storeToRefs } from 'pinia'
 import { sessionStore } from '@/stores/session'
 import { usersStore } from '@/stores/user'
+import { useSettings } from '@/stores/settings'
 import { safeUrl } from '@/utils/safeUrl'
 import { setThemePreference, themePreference } from '@/utils/theme'
 import type { ThemePreference } from '@/utils/theme'
@@ -108,6 +109,7 @@ const router = useRouter()
 const { logout, brand } = sessionStore()
 const { isLoggedIn } = storeToRefs(sessionStore())
 const { userResource } = usersStore()
+const settingsStore = useSettings()
 
 const isSignedIn = computed(
 	() => isLoggedIn.value || Boolean(userResource.data)
@@ -167,8 +169,8 @@ const primaryLabels = computed(() =>
 
 // `hasRoute` separates a destination that is a route from one that is a URL an
 // admin typed; not every sidebar link points into the SPA.
-const groups = computed(() =>
-	buildYouRows({
+const groups = computed(() => {
+	const youGroups = buildYouRows({
 		sidebarLinks: sidebarLinks.value,
 		otherLinks: otherLinks.value,
 		primaryLabels: primaryLabels.value,
@@ -176,7 +178,22 @@ const groups = computed(() =>
 		unreadCount: unreadCount.value,
 		hasRoute: (name: string) => router.hasRoute(name),
 	})
-)
+	if (!isSignedIn.value) return youGroups
+	return [
+		{
+			key: 'Search',
+			rows: [
+				{
+					key: 'search',
+					label: 'Search',
+					icon: 'lucide-search',
+					action: 'commandPalette',
+				},
+			],
+		},
+		...youGroups,
+	]
+})
 
 // Asked for here, not only by MobileLayout, so a cold deep link with no bar
 // mounted above still fills the Pages group. Keyed on the viewer, so arriving
@@ -239,7 +256,8 @@ const chooseColourMode = (mode: string): void => {
 }
 
 const activate = (action: string): void => {
-	if (action === 'notifications') toggleNotifications()
+	if (action === 'commandPalette') settingsStore.isCommandPaletteOpen = true
+	else if (action === 'notifications') toggleNotifications()
 	else if (action === COLOUR_MODE_ACTION) showColourMode.value = true
 	else if (action === 'logout') logout.submit()
 }

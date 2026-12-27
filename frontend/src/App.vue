@@ -12,6 +12,7 @@
 				:besideHelp="helpPanelOpen"
 			/>
 			<InstallPrompt v-if="isMobile && !settings.data?.disable_pwa" />
+			<CommandPalette v-model="settingsStore.isCommandPaletteOpen" />
 			<Dialogs />
 		</FrappeUIProvider>
 	</ConfigProvider>
@@ -31,10 +32,12 @@ import NoSidebarLayout from './components/Layouts/NoSidebarLayout.vue'
 import InstallPrompt from './components/InstallPrompt.vue'
 import NotificationPanel from '@/components/Notifications/NotificationPanel.vue'
 import ContinueCoursePanel from '@/components/ContinueCoursePanel.vue'
+import CommandPalette from '@/components/CommandPalette/CommandPalette.vue'
 import { showHelpModal } from '@framework/ui/components/Onboarding/index'
 import { seesOnboarding } from '@/utils/onboarding'
 import { usersStore } from '@/stores/user'
 import { useDialogLayering } from '@/composables/dialogLayering'
+import { useCommandPaletteShortcut } from '@/composables/useCommandPaletteShortcut'
 
 const { isMobile } = useScreenSize()
 const route = useRoute()
@@ -63,7 +66,9 @@ const helpPanelOpen = computed(
 // always first in <body> however late it opens. Order the overlays by when they
 // were opened instead, and make the covered ones inert.
 useDialogLayering()
-const { settings } = useSettings()
+const settingsStore = useSettings()
+const { settings } = settingsStore
+useCommandPaletteShortcut()
 
 // Derive the layout from the current route, not a navigation guard. Flipping it
 // in beforeEach swaps the layout the instant a navigation starts (before a lazy

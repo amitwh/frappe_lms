@@ -5,7 +5,7 @@
 				<h1 class="text-2xl-bold text-ink-gray-9">
 					{{ __('Hey, {0}').format(user.data?.full_name ?? '') }} 👋
 				</h1>
-				<div>
+				<div class="flex items-center gap-1">
 					<button
 						v-if="!isAdmin"
 						type="button"
@@ -21,6 +21,15 @@
 						<span class="text-ink-gray-9">
 							{{ streakInfo.data?.current_streak }}
 						</span>
+					</button>
+					<button
+						v-if="isMobile && user.data"
+						type="button"
+						@click="openCommandPalette"
+						:aria-label="__('Search')"
+						class="inline-flex size-11 items-center justify-center rounded-5 text-ink-gray-7 transition-colors hover:bg-surface-gray-2 hover:text-ink-gray-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-5"
+					>
+						<span class="lucide-search size-5" aria-hidden="true" />
 					</button>
 				</div>
 			</div>
@@ -52,12 +61,19 @@
 import { computed, inject, onMounted, ref } from 'vue'
 import { call, createResource, LoadingIndicator, usePageMeta } from 'frappe-ui'
 import { sessionStore } from '@/stores/session'
+import { useSettings } from '@/stores/settings'
+import { useScreenSize } from '@/utils/composables'
 import StudentHome from '@/pages/Home/StudentHome.vue'
 import AdminHome from '@/pages/Home/AdminHome.vue'
 import Streak from '@/pages/Home/Streak.vue'
 
 const user = inject<any>('$user')
 const { brand } = sessionStore()
+const { isMobile } = useScreenSize()
+const settingsStore = useSettings()
+const openCommandPalette = () => {
+	settingsStore.isCommandPaletteOpen = true
+}
 const evalCount = ref(0)
 const currentTab = ref<'student' | 'instructor'>('student')
 const showStreakModal = ref(false)

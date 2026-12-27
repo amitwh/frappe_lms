@@ -218,7 +218,6 @@
 			:content="trialFeedbackContent()"
 		/>
 	</Sidebar>
-	<CommandPalette v-model="settingsStore.isCommandPaletteOpen" />
 </template>
 
 <script setup>
@@ -276,7 +275,6 @@ import { trialFeedbackContent } from '@/utils/trialFeedback'
 import { isV1CloudAdmin } from '@/composables/cloudSettings'
 import SidebarLink from '@/components/Sidebar/SidebarLink.vue'
 import SidebarCollapseButton from '@/components/Sidebar/SidebarCollapseButton.vue'
-import CommandPalette from '@/components/CommandPalette/CommandPalette.vue'
 import { pushSettingsHash } from '@/composables/useSettingsHash'
 import {
 	loadUnreadCount,
@@ -329,7 +327,6 @@ const iconProps = {
 
 onMounted(() => {
 	setUpOnboarding()
-	addKeyboardShortcut()
 	updateSidebarLinks()
 	loadUnreadCount()
 	socket.on('publish_lms_notifications', () => {
@@ -344,26 +341,6 @@ watch(unreadCount, () => updateUnreadCount())
 const sidebarRows = computed(() =>
 	buildSidebarRows(sidebarLinks.value ?? [], sidebarSettings.data)
 )
-
-const onKeyboardShortcut = (e) => {
-	if (
-		e.key === 'k' &&
-		(e.ctrlKey || e.metaKey) &&
-		!e.repeat &&
-		!e.target.classList.contains('ProseMirror')
-	) {
-		toggleCommandPalette()
-		e.preventDefault()
-	}
-}
-
-const addKeyboardShortcut = () => {
-	window.addEventListener('keydown', onKeyboardShortcut)
-}
-
-const toggleCommandPalette = () => {
-	settingsStore.isCommandPaletteOpen = !settingsStore.isCommandPaletteOpen
-}
 
 const updateUnreadCount = () => {
 	sidebarLinks.value?.forEach((link) => {
@@ -668,7 +645,6 @@ const profileIsComplete = computed(() => {
 
 onUnmounted(() => {
 	socket.off('publish_lms_notifications')
-	window.removeEventListener('keydown', onKeyboardShortcut)
 })
 </script>
 

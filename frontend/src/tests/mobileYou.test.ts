@@ -31,6 +31,7 @@ const {
 	loadUnreadCount,
 	otherLinks,
 	setThemePreference,
+	settingsState,
 	sidebarLinks,
 	themePreference,
 	toggleNotifications,
@@ -46,6 +47,7 @@ const {
 	loadUnreadCount: vi.fn(),
 	otherLinks: { value: [] as unknown[] },
 	setThemePreference: vi.fn(),
+	settingsState: { isCommandPaletteOpen: false },
 	sidebarLinks: { value: [] as unknown[] },
 	themePreference: { value: 'system' },
 	toggleNotifications: vi.fn(),
@@ -68,6 +70,10 @@ vi.mock('@/stores/session', () => ({
 }))
 
 vi.mock('@/stores/user', () => ({ usersStore: () => ({ userResource }) }))
+
+vi.mock('@/stores/settings', () => ({
+	useSettings: () => settingsState,
+}))
 
 vi.mock('@/stores/mobileNavLinks', () => ({
 	ensureMobileNavLinks,
@@ -134,6 +140,7 @@ const rowLabelled = (
 beforeEach(() => {
 	vi.clearAllMocks()
 	isLoggedIn.value = true
+	settingsState.isCommandPaletteOpen = false
 	unreadCount.value = 0
 	sidebarLinks.value = [...SIDEBAR]
 	otherLinks.value = [...OTHER]
@@ -179,6 +186,17 @@ describe('what the page shows', () => {
 		expect(rowLabelled(wrapper, 'Settings')).toBeUndefined()
 		expect(rowLabelled(wrapper, 'Colour mode')).toBeDefined()
 	})
+
+	it('shows a Search row that opens the command palette', async () => {
+		const { wrapper } = await openYou()
+		const search = rowLabelled(wrapper, 'Search')
+		expect(search).toBeDefined()
+		expect(search?.find('.lucide-search').exists()).toBe(true)
+
+		await search?.trigger('click')
+
+		expect(settingsState.isCommandPaletteOpen).toBe(true)
+	})
 })
 
 describe('a signed-out visitor who types the URL', () => {
@@ -188,6 +206,14 @@ describe('a signed-out visitor who types the URL', () => {
 		const { wrapper } = await openYou()
 		expect(wrapper.find('[data-testid="you-signed-out"]').exists()).toBe(true)
 		expect(wrapper.text()).not.toContain('Log out')
+	})
+
+	it('is not offered the Search row', async () => {
+		isLoggedIn.value = false
+		userResource.data = null
+		const { wrapper } = await openYou()
+		expect(rowLabelled(wrapper, 'Search')).toBeUndefined()
+		expect(settingsState.isCommandPaletteOpen).toBe(false)
 	})
 })
 

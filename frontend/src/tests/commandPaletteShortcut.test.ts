@@ -1,13 +1,18 @@
 /**
- * Held Ctrl/⌘+K auto-repeats the keydown. Each repeat used to re-toggle the
- * palette, so a held shortcut opened it then closed it before key-up.
+ * The Ctrl/⌘+K command palette shortcut.
+ *
+ * The handler lives in a composable mounted once by App.vue, not in the
+ * sidebar: a phone has no sidebar, so the shortcut has to work without one.
+ * Held Ctrl/⌘+K auto-repeats the keydown, which used to re-toggle the palette,
+ * so a held shortcut opened it then closed it before key-up.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
-const { resource } = vi.hoisted(() => ({
-	resource: () => ({
+vi.mock('frappe-ui', () => ({
+	createResource: () => ({
 		data: null,
 		loading: false,
 		promise: Promise.resolve(),
@@ -16,88 +21,29 @@ const { resource } = vi.hoisted(() => ({
 	}),
 }))
 
-vi.mock('frappe-ui', () => ({
-	createResource: resource,
-	createListResource: resource,
-	ScrollArea: { template: `<div><slot /></div>` },
-	call: vi.fn(),
-	Tooltip: { template: `<div><slot /></div>` },
-	Sidebar: { template: `<nav><slot /></nav>` },
-	SidebarCard: { template: `<div />` },
-	sidebarCollapsedKey: Symbol('sidebarCollapsed'),
-	sidebarToggleKey: Symbol('sidebarToggle'),
-	SidebarItem: { template: `<div />` },
-	SidebarSection: { template: `<div><slot /></div>` },
-}))
-
-vi.mock('@framework/ui/components/TrialBanner/index', () => ({
-	TrialBanner: { template: `<div />` },
-}))
-
-vi.mock('@framework/ui/components/Onboarding/index', () => ({
-	HelpModal: { template: `<div />` },
-	GettingStartedBanner: { template: `<div />` },
-	IntermediateStepModal: { template: `<div />` },
-	useOnboarding: () => ({
-		setUp: vi.fn(),
-		isOnboardingStepsCompleted: false,
-	}),
-	showHelpModal: { value: false },
-	minimize: { value: false },
-}))
-
-vi.mock('@framework/ui/telemetry/index', () => ({
-	useTelemetry: () => ({ capture: vi.fn() }),
-}))
-
-vi.mock('vue-router', () => ({
-	useRouter: () => ({ push: vi.fn() }),
-}))
-
-vi.mock('@/stores/session', () => ({
-	sessionStore: () => ({ user: 'raiza@example.com' }),
-}))
-
-vi.mock('@/utils', () => ({ getSidebarLinks: () => [] }))
-vi.mock('@/utils/sidebarRows', () => ({ buildSidebarRows: () => [] }))
-vi.mock('@/utils/openExternal', () => ({ openExternal: vi.fn() }))
-vi.mock('@/composables/useSettingsHash', () => ({ pushSettingsHash: vi.fn() }))
-vi.mock('@/composables/useFormRoute', () => ({ openFormRoute: vi.fn() }))
-
-vi.mock('@/components/Icons/InviteIcon.vue', () => ({
-	default: { template: `<div />` },
-}))
-vi.mock('@/components/Icons/LMSLogo.vue', () => ({
-	default: { template: `<div />` },
-}))
-vi.mock('@/components/Sidebar/UserDropdown.vue', () => ({
-	default: { template: `<div />` },
-}))
-vi.mock('@/components/Modals/PageModal.vue', () => ({
-	default: { template: `<div />` },
-}))
-vi.mock('@/components/Sidebar/SidebarLink.vue', () => ({
-	default: { template: `<div />` },
-}))
-vi.mock('@/components/CommandPalette/CommandPalette.vue', () => ({
-	default: { props: ['modelValue'], template: `<div />` },
-}))
-
-vi.stubGlobal('__', (message: string) => message)
-
 import { useSettings } from '@/stores/settings'
-import AppSidebar from '@/components/Sidebar/AppSidebar.vue'
+import { useCommandPaletteShortcut } from '@/composables/useCommandPaletteShortcut'
 
-function press(init: KeyboardEventInit = {}) {
-	document.body.dispatchEvent(
-		new KeyboardEvent('keydown', {
-			key: 'k',
-			ctrlKey: true,
-			bubbles: true,
-			cancelable: true,
-			...init,
-		})
-	)
+const Harness = defineComponent({
+	setup() {
+		useCommandPaletteShortcut()
+		return () => h('div')
+	},
+})
+
+function press(
+	target: EventTarget = document.body,
+	init: KeyboardEventInit = {}
+) {
+	const event = new KeyboardEvent('keydown', {
+		key: 'k',
+		ctrlKey: true,
+		bubbles: true,
+		cancelable: true,
+		...init,
+	})
+	target.dispatchEvent(event)
+	return event
 }
 
 let wrapper: VueWrapper | undefined
@@ -112,22 +58,37 @@ afterEach(() => {
 })
 
 function build() {
-	wrapper = mount(AppSidebar, {
-		global: {
-			provide: { $socket: { on: vi.fn(), off: vi.fn() } },
-			mocks: { __: (globalThis as any).__ },
-			stubs: { 'router-link': { template: `<a><slot /></a>` } },
-		},
-	})
+	wrapper = mount(Harness)
 	return wrapper
 }
 
 describe('the command palette shortcut', () => {
-	it('opens on Ctrl+K', () => {
+	it('toggles the palette on Ctrl+K', () => {
 		build()
 		const settings = useSettings()
 
+		const event = press()
+		expect(settings.isCommandPaletteOpen).toBe(true)
+		expect(event.defaultPrevented).toBe(true)
+
 		press()
+		expect(settings.isCommandPaletteOpen).toBe(false)
+	})
+
+	it('opens on Cmd+K', () => {
+		build()
+		const settings = useSettings()
+
+		press(document.body, { ctrlKey: false, metaKey: true })
+
+		expect(settings.isCommandPaletteOpen).toBe(true)
+	})
+
+	it('handles a target that is not an Element', () => {
+		build()
+		const settings = useSettings()
+
+		press(document)
 
 		expect(settings.isCommandPaletteOpen).toBe(true)
 	})
@@ -137,8 +98,33 @@ describe('the command palette shortcut', () => {
 		const settings = useSettings()
 
 		press()
-		press({ repeat: true })
+		press(document.body, { repeat: true })
 
 		expect(settings.isCommandPaletteOpen).toBe(true)
+	})
+
+	it('ignores a keydown targeting a ProseMirror editor', () => {
+		build()
+		const settings = useSettings()
+		const editor = document.createElement('div')
+		editor.className = 'ProseMirror'
+		document.body.appendChild(editor)
+
+		const event = press(editor)
+
+		expect(settings.isCommandPaletteOpen).toBe(false)
+		expect(event.defaultPrevented).toBe(false)
+		editor.remove()
+	})
+
+	it('removes the listener on unmount', () => {
+		const mounted = build()
+		const settings = useSettings()
+		mounted.unmount()
+		wrapper = undefined
+
+		press()
+
+		expect(settings.isCommandPaletteOpen).toBe(false)
 	})
 })
