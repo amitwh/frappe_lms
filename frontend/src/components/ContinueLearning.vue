@@ -1,14 +1,12 @@
 <template>
 	<div v-if="rows.length">
-		<h2 class="font-semibold text-md mb-3 text-ink-gray-9">
-			{{ __('Continue learning') }}
-		</h2>
+		<SectionHeader :title="__('Continue learning')" />
 		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
 			<button
 				v-for="row in rows"
 				:key="row.course"
 				type="button"
-				class="border rounded-5 hover:border-outline-gray-3 p-3 text-start bg-surface-elevation-1"
+				class="flex h-full flex-col border rounded-5 hover:border-outline-gray-3 p-4 text-start bg-surface-elevation-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-5"
 				@click="open(row)"
 			>
 				<img
@@ -26,7 +24,9 @@
 						aria-hidden="true"
 					/>
 				</div>
-				<div class="font-semibold text-ink-gray-9 leading-5 my-2 line-clamp-2">
+				<div
+					class="font-semibold text-ink-gray-9 leading-5 my-2 line-clamp-2 min-h-10"
+				>
 					{{ row.title }}
 				</div>
 				<ProgressBar :progress="row.progress" :label="__('Course progress')" />
@@ -53,6 +53,7 @@ import { createResource } from 'frappe-ui'
 import { useRouter } from 'vue-router'
 import { safeUrl } from '@/utils/safeUrl'
 import ProgressBar from '@/components/ProgressBar.vue'
+import SectionHeader from '@/components/SectionHeader.vue'
 import type { Resource } from '@/types'
 
 type ContinueLearningRow = {

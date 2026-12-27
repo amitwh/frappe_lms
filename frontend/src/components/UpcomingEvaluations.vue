@@ -36,12 +36,12 @@
 		/>
 		<div v-if="upcoming_evals.data?.length">
 			<div
-				class="grid gap-4"
+				class="grid gap-5"
 				:class="forHome ? 'grid-cols-1 md:grid-cols-4' : 'grid-cols-1'"
 			>
 				<div v-for="evl in upcoming_evals.data" :key="evl.name">
 					<div
-						class="border hover:border-outline-gray-3 text-ink-gray-7 rounded-5 p-3"
+						class="rounded-5 border bg-surface-elevation-1 p-4 text-ink-gray-7 transition-colors hover:border-outline-gray-3"
 					>
 						<div class="flex justify-between mb-3">
 							<span class="font-semibold text-ink-gray-9 leading-5">
