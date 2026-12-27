@@ -95,7 +95,7 @@
 					</div>
 					<p
 						v-if="course.data.short_introduction"
-						class="text-ink-gray-7 leading-6"
+						class="text-base leading-7 max-w-prose text-ink-gray-7"
 					>
 						{{ course.data.short_introduction }}
 					</p>
@@ -142,7 +142,7 @@
 					</h2>
 					<div
 						v-safe-html:rich="course.data.description"
-						class="ProseMirror prose prose-sm max-w-none !whitespace-normal prose-table:table-fixed prose-td:p-2 prose-th:p-2 prose-td:border prose-th:border prose-td:border-outline-gray-2 prose-th:border-outline-gray-2 prose-td:relative prose-th:relative prose-th:bg-surface-gray-2"
+						class="ProseMirror prose prose-base lms-readable-prose max-w-none !whitespace-normal prose-table:table-fixed prose-td:p-2 prose-th:p-2 prose-td:border prose-th:border prose-td:border-outline-gray-2 prose-th:border-outline-gray-2 prose-td:relative prose-th:relative prose-th:bg-surface-gray-2"
 					/>
 				</section>
 

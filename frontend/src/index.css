@@ -97,6 +97,13 @@ main#main-content {
 	--tw-prose-bullets: var(--ink-gray-4);
 }
 
+/* Long-form reading surfaces: body copy at 16px otherwise runs the full column
+   width and makes lines too long to track. Cap the measure on text elements
+   while media, tables and code keep the column's full width. */
+.lms-readable-prose :where(p, li, blockquote) {
+	max-width: 70ch;
+}
+
 /* frappe-ui hides a hovered row's dividers so its hover surface floats free,
    but only draws that surface from `sm` on a hover-capable pointer. Elsewhere
    (a tapped row on a phone stays :hover) keep the dividers. */
