@@ -1,5 +1,7 @@
 <template>
-	<div class="border-2 rounded-5 min-w-80 max-w-sm">
+	<div
+		class="rounded-5 border bg-surface-elevation-1 min-w-80 max-w-sm overflow-hidden"
+	>
 		<VideoPreview
 			:video-link="course.data?.video_link"
 			:fallback-image="course.data?.image"

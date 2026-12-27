@@ -1,6 +1,6 @@
 <template>
 	<div
-		class="relative isolate flex flex-col border hover:border-outline-gray-3 rounded-5 p-4 h-full"
+		class="relative isolate flex h-full flex-col border rounded-5 hover:border-outline-gray-3 bg-surface-elevation-1 p-4 transition-colors"
 		style="min-height: 150px"
 	>
 		<div class="text-lg-semibold leading-5 mb-2 text-ink-gray-9">
@@ -26,7 +26,7 @@
 			class="self-start"
 			:label="__('Sold Out')"
 		/>
-		<div class="short-introduction text-sm text-ink-gray-7">
+		<div class="short-introduction text-p-sm text-ink-gray-7">
 			{{ batch.description }}
 		</div>
 		<div v-if="batch.amount" class="font-semibold text-ink-gray-9 mb-4">

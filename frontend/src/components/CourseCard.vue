@@ -1,11 +1,11 @@
 <template>
 	<div
 		v-if="course.title"
-		class="relative isolate flex flex-col h-full rounded-5 overflow-auto text-ink-gray-9 bg-surface-elevation-1"
+		class="relative isolate flex flex-col h-full rounded-5 overflow-hidden border bg-surface-elevation-1 text-ink-gray-9 transition-colors hover:border-outline-gray-3"
 		style="min-height: 350px"
 	>
 		<div
-			class="w-[100%] h-[168px] bg-cover bg-center bg-no-repeat border-t border-x rounded-t-5"
+			class="w-[100%] h-[168px] bg-cover bg-center bg-no-repeat"
 			:style="
 				course.image
 					? { backgroundImage: `url('${encodeURI(course.image)}')` }
@@ -47,7 +47,7 @@
 				<CardLink :to="to" :external="external">{{ course.title }}</CardLink>
 			</div>
 		</div>
-		<div class="flex flex-col flex-auto p-4 border-x-2 border-b-2 rounded-b-5">
+		<div class="flex flex-col flex-auto p-4">
 			<div class="flex items-center justify-between mb-2">
 				<div v-if="course.lessons">
 					<Tooltip :text="__('Lessons')">
@@ -111,7 +111,7 @@
 				<CardLink :to="to" :external="external">{{ course.title }}</CardLink>
 			</div>
 
-			<div class="short-introduction text-sm">
+			<div class="short-introduction text-p-sm text-ink-gray-7">
 				{{ course.short_introduction }}
 			</div>
 
