@@ -5,14 +5,17 @@ from datetime import datetime, time
 from unittest.mock import patch
 
 import frappe
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, add_to_date, get_url, now_datetime, nowdate
 
 from lms.lms.permissions import whatsapp_message_query_conditions
 from lms.lms.test_helpers import BaseTestUtils
 from lms.lms.whatsapp import (
+	NOTICE_MAX_CHARS,
 	flush_outbox,
+	get_course_messages,
 	preview_notice,
 	queue_session_reminders,
+	retry_message,
 	send_notice,
 	send_sign_in_link,
 	whatsapp_recipient,
@@ -139,6 +142,187 @@ class TestWhatsApp(BaseTestUtils):
 		self.assertEqual(result["recipients"], 1)
 		self.assertEqual(result["skipped"], {"the account is off": 1, "they opted out": 1})
 		self.assertFalse(frappe.db.exists("LMS WhatsApp Message", {"course": self.course}))
+
+	def test_the_preview_carries_the_title_link_footer_and_character_limit(self):
+		self._as(self.instructor)
+		with patch("lms.lms.whatsapp.channel_enabled", return_value=True):
+			result = preview_notice(self.course)
+
+		course_title = frappe.db.get_value("LMS Course", self.course, "title")
+		link = f"{get_url().rstrip('/')}/lms/courses/{self.course}"
+		self.assertEqual(result["course_title"], course_title)
+		self.assertEqual(result["course_link"], link)
+		self.assertIn(course_title, result["footer"])
+		self.assertIn("Reply STOP", result["footer"])
+		self.assertEqual(result["max_chars"], NOTICE_MAX_CHARS)
+		# The link the preview shows is the one a sent notice carries.
+		with patch("lms.lms.whatsapp.channel_enabled", return_value=True):
+			send_notice(self.course, "The room changed.", include_link=1)
+		body = frappe.db.get_value(
+			"LMS WhatsApp Message",
+			{"course": self.course, "member": self.learner, "kind": "Notice"},
+			"body",
+		)
+		self.assertIn(link, body)
+		self.assertIn(result["footer"], body)
+
+	def _message_row(self, **values):
+		row = {
+			"doctype": "LMS WhatsApp Message",
+			"member": self.learner,
+			"member_name": "Wa Learner",
+			"phone": self.phone,
+			"kind": "Notice",
+			"course": self.course,
+			"channel": "WhatsApp",
+			"body": "Secret notice body",
+			"status": "Queued",
+		}
+		row.update(values)
+		return frappe.get_doc(row).insert(ignore_permissions=True)
+
+	def test_course_messages_are_refused_to_a_learner(self):
+		self._as(self.learner)
+		with self.assertRaises(frappe.PermissionError):
+			get_course_messages(self.course)
+
+	def test_course_messages_summarise_counts_and_recent_rows_without_body(self):
+		self._message_row(status="Queued", body="queued body")
+		self._message_row(status="Sent", sent_on=now_datetime(), body="sent body")
+		self._message_row(status="Failed", attempts=3, error="gateway down", body="failed body")
+		self._message_row(status="Not sent", error="they opted out", body="skipped body")
+		self._message_row(
+			status="Sent",
+			channel="Email",
+			kind="Session reminder",
+			body="email body",
+		)
+		other_course = self._create_course(
+			f"WhatsApp Other {self.instructor}", instructor=self.instructor
+		).name
+		self._message_row(course=other_course, status="Sent")
+
+		self._as(self.instructor)
+		with patch("lms.lms.whatsapp.channel_enabled", return_value=True):
+			result = get_course_messages(self.course)
+
+		self.assertEqual(
+			result["summary"],
+			{"queued": 1, "sent": 2, "failed": 1, "not_sent": 1},
+		)
+		self.assertTrue(result["channel_enabled"])
+		messages = result["messages"]
+		self.assertEqual(len(messages), 5)
+		for message in messages:
+			self.assertNotIn("body", message)
+		self.assertEqual(
+			set(messages[0].keys()),
+			{
+				"name",
+				"member",
+				"member_name",
+				"kind",
+				"channel",
+				"status",
+				"attempts",
+				"error",
+				"created",
+				"sent_on",
+				"session_date",
+			},
+		)
+		statuses = {message["status"] for message in messages}
+		self.assertEqual(statuses, {"Queued", "Sent", "Failed", "Not sent"})
+		self.assertEqual({message["channel"] for message in messages}, {"WhatsApp", "Email"})
+
+	def test_course_messages_limit_is_clamped(self):
+		for _ in range(3):
+			self._message_row()
+		self._as(self.instructor)
+		with patch("lms.lms.whatsapp.channel_enabled", return_value=True):
+			self.assertEqual(len(get_course_messages(self.course, limit=2)["messages"]), 2)
+			self.assertEqual(len(get_course_messages(self.course, limit=0)["messages"]), 1)
+			self.assertEqual(len(get_course_messages(self.course, limit=999)["messages"]), 3)
+
+	def test_course_instructor_may_read_course_messages(self):
+		helper = self._create_user(
+			f"wa-helper-{frappe.generate_hash(length=8).lower()}@example.com",
+			"Wa",
+			"Helper",
+			["Course Creator"],
+		).name
+		course = self._create_course(f"WhatsApp Taught {helper}", instructor=helper).name
+		self._as(helper)
+		with patch("lms.lms.whatsapp.channel_enabled", return_value=True):
+			result = get_course_messages(course)
+		self.assertEqual(result["messages"], [])
+		self.assertEqual(result["summary"], {"queued": 0, "sent": 0, "failed": 0, "not_sent": 0})
+
+	def test_a_failed_whatsapp_message_can_be_retried(self):
+		row = self._message_row(
+			status="Failed",
+			attempts=3,
+			error="gateway down",
+			next_attempt_at=add_to_date(now_datetime(), minutes=10),
+		)
+		self._as(self.instructor)
+		result = retry_message(row.name)
+
+		self.assertEqual(result, {"name": row.name, "status": "Queued"})
+		stored = frappe.db.get_value(
+			"LMS WhatsApp Message",
+			row.name,
+			["status", "attempts", "error", "next_attempt_at"],
+			as_dict=True,
+		)
+		self.assertEqual(stored.status, "Queued")
+		self.assertEqual(stored.attempts, 0)
+		self.assertEqual(stored.error, "")
+		self.assertIsNone(stored.next_attempt_at)
+		logs = frappe.get_all(
+			"Activity Log",
+			filters={"user": self.instructor, "subject": ("like", "%WhatsApp message retried%")},
+			fields=["subject"],
+		)
+		self.assertEqual(len(logs), 1)
+		self.assertIn(self.learner, logs[0].subject)
+		self.assertIn(self.course, logs[0].subject)
+		self.assertNotIn("Secret notice body", logs[0].subject)
+
+	def test_only_failed_whatsapp_rows_are_retried(self):
+		sent = self._message_row(status="Sent")
+		not_sent = self._message_row(status="Not sent", error="they opted out")
+		email = self._message_row(status="Failed", channel="Email", error="mail refused")
+		queued = self._message_row(status="Queued")
+		self._as(self.instructor)
+		for row in (sent, not_sent, email, queued):
+			with self.assertRaises(frappe.ValidationError) as context:
+				retry_message(row.name)
+			self.assertIn("Only failed WhatsApp messages", str(context.exception))
+		# Refused attempts leave the rows exactly as they were.
+		self.assertEqual(frappe.db.get_value("LMS WhatsApp Message", sent.name, "status"), "Sent")
+		self.assertEqual(frappe.db.get_value("LMS WhatsApp Message", not_sent.name, "status"), "Not sent")
+		self.assertEqual(frappe.db.get_value("LMS WhatsApp Message", email.name, "status"), "Failed")
+		self.assertEqual(frappe.db.get_value("LMS WhatsApp Message", queued.name, "status"), "Queued")
+
+	def test_retry_is_refused_to_a_non_modifier_and_for_a_missing_row(self):
+		row = self._message_row(status="Failed", error="gateway down")
+		self._as(self.learner)
+		with self.assertRaises(frappe.PermissionError):
+			retry_message(row.name)
+		self._as(self.instructor)
+		with self.assertRaises(frappe.ValidationError):
+			retry_message("no-such-message")
+		self.assertEqual(frappe.db.get_value("LMS WhatsApp Message", row.name, "status"), "Failed")
+
+	def test_a_failed_test_message_without_a_course_is_staff_only(self):
+		row = self._message_row(kind="Test", course=None, status="Failed", error="gateway down")
+		self._as(self.learner)
+		with self.assertRaises(frappe.PermissionError):
+			retry_message(row.name)
+		self._as(self.instructor)
+		self.assertEqual(retry_message(row.name)["status"], "Queued")
+		self.assertEqual(frappe.db.get_value("LMS WhatsApp Message", row.name, "status"), "Queued")
 
 	def test_a_notice_queues_one_row_per_eligible_learner(self):
 		self._as(self.instructor)

@@ -167,8 +167,10 @@ import {
 	resendInvitation,
 	roleBadge,
 	setActive,
+	setWhatsappOptOut,
 	signedInLabel,
 	statusBadges,
+	whatsappPaused,
 	whatsappReady,
 } from '@/components/Settings/Organisation/organisation'
 import type { OrgMemberRow } from '@/components/Settings/Organisation/organisation'
@@ -415,6 +417,30 @@ const sendSignInLinkOverWhatsApp = async (row: OrgMemberRow) => {
 	}
 }
 
+const toggleWhatsappOptOut = async (row: OrgMemberRow) => {
+	if (pending.has(row.member)) return
+	pending.add(row.member)
+	const optOut = !whatsappPaused(row)
+	try {
+		await setWhatsappOptOut(row.organisation, row.member, optOut)
+		toast.success(
+			optOut
+				? __('WhatsApp messages paused for {0}').format(row.member_name)
+				: __('WhatsApp messages resumed for {0}').format(row.member_name)
+		)
+		await load()
+	} catch (error) {
+		toast.error(
+			orgMemberError(
+				error as FrappeResourceError,
+				__('Could not update the member')
+			)
+		)
+	} finally {
+		pending.delete(row.member)
+	}
+}
+
 const resendInvite = async (row: OrgMemberRow) => {
 	if (pending.has(row.member)) return
 	pending.add(row.member)
@@ -556,7 +582,16 @@ const columns = computed<SettingsListColumn[]>(() => {
 					icon: 'lucide-message-circle',
 					onClick: () => askWhatsapp(row),
 				},
-				...(whatsappReady(row)
+				{
+					label: whatsappPaused(row)
+						? __('Resume WhatsApp messages')
+						: __('Pause WhatsApp messages'),
+					icon: whatsappPaused(row)
+						? 'lucide-message-circle'
+						: 'lucide-message-circle-off',
+					onClick: () => toggleWhatsappOptOut(row),
+				},
+				...(whatsappReady(row) && !whatsappPaused(row)
 					? [
 							{
 								label: __('Send sign-in link by the app'),

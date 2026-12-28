@@ -19,6 +19,7 @@ from lms.lms.organisation_members import (
 	resend_member_invitation,
 	set_organisation_member_active,
 	set_organisation_member_phone,
+	set_organisation_member_whatsapp_opt_out,
 )
 from lms.lms.test_helpers import BaseTestUtils
 
@@ -143,6 +144,17 @@ class TestOrganisationMembersApi(BaseTestUtils):
 		frappe.db.set_value("User", self.existing, "mobile_no", "not-a-number")
 		row = self._row(get_organisation_members()["members"], self.existing)
 		self.assertIsNone(row["mobile_no"])
+
+	def test_rows_carry_the_members_whatsapp_opt_out_flag(self):
+		self._as(self.admin)
+		self.addCleanup(frappe.db.set_value, "User", self.existing, "whatsapp_opt_out", 0)
+		frappe.db.set_value("User", self.existing, "whatsapp_opt_out", 0)
+		row = self._row(get_organisation_members()["members"], self.existing)
+		self.assertFalse(row["whatsapp_opt_out"])
+
+		frappe.db.set_value("User", self.existing, "whatsapp_opt_out", 1)
+		row = self._row(get_organisation_members()["members"], self.existing)
+		self.assertTrue(row["whatsapp_opt_out"])
 
 	def test_a_moderator_sees_every_organisation(self):
 		self._as(self.moderator)
@@ -507,6 +519,80 @@ class TestOrganisationMembersApi(BaseTestUtils):
 			set_organisation_member_phone(organisation=self.org_a, member=self.outsider, phone="9876543210")
 		self.assertIn("No membership row", str(context.exception))
 		self.assertIsNone(frappe.db.get_value("User", self.outsider, "mobile_no"))
+
+	# Pausing WhatsApp messages
+	# -------------------------
+
+	def test_an_admin_pauses_and_resumes_whatsapp_messages(self):
+		self.addCleanup(frappe.db.set_value, "User", self.existing, "whatsapp_opt_out", 0)
+		self._as(self.admin)
+		result = set_organisation_member_whatsapp_opt_out(
+			organisation=self.org_a, member=self.existing, opt_out=True
+		)
+		self.assertEqual(result, {"member": self.existing, "whatsapp_opt_out": True})
+		self.assertEqual(frappe.db.get_value("User", self.existing, "whatsapp_opt_out"), 1)
+		logs = frappe.get_all(
+			"Activity Log",
+			filters={
+				"user": self.admin,
+				"subject": ("like", f"%WhatsApp messages paused for {self.existing}%"),
+			},
+		)
+		self.assertEqual(len(logs), 1)
+
+		result = set_organisation_member_whatsapp_opt_out(
+			organisation=self.org_a, member=self.existing, opt_out=False
+		)
+		self.assertEqual(result, {"member": self.existing, "whatsapp_opt_out": False})
+		self.assertEqual(frappe.db.get_value("User", self.existing, "whatsapp_opt_out"), 0)
+		logs = frappe.get_all(
+			"Activity Log",
+			filters={
+				"user": self.admin,
+				"subject": ("like", f"%WhatsApp messages resumed for {self.existing}%"),
+			},
+		)
+		self.assertEqual(len(logs), 1)
+
+	def test_a_moderator_pauses_whatsapp_messages(self):
+		self.addCleanup(frappe.db.set_value, "User", self.existing, "whatsapp_opt_out", 0)
+		self._as(self.moderator)
+		result = set_organisation_member_whatsapp_opt_out(
+			organisation=self.org_a, member=self.existing, opt_out=True
+		)
+		self.assertTrue(result["whatsapp_opt_out"])
+		self.assertEqual(frappe.db.get_value("User", self.existing, "whatsapp_opt_out"), 1)
+
+	def test_whatsapp_opt_out_is_refused_to_supervisor_other_admin_and_learner(self):
+		self.addCleanup(frappe.db.set_value, "User", self.existing, "whatsapp_opt_out", 0)
+		frappe.db.set_value("User", self.existing, "whatsapp_opt_out", 0)
+		for caller in (self.supervisor, self.other_admin, self.outsider):
+			self._as(caller)
+			with self.assertRaises(frappe.PermissionError):
+				set_organisation_member_whatsapp_opt_out(
+					organisation=self.org_a, member=self.existing, opt_out=True
+				)
+		self.assertEqual(frappe.db.get_value("User", self.existing, "whatsapp_opt_out"), 0)
+
+	def test_whatsapp_opt_out_for_a_person_outside_the_organisation_is_refused(self):
+		self.addCleanup(frappe.db.set_value, "User", self.outsider, "whatsapp_opt_out", 0)
+		self._as(self.admin)
+		with self.assertRaises(frappe.ValidationError) as context:
+			set_organisation_member_whatsapp_opt_out(
+				organisation=self.org_a, member=self.outsider, opt_out=True
+			)
+		self.assertIn("No membership row", str(context.exception))
+		self.assertFalse(frappe.db.get_value("User", self.outsider, "whatsapp_opt_out"))
+
+	def test_whatsapp_opt_out_for_a_disabled_member_is_refused(self):
+		self.addCleanup(frappe.db.set_value, "User", self.disabled, "whatsapp_opt_out", 0)
+		self._add_member(self.org_a, self.disabled, "Learner")
+		self._as(self.admin)
+		with self.assertRaises(frappe.ValidationError) as context:
+			set_organisation_member_whatsapp_opt_out(
+				organisation=self.org_a, member=self.disabled, opt_out=True
+			)
+		self.assertIn("no enabled account", str(context.exception))
 
 	# Handing the sign-in link over WhatsApp
 	# --------------------------------------

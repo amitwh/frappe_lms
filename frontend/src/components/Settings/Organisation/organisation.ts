@@ -33,6 +33,9 @@ export const ORG_RESEND_METHOD =
 export const ORG_SET_PHONE_METHOD =
 	'lms.lms.organisation_members.set_organisation_member_phone'
 
+export const ORG_SET_WHATSAPP_OPT_OUT_METHOD =
+	'lms.lms.organisation_members.set_organisation_member_whatsapp_opt_out'
+
 export const ORG_WHATSAPP_LINK_METHOD =
 	'lms.lms.organisation_members.get_member_whatsapp_link'
 
@@ -60,6 +63,8 @@ export interface OrgMemberRow {
 	last_nudge: string | null
 	/** The member's phone number, digits only; null is someone unreachable over WhatsApp. */
 	mobile_no: string | null
+	/** True when the member has paused WhatsApp messages on their account. */
+	whatsapp_opt_out?: boolean
 }
 
 export interface OrgMembersResult {
@@ -126,6 +131,21 @@ export const setMemberPhone = (
 	phone: string
 ): Promise<{ member: string; mobile_no: string | null }> =>
 	call(ORG_SET_PHONE_METHOD, { organisation, member, phone })
+
+/**
+ * Pauses or resumes WhatsApp messages for a member, writing the User's own
+ * opt-out flag that the recipient rule reads.
+ */
+export const setWhatsappOptOut = (
+	organisation: string,
+	member: string,
+	optOut: boolean
+): Promise<{ member: string; whatsapp_opt_out: boolean }> =>
+	call(ORG_SET_WHATSAPP_OPT_OUT_METHOD, {
+		organisation,
+		member,
+		opt_out: optOut,
+	})
 
 /**
  * The wa.me URL that opens WhatsApp with the member's fresh sign-in link
@@ -213,6 +233,9 @@ export const statusBadges = (row: OrgMemberRow): SettingsListBadge[] => {
 	if (neverSignedIn(row)) {
 		badges.push({ label: __('Never signed in'), theme: 'amber' })
 	}
+	if (whatsappPaused(row)) {
+		badges.push({ label: __('WhatsApp paused'), theme: 'gray' })
+	}
 	return badges
 }
 
@@ -240,6 +263,10 @@ export const lastNudgeLine = (row: OrgMemberRow): string | null =>
  * number first. */
 export const whatsappReady = (row: OrgMemberRow): boolean =>
 	Boolean(row.mobile_no)
+
+/** True when the member has paused WhatsApp messages on their account. */
+export const whatsappPaused = (row: OrgMemberRow): boolean =>
+	Boolean(row.whatsapp_opt_out)
 
 export const neverSignedInCount = (rows: OrgMemberRow[]): number =>
 	rows.filter(neverSignedIn).length

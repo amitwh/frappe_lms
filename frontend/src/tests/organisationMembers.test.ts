@@ -89,6 +89,8 @@ const SIGN_IN_LINK = 'lms.lms.organisation_members.get_member_sign_in_link'
 const RESEND = 'lms.lms.organisation_members.resend_member_invitation'
 const SET_PHONE = 'lms.lms.organisation_members.set_organisation_member_phone'
 const WHATSAPP_LINK = 'lms.lms.organisation_members.get_member_whatsapp_link'
+const SET_WHATSAPP_OPT_OUT =
+	'lms.lms.organisation_members.set_organisation_member_whatsapp_opt_out'
 
 const row = (overrides: Partial<OrgMemberRow> = {}): OrgMemberRow => ({
 	organisation: 'ORG-ACME',
@@ -108,6 +110,7 @@ const row = (overrides: Partial<OrgMemberRow> = {}): OrgMemberRow => ({
 	// phone and nudge lines when a test asks for them explicitly.
 	last_nudge: null,
 	mobile_no: null,
+	whatsapp_opt_out: false,
 	...overrides,
 })
 
@@ -670,6 +673,100 @@ describe('OrganisationMembers', () => {
 		expect(callMock).not.toHaveBeenCalledWith(WHATSAPP_LINK, expect.anything())
 		await flushPromises()
 		expect(callMock).not.toHaveBeenCalledWith(WHATSAPP_LINK, expect.anything())
+	})
+
+	// Pausing WhatsApp messages
+	// -------------------------
+
+	it('pausing_whatsapp_messages_calls_the_endpoint_and_reloads', async () => {
+		answer({
+			[GET]: () => Promise.resolve({ readonly: false, members: [row()] }),
+			[SET_WHATSAPP_OPT_OUT]: () =>
+				Promise.resolve({ member: 'ada@acme.com', whatsapp_opt_out: true }),
+		})
+		const wrapper = await mountSection()
+
+		expect(wrapper.find('[data-label="Pause WhatsApp messages"]').exists()).toBe(
+			true
+		)
+		await wrapper.get('[data-label="Pause WhatsApp messages"]').trigger('click')
+		await flushPromises()
+
+		expect(callMock).toHaveBeenCalledWith(SET_WHATSAPP_OPT_OUT, {
+			organisation: 'ORG-ACME',
+			member: 'ada@acme.com',
+			opt_out: true,
+		})
+		expect(toast.success).toHaveBeenCalledWith(
+			'WhatsApp messages paused for Ada Lovelace'
+		)
+		expect(callMock).toHaveBeenCalledTimes(3) // get, set, get again
+	})
+
+	it('paused_member_is_badged_and_can_resume_whatsapp_messages', async () => {
+		answer({
+			[GET]: () =>
+				Promise.resolve({
+					readonly: false,
+					members: [
+						row({ whatsapp_opt_out: true, mobile_no: '919876543210' }),
+					],
+				}),
+			[SET_WHATSAPP_OPT_OUT]: () =>
+				Promise.resolve({ member: 'ada@acme.com', whatsapp_opt_out: false }),
+		})
+		const wrapper = await mountSection()
+
+		expect(
+			wrapper
+				.findAll('[data-testid="badge"]')
+				.map((badge) => badge.text())
+		).toEqual(['Learner', 'Active', 'WhatsApp paused'])
+		// A paused member still gets the wa.me hand-off opened by the browser,
+		// but the app's own send action is hidden because the recipient rule
+		// would refuse it.
+		expect(wrapper.find('[data-label="Send link on WhatsApp"]').exists()).toBe(
+			true
+		)
+		expect(
+			wrapper.find('[data-label="Send sign-in link by the app"]').exists()
+		).toBe(false)
+		expect(wrapper.find('[data-label="Pause WhatsApp messages"]').exists()).toBe(
+			false
+		)
+
+		await wrapper.get('[data-label="Resume WhatsApp messages"]').trigger('click')
+		await flushPromises()
+
+		expect(callMock).toHaveBeenCalledWith(SET_WHATSAPP_OPT_OUT, {
+			organisation: 'ORG-ACME',
+			member: 'ada@acme.com',
+			opt_out: false,
+		})
+		expect(toast.success).toHaveBeenCalledWith(
+			'WhatsApp messages resumed for Ada Lovelace'
+		)
+	})
+
+	it('readonly_member_list_keeps_the_paused_badge_and_hides_the_action', async () => {
+		answer({
+			[GET]: () =>
+				Promise.resolve({
+					readonly: true,
+					members: [row({ whatsapp_opt_out: true })],
+				}),
+		})
+		const wrapper = await mountSection()
+
+		expect(
+			wrapper
+				.findAll('[data-testid="badge"]')
+				.map((badge) => badge.text())
+		).toContain('WhatsApp paused')
+		expect(wrapper.find('[data-testid="dropdown"]').exists()).toBe(false)
+		expect(wrapper.find('[data-label="Resume WhatsApp messages"]').exists()).toBe(
+			false
+		)
 	})
 
 	// Adding a member with a phone number

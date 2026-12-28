@@ -80,7 +80,7 @@ def send_notice(course: str, body: str, include_link: int = 1) -> dict:
 	course_title = frappe.db.get_value("LMS Course", course, "title") or course
 	text = body
 	if include_link:
-		text = f"{text}\n{get_url().rstrip('/')}/lms/courses/{course}"
+		text = f"{text}\n{_course_link(course)}"
 	text = _with_footer(text, course_title)
 
 	result = {"queued": 0, "skipped": {}}
@@ -136,7 +136,15 @@ def preview_notice(course: str) -> dict:
 			frappe.PermissionError,
 		)
 
-	result = {"recipients": 0, "skipped": {}}
+	course_title = frappe.db.get_value("LMS Course", course, "title") or course
+	result = {
+		"recipients": 0,
+		"skipped": {},
+		"course_title": course_title,
+		"course_link": _course_link(course),
+		"footer": _footer(course_title),
+		"max_chars": NOTICE_MAX_CHARS,
+	}
 	for row in frappe.get_all("LMS Enrollment", filters={"course": course}, pluck="member"):
 		phone, reason = whatsapp_recipient(row, course=course)
 		if phone:
@@ -145,6 +153,122 @@ def preview_notice(course: str) -> dict:
 			result["skipped"][reason] = result["skipped"].get(reason, 0) + 1
 	result["channel_enabled"] = channel_enabled()
 	return result
+
+
+@frappe.whitelist(methods=["POST"])
+def get_course_messages(course: str, limit: int = 20) -> dict:
+	"""The outbox rows and delivery counts for one course's messages.
+
+	Reads only, and only for those who may message the course's learners. The
+	rows carry a slim summary: a sign-in link is a live credential, so no body
+	is returned here.
+	"""
+	if not can_modify_course(course):
+		frappe.throw(
+			_("Only this course's instructors and Moderators can message its learners."),
+			frappe.PermissionError,
+		)
+
+	try:
+		limit = int(limit)
+	except (TypeError, ValueError):
+		limit = 20
+	limit = max(1, min(50, limit))
+
+	summary = {"queued": 0, "sent": 0, "failed": 0, "not_sent": 0}
+	status_keys = {"Queued": "queued", "Sent": "sent", "Failed": "failed", "Not sent": "not_sent"}
+	for row in frappe.get_all(
+		"LMS WhatsApp Message",
+		filters={"course": course},
+		fields=["status", {"COUNT": "*", "as": "total"}],
+		group_by="status",
+	):
+		key = status_keys.get(row.status)
+		if key:
+			summary[key] = int(row.total or 0)
+
+	messages = frappe.get_all(
+		"LMS WhatsApp Message",
+		filters={"course": course},
+		fields=[
+			"name",
+			"member",
+			"member_name",
+			"kind",
+			"channel",
+			"status",
+			"attempts",
+			"error",
+			"creation as created",
+			"sent_on",
+			"session_date",
+		],
+		order_by="creation desc",
+		limit=limit,
+	)
+	return {"summary": summary, "messages": messages, "channel_enabled": channel_enabled()}
+
+
+@frappe.whitelist(methods=["POST"])
+def retry_message(name: str) -> dict:
+	"""Reset a failed WhatsApp row to Queued so the flush job tries it again.
+
+	Only failed WhatsApp rows may be retried. A course row needs the caller to
+	be able to modify that course; any other row is staff-only. The flush job
+	rechecks the recipient rule and session before sending, so no new sending
+	path is opened here.
+	"""
+	row = frappe.db.get_value(
+		"LMS WhatsApp Message",
+		name,
+		["name", "course", "channel", "status", "kind", "member"],
+		as_dict=True,
+	)
+	if not row:
+		frappe.throw(_("No WhatsApp message found with the name {0}.").format(name), frappe.ValidationError)
+
+	if row.course:
+		if not can_modify_course(row.course):
+			frappe.throw(
+				_("Only this course's instructors and Moderators can message its learners."),
+				frappe.PermissionError,
+			)
+	elif not has_moderator_role():
+		frappe.throw(
+			_("Only site staff may retry this message."),
+			frappe.PermissionError,
+		)
+
+	if row.channel != "WhatsApp" or row.status != "Failed":
+		frappe.throw(
+			_("Only failed WhatsApp messages can be retried."),
+			frappe.ValidationError,
+		)
+
+	frappe.db.set_value(
+		"LMS WhatsApp Message",
+		name,
+		{
+			"status": "Queued",
+			"attempts": 0,
+			"error": "",
+			"next_attempt_at": None,
+		},
+	)
+	subject = (
+		_("WhatsApp message retried for {0} ({1})").format(row.member, row.course)
+		if row.course
+		else _("WhatsApp message retried for {0}").format(row.member)
+	)
+	frappe.get_doc(
+		{
+			"doctype": "Activity Log",
+			"user": frappe.session.user,
+			"status": "Success",
+			"subject": subject,
+		}
+	).insert(ignore_permissions=True)
+	return {"name": name, "status": "Queued"}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -460,6 +584,11 @@ def _session_link(course: str, session) -> str:
 	# The course page, always: a lesson's address on the learner side is its
 	# position (chapterNumber-lessonNumber), not its docname, so building a
 	# lesson URL from the Link would hand out a 404.
+	return _course_link(course)
+
+
+def _course_link(course: str) -> str:
+	"""The public course page, shared by notices, reminders and the preview."""
 	return f"{get_url().rstrip('/')}/lms/courses/{course}"
 
 

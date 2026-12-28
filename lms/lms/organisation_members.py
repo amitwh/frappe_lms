@@ -25,6 +25,7 @@ from frappe.utils import (
 	get_url,
 	now_datetime,
 	random_string,
+	sbool,
 	validate_email_address,
 )
 from pypika import functions as fn
@@ -73,7 +74,9 @@ def get_organisation_members() -> dict:
 	knows when an account itself is switched off, and the member's last sign-in,
 	so the UI can spot the people who never got in. The member's phone number
 	rides along normalised, so the UI knows who can be handed a link over
-	WhatsApp. A caller with no organisation role at all is refused.
+	WhatsApp, and their `whatsapp_opt_out` flag tells the UI whether they have
+	paused WhatsApp messages. A caller with no organisation role at all is
+	refused.
 	"""
 	user = frappe.session.user
 	if user == "Guest":
@@ -116,7 +119,7 @@ def get_organisation_members() -> dict:
 		for row in frappe.get_all(
 			"User",
 			filters={"name": ("in", sorted({row.member for row in rows if row.member}))},
-			fields=["name", "email", "enabled", "last_login", "mobile_no"],
+			fields=["name", "email", "enabled", "last_login", "mobile_no", "whatsapp_opt_out"],
 		)
 	}
 	last_nudges = _last_nudges_by_member(rows)
@@ -139,6 +142,7 @@ def get_organisation_members() -> dict:
 				"user_enabled": bool(member.enabled) if member else False,
 				"last_nudge": last_nudges.get((row.organisation, row.member)),
 				"mobile_no": normalise_phone(member.mobile_no) if member else None,
+				"whatsapp_opt_out": bool(member.whatsapp_opt_out) if member else False,
 			}
 		)
 	return {"readonly": readonly, "is_moderator": has_moderator_role(), "members": members}
@@ -330,6 +334,39 @@ def set_organisation_member_phone(organisation: str, member: str, phone: str | N
 		ignore_permissions=True
 	)  # nosemgrep: lms-unjustified-ignore-permissions - the endpoint authorised the caller as the organisation's Admin; organisation roles have no desk and no DocPerm
 	return {"member": member, "mobile_no": mobile_no}
+
+
+@frappe.whitelist(methods=["POST"])
+def set_organisation_member_whatsapp_opt_out(organisation: str, member: str, opt_out: bool) -> dict:
+	"""Pause or resume WhatsApp messages for a member.
+
+	The caller must be the organisation's Admin, or a Moderator, and the person
+	must be one of its members on an enabled account. The flag is the User's
+	`whatsapp_opt_out`, which the recipient rule reads, so a paused member is
+	skipped by notices, reminders and sign-in links until an Admin resumes them.
+	The change lands in the Activity Log, as phone edits do.
+	"""
+	_may_manage(organisation)
+	_require_member(organisation, member)
+
+	opt_out = bool(sbool(opt_out))
+	frappe.db.set_value("User", member, "whatsapp_opt_out", 1 if opt_out else 0)
+	frappe.clear_document_cache("User", member)
+	frappe.get_doc(
+		{
+			"doctype": "Activity Log",
+			"user": frappe.session.user,
+			"status": "Success",
+			"subject": (
+				_("WhatsApp messages paused for {0} ({1})").format(member, organisation)
+				if opt_out
+				else _("WhatsApp messages resumed for {0} ({1})").format(member, organisation)
+			),
+		}
+	).insert(
+		ignore_permissions=True
+	)  # nosemgrep: lms-unjustified-ignore-permissions - the endpoint authorised the caller as the organisation's Admin; organisation roles have no desk and no DocPerm
+	return {"member": member, "whatsapp_opt_out": opt_out}
 
 
 @frappe.whitelist(methods=["POST"])
