@@ -15,7 +15,7 @@
 				<EditorFixedMenu
 					v-if="fixedMenu"
 					:class="toolbarClasses"
-					:items="toolbar"
+					:items="resolvedToolbar"
 				/>
 				<EditorContent
 					:id="id"
@@ -43,31 +43,10 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import { uploadFile as uploadFileInChunks } from '@/utils/chunkedUpload'
 import type { UploadOptions } from 'frappe-ui'
 import {
-	AlignCenter,
-	AlignLeft,
-	AlignRight,
-	Blockquote,
-	Bold,
-	BulletList,
 	Editor,
 	EditorContent,
 	EditorFixedMenu,
-	FontColor,
-	HeadingGroup,
-	HorizontalRule,
-	InlineCode,
-	InsertIframe,
-	InsertImage,
-	InsertLink,
-	InsertTable,
-	InsertVideo,
-	Italic,
-	OrderedList,
-	Redo,
 	RichTextKit,
-	Separator,
-	Strike,
-	Undo,
 } from 'frappe-ui/editor'
 import type { MentionSuggestionItem, UploadFunction } from 'frappe-ui/editor'
 import {
@@ -80,12 +59,18 @@ import type {
 	RichTextEditorMinHeight,
 	RichTextEditorVariant,
 } from '@/components/richTextEditorClasses'
+import {
+	buildFullToolbar,
+	buildNotesToolbar,
+} from '@/components/richTextEditorToolbar'
+import type { RichTextToolbarPreset } from '@/components/richTextEditorToolbar'
 
 const props = withDefaults(
 	defineProps<{
 		content?: string | null
 		editable?: boolean
 		fixedMenu?: boolean
+		toolbarPreset?: RichTextToolbarPreset
 		variant?: RichTextEditorVariant
 		minHeight?: RichTextEditorMinHeight | null
 		maxHeight?: RichTextEditorMaxHeight | null
@@ -107,6 +92,7 @@ const props = withDefaults(
 		content: '',
 		editable: true,
 		fixedMenu: false,
+		toolbarPreset: 'full',
 		variant: 'outline',
 		minHeight: null,
 		maxHeight: null,
@@ -142,34 +128,11 @@ defineExpose({
 	focus: () => editorRef.value?.editor?.commands.focus('end'),
 })
 
-const toolbar = [
-	HeadingGroup,
-	Separator,
-	Bold,
-	Italic,
-	Strike,
-	InsertLink,
-	FontColor,
-	Separator,
-	BulletList,
-	OrderedList,
-	Separator,
-	AlignLeft,
-	AlignCenter,
-	AlignRight,
-	Separator,
-	InsertImage,
-	InsertVideo,
-	Blockquote,
-	InlineCode,
-	InsertIframe,
-	Separator,
-	HorizontalRule,
-	InsertTable,
-	Separator,
-	Undo,
-	Redo,
-]
+// Built during setup (after main.js has installed `__`) so labels are
+// translated and the preset can switch between full and notes chrome.
+const resolvedToolbar = computed(() =>
+	props.toolbarPreset === 'notes' ? buildNotesToolbar() : buildFullToolbar()
+)
 
 // Editor reads extensions once at setup. The items getter lets a mention
 // list that loads later reach the @ menu.

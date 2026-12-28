@@ -13,7 +13,9 @@
 		}"
 		variant="ghost"
 		minHeight="200px"
-		editorClass="prose prose-sm max-w-none"
+		fixed-menu
+		toolbar-preset="notes"
+		editorClass="prose prose-base max-w-none"
 	/>
 </template>
 <script setup lang="ts">
