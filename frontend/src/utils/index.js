@@ -6,6 +6,10 @@ import { ProtectedVideo } from '@/utils/protectedVideo'
 import { ProtectedDocument } from '@/utils/protectedDocument'
 import { SvgBlock } from '@/utils/svgBlock'
 import { Callout, normalizeCalloutVariant } from '@/utils/calloutBlock'
+import { Quote } from '@/utils/quoteBlock'
+import { Checklist } from '@/utils/checklistBlock'
+import { Toggle } from '@/utils/toggleBlock'
+import { Divider, normalizeDividerStyle } from '@/utils/dividerBlock'
 import { Program } from '@/utils/program'
 import { Assignment } from '@/utils/assignment'
 import { Upload } from '@/utils/upload'
@@ -23,6 +27,7 @@ import InlineCode from '@editorjs/inline-code'
 import { Bold } from '@/utils/inline/Bold'
 import { Underline } from '@/utils/inline/Underline'
 import { Strikethrough } from '@/utils/inline/Strikethrough'
+import { Highlight } from '@/utils/inline/Highlight'
 import { Superscript } from '@/utils/inline/Superscript'
 import { Subscript } from '@/utils/inline/Subscript'
 import { AlignLeft, AlignCenter, AlignRight } from '@/utils/inline/TextAlign'
@@ -139,7 +144,17 @@ const INLINE_TOOLBAR_ORDER = [
 	'strikeThrough',
 	'superscript',
 	'subscript',
+	'highlight',
 ]
+
+// EditorJS's default paragraph is hidden from the "+" menu: new text starts in
+// the markdown tool, while saved paragraph blocks still render. The tool stays
+// registered under `paragraph` for existing content and the inline toolbar.
+class HiddenParagraph extends Paragraph {
+	static get toolbox() {
+		return undefined
+	}
+}
 
 // The embed tool parses these html strings, so a translated title is escaped
 // before it goes inside an attribute.
@@ -151,6 +166,12 @@ export function getEditorTools(
 	{ studentView = false } = {}
 ) {
 	return {
+		// Text is the default block and heads the "+" menu under its own name;
+		// the redundant paragraph tool is hidden below but stays registered.
+		markdown: {
+			class: Markdown,
+			inlineToolbar: INLINE_TOOLBAR_ORDER,
+		},
 		header: {
 			class: Heading,
 			// Without this key EditorJS leaves tool.inlineTools empty, so the
@@ -169,27 +190,25 @@ export function getEditorTools(
 				defaultStyle: 'ordered',
 			},
 		},
-		upload: {
-			class: Upload,
-			config: uploadContext,
-		},
 		table: {
 			class: Table,
 			inlineToolbar: INLINE_TOOLBAR_ORDER,
 		},
-		quiz: Quiz,
-		// Token-gated HLS block: renders the watermarked player read-only and
-		// an asset-name form in the instructor editor (utils/protectedVideo).
-		// Registered unconditionally like `quiz` so the learner's read-only
-		// editor resolves it; its toolbox entry only shows where an editor
-		// opens at all.
-		protected_video: ProtectedVideo,
-		// Entitlement-gated document block: renders the watermarked, canvas-only
-		// viewer read-only and an asset-name form in the instructor editor
-		// (utils/protectedDocument). Same registration shape as
-		// `protected_video`: unconditional so read-only editors resolve it, with
-		// the toolbox entry appearing only in an editable (instructor) editor.
-		protected_document: ProtectedDocument,
+		// New content blocks. Registered unconditionally like `quiz` so the
+		// learner's read-only editor resolves them; each renders its own
+		// read-only Vue view and edit form.
+		divider: Divider,
+		quote: Quote,
+		// Callout aside: a tinted box with a variant accent and one
+		// inline-markdown sentence. There is no upload, so it registers bare.
+		callout: Callout,
+		toggle: Toggle,
+		checklist: Checklist,
+		image: LessonImage,
+		upload: {
+			class: Upload,
+			config: uploadContext,
+		},
 		// SVG diagram block: paste source or upload an .svg file, with a
 		// caption. Render-time sanitizing happens in the block's own view; the
 		// save-time SVG profile runs in sanitizeEditorJs below and again on the
@@ -199,64 +218,12 @@ export function getEditorTools(
 			class: SvgBlock,
 			config: uploadContext,
 		},
-		// Callout aside: a tinted box with a variant accent and one
-		// inline-markdown sentence. Registered unconditionally like `quiz` so
-		// the learner's read-only editor resolves it; there is no upload, so it
-		// registers bare.
-		callout: Callout,
-		// The submission renders in an iframe (a separate app instance), so
-		// provide/inject can't reach it. Pass Student View through the tool
-		// config and on into the iframe URL.
-		assignment: {
-			class: Assignment,
-			config: { studentView },
-		},
-		// Renders its submission in an iframe too, so Student View travels the
-		// same way it does for assignments.
-		program: {
-			class: Program,
-			config: { studentView },
-		},
-		markdown: {
-			class: Markdown,
-			inlineToolbar: INLINE_TOOLBAR_ORDER,
-		},
-		image: LessonImage,
-		stub: {
-			class: UnknownBlock,
-		},
-		paragraph: {
-			class: Paragraph,
-			inlineToolbar: INLINE_TOOLBAR_ORDER,
-			config: {
-				preserveBlank: true,
-			},
-		},
 		codeBox: {
 			class: CodeBox,
 			config: {
 				useDefaultTheme: 'dark',
 			},
 		},
-		inlineCode: {
-			class: InlineCode,
-			shortcut: 'CMD+SHIFT+M',
-		},
-		// Overrides EditorJS's execCommand-based Bold, which can't bold a
-		// heading (see utils/inline/Bold.ts).
-		bold: {
-			class: Bold,
-		},
-		underline: Underline,
-		strikeThrough: Strikethrough,
-		superscript: Superscript,
-		subscript: Subscript,
-		alignLeft: AlignLeft,
-		alignCenter: AlignCenter,
-		alignRight: AlignRight,
-		copyBlock: clipboardTunes.copyBlock,
-		cutBlock: clipboardTunes.cutBlock,
-		pasteBlock: clipboardTunes.pasteBlock,
 		embed: {
 			class: SafeEmbed,
 			inlineToolbar: false,
@@ -363,6 +330,64 @@ export function getEditorTools(
 				},
 			},
 		},
+		quiz: Quiz,
+		// The submission renders in an iframe (a separate app instance), so
+		// provide/inject can't reach it. Pass Student View through the tool
+		// config and on into the iframe URL.
+		assignment: {
+			class: Assignment,
+			config: { studentView },
+		},
+		// Renders its submission in an iframe too, so Student View travels the
+		// same way it does for assignments.
+		program: {
+			class: Program,
+			config: { studentView },
+		},
+		// Token-gated HLS block: renders the watermarked player read-only and
+		// an asset-name form in the instructor editor (utils/protectedVideo).
+		// Registered unconditionally like `quiz` so the learner's read-only
+		// editor resolves it; its toolbox entry only shows where an editor
+		// opens at all.
+		protected_video: ProtectedVideo,
+		// Entitlement-gated document block: renders the watermarked, canvas-only
+		// viewer read-only and an asset-name form in the instructor editor
+		// (utils/protectedDocument). Same registration shape as
+		// `protected_video`: unconditional so read-only editors resolve it, with
+		// the toolbox entry appearing only in an editable (instructor) editor.
+		protected_document: ProtectedDocument,
+		// Hidden/internal tools below: kept registered so existing content still
+		// renders and the inline toolbar resolves them.
+		paragraph: {
+			class: HiddenParagraph,
+			inlineToolbar: INLINE_TOOLBAR_ORDER,
+			config: {
+				preserveBlank: true,
+			},
+		},
+		stub: {
+			class: UnknownBlock,
+		},
+		inlineCode: {
+			class: InlineCode,
+			shortcut: 'CMD+SHIFT+M',
+		},
+		// Overrides EditorJS's execCommand-based Bold, which can't bold a
+		// heading (see utils/inline/Bold.ts).
+		bold: {
+			class: Bold,
+		},
+		underline: Underline,
+		strikeThrough: Strikethrough,
+		highlight: Highlight,
+		superscript: Superscript,
+		subscript: Subscript,
+		alignLeft: AlignLeft,
+		alignCenter: AlignCenter,
+		alignRight: AlignRight,
+		copyBlock: clipboardTunes.copyBlock,
+		cutBlock: clipboardTunes.cutBlock,
+		pasteBlock: clipboardTunes.pasteBlock,
 	}
 }
 
@@ -950,6 +975,37 @@ const sanitizeCalloutBlockData = (data) => {
 	return clean
 }
 
+// A checklist's items are a fixed shape: an array of { text, checked }. Drop
+// malformed or empty rows, coerce checked to a boolean, and run each text
+// through the default string pass so pasted HTML is cleaned.
+const sanitizeChecklistBlockData = (data) => {
+	if (!data || typeof data !== 'object') return data
+	const clean = { ...data }
+	const items = Array.isArray(clean.items) ? clean.items : []
+	clean.items = items
+		.filter(
+			(item) =>
+				item &&
+				typeof item === 'object' &&
+				typeof item.text === 'string'
+		)
+		.map((item) => ({
+			text: sanitizeJSON(item.text).trim(),
+			checked: Boolean(item.checked),
+		}))
+		.filter((item) => item.text.length > 0)
+	return clean
+}
+
+// A divider's style only picks one of three presets; anything else falls back
+// to solid, the same coercion save() applies.
+const sanitizeDividerBlockData = (data) => {
+	if (!data || typeof data !== 'object') return data
+	const clean = { ...data }
+	clean.style = normalizeDividerStyle(clean.style)
+	return clean
+}
+
 export const sanitizeEditorJs = (data) => {
 	if (!data || !Array.isArray(data.blocks)) return data
 	for (const node of data.blocks) {
@@ -957,6 +1013,10 @@ export const sanitizeEditorJs = (data) => {
 			node.data = sanitizeSvgBlockData(node.data)
 		} else if (node && node.type === 'callout') {
 			node.data = sanitizeCalloutBlockData(node.data)
+		} else if (node && node.type === 'checklist') {
+			node.data = sanitizeChecklistBlockData(node.data)
+		} else if (node && node.type === 'divider') {
+			node.data = sanitizeDividerBlockData(node.data)
 		} else if (node && node.type !== 'code') {
 			node.data = sanitizeJSON(node.data)
 		}

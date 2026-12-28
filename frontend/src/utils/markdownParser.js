@@ -1,4 +1,4 @@
-import { CodeXml } from 'lucide-vue-next'
+import { Pilcrow } from 'lucide-vue-next'
 import { registerDirectives } from '@/directives'
 import { createApp, h } from 'vue'
 import { escapeHTML } from '@/utils/format'
@@ -67,13 +67,13 @@ export class Markdown {
 
 	static get toolbox() {
 		const app = createApp({
-			render: () => h(CodeXml, { size: 18, strokeWidth: 1.5 }),
+			render: () => h(Pilcrow, { size: 18, strokeWidth: 1.5 }),
 		})
 		registerDirectives(app)
 
 		const div = document.createElement('div')
 		app.mount(div)
-		return { title: '', icon: div.innerHTML }
+		return { title: __('Text'), icon: div.innerHTML }
 	}
 
 	render() {
