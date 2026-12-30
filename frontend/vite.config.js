@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import fs from 'node:fs'
 import path from 'path'
+import { buildInfo, writeBuildInfo } from './buildInfo'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
 
 // `@framework/ui` is imported by name and resolved through node_modules, so the
@@ -37,11 +38,18 @@ export default defineConfig(async ({ mode }) => {
 	assertFrameworkUiLinked(import.meta.dirname)
 	const frappeui = await importFrappeUIPlugin()
 
+	const build = buildInfo()
+
 	const config = {
 		define: {
+			__BUILD_INFO__: JSON.stringify(build),
 			__VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
 		},
 		plugins: [
+			writeBuildInfo(
+				build,
+				path.resolve(import.meta.dirname, '../lms/public/frontend')
+			),
 			frappeui({
 				frappeProxy: true,
 				lucideIcons: true,

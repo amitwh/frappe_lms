@@ -70,6 +70,7 @@
 </template>
 
 <script setup>
+import { buildLabel, running } from '@/utils/buildInfo'
 import { sessionStore } from '@/stores/session'
 import { call, createResource, Dropdown, toast } from 'frappe-ui'
 import { useRouter } from 'vue-router'
@@ -280,6 +281,17 @@ const userDropdownOptions = computed(() => {
 						logout.submit().then(() => {
 							isLoggedIn = false
 						})
+					},
+					condition: () => {
+						return isLoggedIn
+					},
+				},
+				{
+					// Which build this screen runs; pressing it copies the line.
+					icon: 'lucide-info',
+					label: buildLabel(running),
+					onClick: () => {
+						navigator.clipboard?.writeText(buildLabel(running))
 					},
 					condition: () => {
 						return isLoggedIn

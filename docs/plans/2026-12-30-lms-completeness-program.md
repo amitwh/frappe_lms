@@ -1,0 +1,37 @@
+# LMS completeness programme
+
+Date: 30-12-2026 · Branch `cilms/customizations` · Asked by Amit: "go ahead with all
+including what's missing", keep Coolify's forced cleanup, and show a version number so a
+stale build can be told from a new one.
+
+Each stage: tests that fail without the change, full frontend suite, targeted bench
+tests, browser check where there is UI, one commit, push.
+
+## Stages (in order)
+
+| # | Stage | Status |
+|---|---|---|
+| 0 | Version and build stamp, "new version available" notice | done |
+| 1 | Secrets out of the image (runtime-only variables), app-owned password rotation | |
+| 2 | Pin base images by digest; build once, deploy twice | |
+| 3 | Certificate renewal reminders | |
+| 4 | Course prerequisites | |
+| 5 | Learner training record (printable) | |
+| 6 | Line manager ("my team") view | |
+| 7 | Course feedback surveys | |
+| 8 | Course versions (which version did each person complete) | |
+| 9 | Practical skill sign-off with photo evidence | |
+| 10 | Waitlists for full batches | |
+| 11 | Push notifications | |
+| 12 | Offline quizzes | |
+| 13 | SCORM 2004 and xAPI | |
+| 14 | Plagiarism check for assignments | |
+| 15 | LTI | |
+
+## Fixed decisions
+
+- Forced Docker cleanup stays enabled.
+- Shared MariaDB root and Redis passwords are not rotated by this programme: other apps
+  use them.
+- hs firewall is not changed without Amit's say-so; until then hs cannot deploy.
+- Deploys happen only when Amit asks.

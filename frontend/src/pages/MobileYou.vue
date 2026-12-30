@@ -49,6 +49,9 @@
 			</div>
 
 			<SettingsRowList :groups="groups" @action="activate" />
+			<p class="px-5 py-4 text-center text-p-xs text-ink-gray-6">
+				{{ buildLabel(running) }}
+			</p>
 		</template>
 
 		<BottomSheet
@@ -70,6 +73,7 @@
 </template>
 
 <script setup lang="ts">
+import { buildLabel, running } from '@/utils/buildInfo'
 import { redirectToLogin } from '@/utils/login'
 // The bar is five fixed routes with no More sheet, so every other destination
 // is reachable on a phone only from here. Structure copied from Gameplan's

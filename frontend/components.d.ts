@@ -43,6 +43,7 @@ declare module 'vue' {
     BottomSheet: typeof import('./src/components/BottomSheet.vue')['default']
     BrandSettings: typeof import('./src/components/Settings/BrandSettings.vue')['default']
     BuildMoment: typeof import('./src/components/AI/moments/BuildMoment.vue')['default']
+    BuildStatus: typeof import('./src/components/BuildStatus.vue')['default']
     CalloutBlock: typeof import('./src/components/CalloutBlock.vue')['default']
     CardGridSkeleton: typeof import('./src/components/Skeletons/CardGridSkeleton.vue')['default']
     CardInstructors: typeof import('./src/components/CardInstructors.vue')['default']
