@@ -261,7 +261,6 @@ const toggleHelp = () => {
 	}
 }
 onMounted(() => {
-	setUpOnboarding()
 	updateSidebarLinks()
 	loadUnreadCount()
 	socket.on('publish_lms_notifications', () => {
