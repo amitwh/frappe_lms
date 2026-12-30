@@ -25,8 +25,8 @@ tests, browser check where there is UI, one commit, push.
 | 11 | Push notifications | done (not yet tried on a real device) |
 | 12 | Offline quizzes | done (also fixed a stage 8 fault that broke course pages for learners) |
 | 13 | SCORM 2004 and xAPI | SCORM 2004 done. xAPI NOT built: needs a write endpoint for package code and real content to test it |
-| 14 | Plagiarism check for assignments | |
-| 15 | LTI | |
+| 14 | Plagiarism check for assignments | done: compares within one assignment, on our server; attached file contents are not read |
+| 15 | LTI | NOT built: it issues signed identity tokens to outside tools, and there is no tool to test it against |
 
 ## Fixed decisions
 

@@ -227,6 +227,12 @@
 							<div class="text-sm-semibold text-ink-gray-9">
 								{{ __('Grading') }}
 							</div>
+							<SimilarityCheck
+								v-if="submissionDoc"
+								:key="submissionDoc.name"
+								:submission="submissionDoc.name"
+								:assignment="assignmentID"
+							/>
 							<FormControl
 								v-if="submissionDoc"
 								v-model="submissionDoc.status"
@@ -318,6 +324,7 @@ import AssessmentCardHeader from '@/components/Assessment/AssessmentCardHeader.v
 import AssignmentUploadPrompt from '@/components/Assessment/AssignmentUploadPrompt.vue'
 import ShortcutTooltip from '@/components/ShortcutTooltip.vue'
 import LoadError from '@/components/LoadError.vue'
+import SimilarityCheck from '@/components/SimilarityCheck.vue'
 import { firstLoadError } from '@/utils/loadError'
 import {
 	sameBlock,

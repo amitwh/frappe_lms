@@ -326,6 +326,7 @@ declare module 'vue' {
     SidebarLink: typeof import('./src/components/Sidebar/SidebarLink.vue')['default']
     SidebarPageModal: typeof import('./src/components/Settings/Sidebar/SidebarPageModal.vue')['default']
     SidebarSettings: typeof import('./src/components/Settings/Sidebar/SidebarSettings.vue')['default']
+    SimilarityCheck: typeof import('./src/components/SimilarityCheck.vue')['default']
     SkeletonLoader: typeof import('./src/components/SkeletonLoader.vue')['default']
     SkeletonOverlay: typeof import('./src/components/Skeletons/SkeletonOverlay.vue')['default']
     SkeletonText: typeof import('./src/components/Skeletons/SkeletonText.vue')['default']
