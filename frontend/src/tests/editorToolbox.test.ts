@@ -33,9 +33,9 @@ describe('editor toolbox', () => {
 		const tools = getEditorTools() as Record<string, ToolEntry>
 		// Upstream's AI lesson blocks sit ahead of these; their order is its own.
 		const own = Object.keys(tools).filter(
-			(name) => !(AI_BLOCK_KINDS as readonly string[]).includes(name)
+			(name) => !(AI_BLOCK_KINDS as readonly string[]).includes(name),
 		)
-		expect(own.slice(0, 19)).toEqual([
+		expect(own.slice(0, 21)).toEqual([
 			'markdown',
 			'header',
 			'list',
@@ -45,6 +45,8 @@ describe('editor toolbox', () => {
 			'callout',
 			'toggle',
 			'checklist',
+			'flashcards',
+			'hotspots',
 			'image',
 			'upload',
 			'svgBlock',

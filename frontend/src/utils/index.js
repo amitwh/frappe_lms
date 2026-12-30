@@ -7,6 +7,9 @@ import { Quiz } from '@/utils/quiz'
 import { ProtectedVideo } from '@/utils/protectedVideo'
 import { ProtectedDocument } from '@/utils/protectedDocument'
 import { SvgBlock } from '@/utils/svgBlock'
+import { Flashcards } from '@/utils/flashcardsBlock'
+import { Hotspots } from '@/utils/hotspotsBlock'
+import { normalizeSpots } from '@/utils/hotspotsData'
 import { Callout, normalizeCalloutVariant } from '@/utils/calloutBlock'
 import { Quote } from '@/utils/quoteBlock'
 import { Checklist } from '@/utils/checklistBlock'
@@ -211,6 +214,11 @@ export function getEditorTools(
 		callout: Callout,
 		toggle: Toggle,
 		checklist: Checklist,
+		flashcards: Flashcards,
+		hotspots: {
+			class: Hotspots,
+			config: uploadContext,
+		},
 		image: LessonImage,
 		upload: {
 			class: Upload,
@@ -932,6 +940,15 @@ const sanitizeDividerBlockData = (data) => {
 	return clean
 }
 
+// Every card face and point text is ordinary lesson text and takes the default
+// pass; the spot shape is pinned so positions stay numbers inside the image.
+const sanitizeHotspotsBlockData = (data) => {
+	if (!data || typeof data !== 'object') return data
+	const clean = sanitizeJSON({ ...data })
+	clean.spots = normalizeSpots(clean.spots)
+	return clean
+}
+
 export const sanitizeEditorJs = (data) => {
 	if (!data || !Array.isArray(data.blocks)) return data
 	for (const node of data.blocks) {
@@ -941,6 +958,8 @@ export const sanitizeEditorJs = (data) => {
 			node.data = sanitizeCalloutBlockData(node.data)
 		} else if (node && node.type === 'checklist') {
 			node.data = sanitizeChecklistBlockData(node.data)
+		} else if (node && node.type === 'hotspots') {
+			node.data = sanitizeHotspotsBlockData(node.data)
 		} else if (node && node.type === 'divider') {
 			node.data = sanitizeDividerBlockData(node.data)
 		} else if (node && node.type !== 'code') {
