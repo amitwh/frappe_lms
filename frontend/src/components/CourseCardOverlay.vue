@@ -43,6 +43,10 @@
 							{{ progress ? __('Continue Learning') : __('Start Learning') }}
 						</span>
 					</Button>
+					<CourseSurvey
+						v-if="!preview && progress >= 100 && course.data?.name"
+						:course="course.data.name"
+					/>
 					<OfflineCourseButton
 						v-if="!preview && course.data?.name"
 						:course="course.data.name"
@@ -152,6 +156,7 @@ import type { FrappeResourceError } from 'frappe-ui'
 import { resourceErrorMessage } from '@/utils/resource'
 import { certificatePdfUrl } from '@/utils/certificate'
 import OfflineCourseButton from '@/components/OfflineCourseButton.vue'
+import CourseSurvey from '@/components/Courses/CourseSurvey.vue'
 import { useRouter } from 'vue-router'
 import CertificationLinks from '@/components/CertificationLinks.vue'
 import ProgressBar from '@/components/ProgressBar.vue'

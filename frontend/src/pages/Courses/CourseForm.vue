@@ -40,6 +40,13 @@
 			/>
 		</SettingsGroup>
 
+		<SettingsGroup
+			:title="__('Feedback survey')"
+			icon="lucide-message-square-text"
+		>
+			<CourseSurveySettings :course="form.resource.doc.name" />
+		</SettingsGroup>
+
 		<!-- Sessions are a course's live timetable: learners are reminded by email before each. -->
 		<CourseSessionsSection />
 
@@ -124,6 +131,7 @@ import SkeletonLoader from '@/components/SkeletonLoader.vue'
 import CourseThumbnailPicker from '@/components/InlineEdit/CourseThumbnailPicker.vue'
 import PeopleGroup from '@/components/InlineEdit/PeopleGroup.vue'
 import MultiLink from '@/components/Controls/MultiLink.vue'
+import CourseSurveySettings from '@/components/Courses/CourseSurveySettings.vue'
 import SettingAction from '@/components/InlineEdit/SettingAction.vue'
 import SettingField from '@/components/InlineEdit/SettingField.vue'
 import SettingsPage from '@/components/InlineEdit/SettingsPage.vue'

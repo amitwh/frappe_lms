@@ -18,7 +18,7 @@ tests, browser check where there is UI, one commit, push.
 | 4 | Course prerequisites | done |
 | 5 | Learner training record (printable) | done |
 | 6 | Line manager ("my team") view | done |
-| 7 | Course feedback surveys | |
+| 7 | Course feedback surveys | done |
 | 8 | Course versions (which version did each person complete) | |
 | 9 | Practical skill sign-off with photo evidence | |
 | 10 | Waitlists for full batches | |

@@ -39,6 +39,7 @@
   "chapters",
   "related_courses",
   "prerequisites",
+  "survey_questions",
   "pricing_tab",
   "pricing_section",
   "paid_course",
@@ -597,6 +598,12 @@
    "label": "Prerequisites",
    "options": "LMS Course Prerequisite",
    "description": "Courses a learner finishes before enrolling in this one."
+  },
+  {
+   "fieldname": "survey_questions",
+   "fieldtype": "Table",
+   "label": "Feedback Survey",
+   "options": "LMS Survey Question"
   }
  ],
  "is_published_field": "published",
@@ -615,7 +622,7 @@
   }
  ],
  "make_attachments_public": 1,
- "modified": "2026-12-31 00:40:00.000000",
+ "modified": "2026-12-31 01:00:00.000000",
  "modified_by": "sayali@frappe.io",
  "module": "LMS",
  "name": "LMS Course",

@@ -1,0 +1,40 @@
+{
+ "actions": [],
+ "creation": "2026-12-31 01:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-31 01:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "LMS",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "name": "LMS Survey Question",
+ "fields": [
+  {
+   "fieldname": "question",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Question",
+   "reqd": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Answer",
+   "options": "Rating\nYes or No\nText",
+   "default": "Rating",
+   "reqd": 1
+  }
+ ],
+ "field_order": [
+  "question",
+  "kind"
+ ],
+ "istable": 1,
+ "permissions": [],
+ "editable_grid": 1
+}
