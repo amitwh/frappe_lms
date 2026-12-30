@@ -97,6 +97,7 @@
 						width="lg"
 					/>
 				</div>
+				<PushToggle v-if="panelVisible" />
 			</div>
 		</div>
 	</Teleport>
@@ -111,6 +112,7 @@ import { useSidebar } from '@/stores/sidebar'
 import { useScreenSize } from '@/utils/composables'
 import { isRtl } from '@/utils/textDirection'
 import EmptyStateLayout from '@/components/Layouts/EmptyStateLayout.vue'
+import PushToggle from '@/components/Notifications/PushToggle.vue'
 import { serverTime } from '@/utils/dayjs'
 import {
 	panelVisible,

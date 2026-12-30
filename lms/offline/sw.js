@@ -233,3 +233,31 @@ self.addEventListener("fetch", (event) => {
 	const answer = respond(event.request);
 	if (answer) event.respondWith(answer);
 });
+
+// Push notifications (lms/lms/push.py).
+self.addEventListener("push", (event) => {
+	let data = {};
+	try {
+		data = event.data?.json() ?? {};
+	} catch {
+		data = { body: event.data?.text() };
+	}
+	event.waitUntil(
+		self.registration.showNotification("ConcreteInfo LMS", {
+			body: data.body || "",
+			icon: "/assets/lms/frontend/favicon.png",
+			data: { url: data.url || LMS_PATH },
+		})
+	);
+});
+
+self.addEventListener("notificationclick", (event) => {
+	event.notification.close();
+	// Only ever a page of this site.
+	const target = new URL(
+		event.notification.data?.url || LMS_PATH,
+		self.location.origin
+	);
+	if (target.origin !== self.location.origin) return;
+	event.waitUntil(self.clients.openWindow(target.href));
+});

@@ -100,7 +100,9 @@
   "allow_job_posting",
   "embeds_tab",
   "disabled_embed_services",
-  "trusted_embeds"
+  "trusted_embeds",
+  "push_public_key",
+  "push_private_key"
  ],
  "fields": [
   {
@@ -645,13 +647,30 @@
    "fieldname": "seller_address",
    "fieldtype": "Small Text",
    "label": "Seller Address"
+  },
+  {
+   "fieldname": "push_public_key",
+   "fieldtype": "Data",
+   "label": "Push Public Key",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "length": 200
+  },
+  {
+   "fieldname": "push_private_key",
+   "fieldtype": "Password",
+   "label": "Push Private Key",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-08 00:00:01.000000",
+ "modified": "2026-12-31 01:40:00.000000",
  "modified_by": "Administrator",
  "module": "LMS",
  "name": "LMS Settings",

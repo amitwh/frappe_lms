@@ -265,7 +265,10 @@ doc_events = {
 		"validate": "lms.lms.utils.validate_discussion_reply",
 	},
 	"Discussion Topic": {"validate": "lms.lms.utils.validate_discussion_topic"},
-	"Notification Log": {"on_change": "lms.lms.utils.publish_notifications"},
+	"Notification Log": {
+		"on_change": "lms.lms.utils.publish_notifications",
+		"after_insert": "lms.lms.push.on_notification",
+	},
 	# One rule, two entry points: a child row whose stored parent is not the one it is
 	# being saved under answers to the parent it is leaving.
 	#
