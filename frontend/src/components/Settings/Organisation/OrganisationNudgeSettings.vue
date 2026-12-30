@@ -32,6 +32,11 @@
 				:label="__('Nudge learners who stop progressing')"
 			/>
 			<Switch
+				v-model="expiring"
+				data-testid="nudge-expiring"
+				:label="__('Remind learners before a certificate expires')"
+			/>
+			<Switch
 				v-model="weekly"
 				data-testid="nudge-weekly"
 				:label="__('Weekly summary to the Admins')"
@@ -82,6 +87,7 @@ const afterDays = ref(2)
 const stalled = ref(false)
 const intervalDays = ref(7)
 const weekly = ref(false)
+const expiring = ref(false)
 const saving = ref(false)
 
 // The fallbacks are the document's own defaults (after 2 days, every 7).
@@ -93,6 +99,7 @@ watch(
 		stalled.value = Boolean(nudges?.stalled)
 		intervalDays.value = nudges?.interval_days ?? 7
 		weekly.value = Boolean(nudges?.weekly_digest)
+		expiring.value = Boolean(nudges?.expiring_certificates)
 	},
 	{ immediate: true }
 )
@@ -110,6 +117,7 @@ const saveNudges = async (): Promise<void> => {
 			stalled: stalled.value ? 1 : 0,
 			interval_days: clamp(Number(intervalDays.value), 1, 90),
 			weekly_digest: weekly.value ? 1 : 0,
+			expiring_certificates: expiring.value ? 1 : 0,
 		})
 		// The server's rounding is the truth of the two day counts.
 		afterDays.value = saved.after_days

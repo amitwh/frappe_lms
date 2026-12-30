@@ -15,7 +15,16 @@ membership tables.
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, get_url, now_datetime
+from frappe.utils import (
+	add_days,
+	cint,
+	date_diff,
+	escape_html,
+	formatdate,
+	get_url,
+	getdate,
+	now_datetime,
+)
 from pypika import functions as fn
 
 from lms.lms.branded_mail import app_name, send_branded_mail
@@ -30,9 +39,16 @@ from lms.lms.organisation_members import _invitation_mail_text, _may_manage
 from lms.lms.participant_import import send_password_setup_mail
 from lms.lms.permissions import ORGANISATION_ADMIN, ORGANISATION_LEARNER
 from lms.lms.sign_in import _cache_key, _holds_live_key
+from lms.lms.utils import get_lms_path
 
 KIND_NEVER_SIGNED_IN = "Never signed in"
 KIND_STALLED = "Stalled"
+KIND_EXPIRING = "Certificate expiring"
+
+# Days before expiry at which a learner hears about it, soonest last.
+EXPIRY_STAGES = (30, 7)
+# A certificate that lapsed longer ago than this is old news, not a reminder.
+EXPIRED_WITHIN_DAYS = 30
 
 # The bounds `set_organisation_nudges` holds the two day counts to.
 AFTER_DAYS_BOUNDS = (0, 30)
@@ -45,7 +61,7 @@ def send_nudges() -> dict:
 	Safe to call twice: a person the first run nudged has an `LMS Nudge` row,
 	and the interval keeps the second run away from them.
 	"""
-	sent = {"never_signed_in": 0, "stalled": 0}
+	sent = {"never_signed_in": 0, "stalled": 0, "expiring": 0}
 	for organisation in _active_organisations():
 		settings = frappe.db.get_value(
 			"LMS Organisation",
@@ -57,6 +73,7 @@ def send_nudges() -> dict:
 				"nudge_after_days",
 				"nudge_stalled",
 				"nudge_interval_days",
+				"nudge_expiring_certificates",
 			],
 			as_dict=True,
 		)
@@ -64,6 +81,8 @@ def send_nudges() -> dict:
 			sent["never_signed_in"] += _nudge_never_signed_in(organisation, settings)
 		if cint(settings.nudge_stalled):
 			sent["stalled"] += _nudge_stalled(organisation, settings)
+		if cint(settings.nudge_expiring_certificates):
+			sent["expiring"] += _remind_expiring(organisation, settings)
 	return sent
 
 
@@ -118,6 +137,7 @@ def set_organisation_nudges(
 	nudge_stalled: int,
 	nudge_interval_days: int,
 	weekly_digest: int,
+	nudge_expiring_certificates: int | None = None,
 ) -> dict:
 	"""The organisation's four nudge switches and two day counts, in one save.
 
@@ -135,6 +155,9 @@ def set_organisation_nudges(
 		),
 		"weekly_digest": cint(weekly_digest),
 	}
+	# A caller that does not know about this switch leaves it as it was.
+	if nudge_expiring_certificates is not None:
+		values["nudge_expiring_certificates"] = cint(nudge_expiring_certificates)
 	if not frappe.db.exists("LMS Organisation", organisation):
 		frappe.throw(
 			_("No organisation found with the name {0}.").format(organisation), frappe.ValidationError
@@ -297,6 +320,121 @@ def _nudge_stalled_one(
 		frappe.db.rollback(save_point=savepoint)
 		frappe.log_error(title="nudge-stalled", message=frappe.get_traceback())
 		return False
+
+
+def expiry_stage(expiry, today) -> str | None:
+	"""Which reminder a certificate is due: "30", "7", "expired" or none."""
+	days_left = date_diff(expiry, today)
+	if days_left < 0:
+		return "expired" if -days_left <= EXPIRED_WITHIN_DAYS else None
+	due = [stage for stage in EXPIRY_STAGES if days_left <= stage]
+	return str(min(due)) if due else None
+
+
+def _remind_expiring(organisation: str, settings: frappe._dict) -> int:
+	"""Tell each learner about a certificate that is about to lapse, once per stage."""
+	today = getdate()
+	told = set(
+		frappe.get_all(
+			"LMS Nudge",
+			filters={"organisation": organisation, "kind": KIND_EXPIRING},
+			pluck="note",
+		)
+	)
+	sent = 0
+	for row in _lapsing_certificates(organisation, today):
+		stage = expiry_stage(row.expiry_date, today)
+		note = f"{row.name}:{stage}"
+		if not stage or note in told or _renewed(row):
+			continue
+		savepoint = _savepoint("nudge_expiry")
+		frappe.db.savepoint(savepoint)
+		try:
+			_send_expiry_mail(row, stage, settings.organisation_name)
+			_insert_nudge(
+				organisation=organisation,
+				member=row.member,
+				member_name=row.full_name,
+				kind=KIND_EXPIRING,
+				course=row.course,
+				note=note,
+			)
+			sent += 1
+		except Exception:
+			frappe.db.rollback(save_point=savepoint)
+			frappe.log_error(title="nudge-expiry", message=frappe.get_traceback())
+	return sent
+
+
+def _lapsing_certificates(organisation: str, today) -> list[frappe._dict]:
+	Certificate = frappe.qb.DocType("LMS Certificate")
+	Member = frappe.qb.DocType("LMS Organisation Member")
+	User = frappe.qb.DocType("User")
+	return (
+		frappe.qb.from_(Certificate)
+		.join(Member)
+		.on(
+			(Member.organisation == organisation)
+			& (Member.member == Certificate.member)
+			& (Member.active == 1)
+		)
+		.join(User)
+		.on((User.name == Certificate.member) & (User.enabled == 1))
+		.select(
+			Certificate.name,
+			Certificate.member,
+			Certificate.course,
+			Certificate.course_title,
+			Certificate.batch_title,
+			Certificate.expiry_date,
+			User.full_name,
+		)
+		.where(
+			(Certificate.published == 1)
+			& (Certificate.expiry_date >= add_days(today, -EXPIRED_WITHIN_DAYS))
+			& (Certificate.expiry_date <= add_days(today, max(EXPIRY_STAGES)))
+		)
+		.run(as_dict=True)
+	)
+
+
+def _renewed(row: frappe._dict) -> bool:
+	"""A later certificate for the same course, or one that never lapses."""
+	if not row.course:
+		return False
+	Certificate = frappe.qb.DocType("LMS Certificate")
+	return bool(
+		frappe.qb.from_(Certificate)
+		.select(Certificate.name)
+		.where(
+			(Certificate.member == row.member)
+			& (Certificate.course == row.course)
+			& (Certificate.name != row.name)
+			& (Certificate.published == 1)
+			& (Certificate.expiry_date.isnull() | (Certificate.expiry_date > row.expiry_date))
+		)
+		.limit(1)
+		.run()
+	)
+
+
+def _send_expiry_mail(row: frappe._dict, stage: str, organisation_name: str) -> None:
+	title = row.course_title or row.batch_title or _("your training")
+	when = formatdate(row.expiry_date, "dd/MM/yyyy")
+	if stage == "expired":
+		subject = _("Your certificate for {0} has expired").format(title)
+		line = _("Your certificate for {0} expired on {1}.")
+	else:
+		subject = _("Your certificate for {0} expires on {1}").format(title, when)
+		line = _("Your certificate for {0} expires on {1}.")
+	link = get_url(f"/{get_lms_path()}/courses/{row.course}" if row.course else f"/{get_lms_path()}")
+	message = '<p>{}</p><p>{}</p><p><a href="{}">{}</a></p>'.format(
+		escape_html(_("Hello {0},").format(row.full_name)),
+		escape_html(line.format(title, when)),
+		escape_html(link),
+		escape_html(_("Renew it on {0}").format(organisation_name)),
+	)
+	send_branded_mail(recipients=[row.member], subject=subject, message=message, copy_owner=False)
 
 
 def _never_signed_in_rows(organisation: str, after_days: int) -> list[frappe._dict]:

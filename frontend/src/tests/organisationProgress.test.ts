@@ -643,6 +643,7 @@ describe('OrganisationProgress', () => {
 			nudge_stalled: 1,
 			nudge_interval_days: 14,
 			weekly_digest: 1,
+			nudge_expiring_certificates: 0,
 		})
 		expect(toast.success).toHaveBeenCalledWith('Saved')
 	})

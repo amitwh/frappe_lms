@@ -23,7 +23,8 @@
   "nudge_after_days",
   "nudge_stalled",
   "nudge_interval_days",
-  "weekly_digest"
+  "weekly_digest",
+  "nudge_expiring_certificates"
  ],
  "fields": [
   {
@@ -129,12 +130,19 @@
    "fieldname": "weekly_digest",
    "fieldtype": "Check",
    "label": "Weekly summary to the Admins"
+  },
+  {
+   "default": "0",
+   "description": "Mail a learner, 30 and 7 days before a certificate lapses and once after.",
+   "fieldname": "nudge_expiring_certificates",
+   "fieldtype": "Check",
+   "label": "Remind about expiring certificates"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-08 10:00:00.000000",
+ "modified": "2026-12-31 00:30:00.000000",
  "modified_by": "Administrator",
  "module": "LMS",
  "name": "LMS Organisation",

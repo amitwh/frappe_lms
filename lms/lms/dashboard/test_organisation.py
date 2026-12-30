@@ -280,6 +280,7 @@ class TestOrganisationDashboard(BaseTestUtils):
 				"stalled": 1,
 				"interval_days": 7,
 				"weekly_digest": 1,
+				"expiring_certificates": 0,
 			},
 		)
 

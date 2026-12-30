@@ -68,6 +68,7 @@ export interface OrganisationNudges {
 	stalled: 0 | 1
 	interval_days: number
 	weekly_digest: 0 | 1
+	expiring_certificates?: 0 | 1
 }
 
 export interface OrganisationDashboard {
@@ -146,24 +147,24 @@ export interface IssueCertificatesResult {
 }
 
 export const getDashboard = (
-	organisation: string
+	organisation: string,
 ): Promise<OrganisationDashboard> =>
 	call(ORG_DASHBOARD_METHOD, { organisation })
 
 export const getProgress = (
-	query: ProgressQuery
+	query: ProgressQuery,
 ): Promise<OrganisationProgressResult> => call(ORG_PROGRESS_METHOD, query)
 
 export const issueCertificates = (
 	organisation: string,
-	course: string
+	course: string,
 ): Promise<IssueCertificatesResult> =>
 	call(ORG_ISSUE_METHOD, { organisation, course })
 
 /** The switches, under the names the settings carry on the document. */
 export const setNudges = (
 	organisation: string,
-	nudges: OrganisationNudges
+	nudges: OrganisationNudges,
 ): Promise<OrganisationNudges> =>
 	call(ORG_NUDGES_METHOD, {
 		organisation,
@@ -172,6 +173,7 @@ export const setNudges = (
 		nudge_stalled: nudges.stalled,
 		nudge_interval_days: nudges.interval_days,
 		weekly_digest: nudges.weekly_digest,
+		nudge_expiring_certificates: nudges.expiring_certificates,
 	})
 
 // Stages
@@ -187,7 +189,7 @@ export const stageLabel = (stage: ProgressStage): string =>
 			stalled: 'Stalled',
 			completed: 'Completed',
 			certified: 'Certified',
-		}[stage]
+		}[stage],
 	)
 
 /** Red for the unreachable, amber for the stalled, green for a finish. */
@@ -226,7 +228,7 @@ export const progressOrderKey = (course: string): string => `progress:${course}`
  */
 export const cycleSort = (
 	current: ProgressSort | null,
-	key: string
+	key: string,
 ): ProgressSort | null => {
 	if (current?.key !== key) return { key, order: 'asc' }
 	if (current.order === 'asc') return { key, order: 'desc' }
@@ -239,7 +241,7 @@ export const cycleSort = (
 /** The member's cell for a course, or null when the row names no entry. */
 export const courseProgress = (
 	row: OrganisationProgressRow,
-	course: string
+	course: string,
 ): CourseProgress | null => row.progress?.[course] ?? null
 
 export const isEnrolled = (cell: CourseProgress | null): boolean =>
@@ -275,13 +277,13 @@ export interface ProgressExportParams {
 /** The full URL a GET asks for the file with, query included. */
 export const exportMethodUrl = (
 	method: string,
-	params: Record<string, string>
+	params: Record<string, string>,
 ): string => `/api/method/${method}?${new URLSearchParams(params).toString()}`
 
 /** The applied filters travel with the export, the sort included. */
 export const progressExportUrl = (
 	params: ProgressExportParams,
-	file_format: ExportFormat
+	file_format: ExportFormat,
 ): string => {
 	const query: Record<string, string> = { organisation: params.organisation }
 	if (params.course) query.course = params.course
@@ -297,7 +299,7 @@ export const progressExportUrl = (
 
 export const recordsExportUrl = (
 	organisation: string,
-	file_format: ExportFormat
+	file_format: ExportFormat,
 ): string =>
 	exportMethodUrl(ORG_RECORDS_EXPORT_METHOD, {
 		organisation,
@@ -311,21 +313,24 @@ const fileSlug = (name: string): string =>
 export const downloadProgressExport = async (
 	organisationName: string,
 	params: ProgressExportParams,
-	file_format: ExportFormat
+	file_format: ExportFormat,
 ): Promise<void> => {
 	const response = await request(progressExportUrl(params, file_format))
-	save(await response.blob(), `${fileSlug(organisationName)}-progress.${file_format}`)
+	save(
+		await response.blob(),
+		`${fileSlug(organisationName)}-progress.${file_format}`,
+	)
 }
 
 /** One row per certificate of the organisation. */
 export const downloadRecordsExport = async (
 	organisationName: string,
 	organisation: string,
-	file_format: ExportFormat
+	file_format: ExportFormat,
 ): Promise<void> => {
 	const response = await request(recordsExportUrl(organisation, file_format))
 	save(
 		await response.blob(),
-		`${fileSlug(organisationName)}-certificates.${file_format}`
+		`${fileSlug(organisationName)}-certificates.${file_format}`,
 	)
 }

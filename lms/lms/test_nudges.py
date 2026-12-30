@@ -207,7 +207,7 @@ class TestNudges(BaseTestUtils):
 
 	def test_nothing_is_sent_when_both_nudges_are_off(self):
 		with patch("frappe.sendmail") as sendmail:
-			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 0})
+			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 0, "expiring": 0})
 		self.assertEqual(sendmail.call_count, 0)
 		self.assertFalse(self._nudges_for())
 
@@ -215,7 +215,7 @@ class TestNudges(BaseTestUtils):
 		self._switch_nudges(never=1, stalled=1)
 		frappe.db.set_value("LMS Organisation", self.organisation, "active", 0)
 		with patch("frappe.sendmail") as sendmail:
-			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 0})
+			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 0, "expiring": 0})
 		self.assertEqual(sendmail.call_count, 0)
 		self.assertFalse(self._nudges_for())
 
@@ -225,7 +225,7 @@ class TestNudges(BaseTestUtils):
 	def test_a_never_signed_in_learner_gets_the_setup_mail_with_a_link(self):
 		self._switch_nudges(never=1)
 		with patch("frappe.sendmail") as sendmail:
-			self.assertEqual(send_nudges(), {"never_signed_in": 1, "stalled": 0})
+			self.assertEqual(send_nudges(), {"never_signed_in": 1, "stalled": 0, "expiring": 0})
 
 		self.assertEqual(sendmail.call_count, 1)
 		call = sendmail.call_args.kwargs
@@ -256,7 +256,7 @@ class TestNudges(BaseTestUtils):
 		key = frappe.db.get_value("User", self.learner, "reset_password_key")
 
 		with patch("frappe.sendmail") as sendmail:
-			self.assertEqual(send_nudges(), {"never_signed_in": 1, "stalled": 0})
+			self.assertEqual(send_nudges(), {"never_signed_in": 1, "stalled": 0, "expiring": 0})
 
 		call = sendmail.call_args.kwargs
 		self.assertIn(self.learner, call["recipients"])
@@ -279,7 +279,7 @@ class TestNudges(BaseTestUtils):
 		)
 		frappe.db.set_value("LMS Organisation Member", membership, "creation", add_days(now_datetime(), -1))
 		with patch("frappe.sendmail") as sendmail:
-			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 0})
+			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 0, "expiring": 0})
 		self.assertEqual(sendmail.call_count, 0)
 		self.assertFalse(self._nudges_for(member=self.learner))
 
@@ -287,7 +287,7 @@ class TestNudges(BaseTestUtils):
 		self._switch_nudges(never=1, interval=7)
 		self._nudge_row(self.learner, "Never signed in", sent_days_ago=3)
 		with patch("frappe.sendmail") as sendmail:
-			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 0})
+			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 0, "expiring": 0})
 		self.assertEqual(sendmail.call_count, 0)
 		self.assertEqual(len(self._nudges_for(kind="Never signed in", member=self.learner)), 1)
 
@@ -295,7 +295,7 @@ class TestNudges(BaseTestUtils):
 		self._switch_nudges(never=1, interval=7)
 		self._nudge_row(self.learner, "Never signed in", sent_days_ago=8)
 		with patch("frappe.sendmail") as sendmail:
-			self.assertEqual(send_nudges(), {"never_signed_in": 1, "stalled": 0})
+			self.assertEqual(send_nudges(), {"never_signed_in": 1, "stalled": 0, "expiring": 0})
 		self.assertEqual(sendmail.call_count, 1)
 		self.assertEqual(len(self._nudges_for(kind="Never signed in", member=self.learner)), 2)
 
@@ -316,7 +316,7 @@ class TestNudges(BaseTestUtils):
 	def test_an_enrollment_idle_for_twenty_days_gets_the_course_reminder(self):
 		self._switch_nudges(stalled=1)
 		with patch("frappe.sendmail") as sendmail:
-			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 1})
+			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 1, "expiring": 0})
 
 		self.assertEqual(sendmail.call_count, 1)
 		call = sendmail.call_args.kwargs
@@ -356,7 +356,7 @@ class TestNudges(BaseTestUtils):
 		self._switch_nudges(stalled=1)
 		with patch("frappe.sendmail") as sendmail:
 			# The fixture's own stalled learner is the one reminder that goes out.
-			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 1})
+			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 1, "expiring": 0})
 		recipients = {r for call in sendmail.call_args_list for r in call.kwargs["recipients"]}
 		self.assertNotIn(absent, recipients)
 		self.assertFalse(self._nudges_for(kind="Stalled", member=absent))
@@ -365,14 +365,14 @@ class TestNudges(BaseTestUtils):
 		self._switch_nudges(stalled=1)
 		self._nudge_row(self.stalled_learner, "Stalled", sent_days_ago=3, course=self.course)
 		with patch("frappe.sendmail") as sendmail:
-			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 0})
+			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 0, "expiring": 0})
 		self.assertEqual(sendmail.call_count, 0)
 
 	def test_an_old_stalled_nudge_is_repeated(self):
 		self._switch_nudges(stalled=1)
 		self._nudge_row(self.stalled_learner, "Stalled", sent_days_ago=8, course=self.course)
 		with patch("frappe.sendmail") as sendmail:
-			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 1})
+			self.assertEqual(send_nudges(), {"never_signed_in": 0, "stalled": 1, "expiring": 0})
 		self.assertEqual(sendmail.call_count, 1)
 		self.assertEqual(len(self._nudges_for(kind="Stalled", member=self.stalled_learner)), 2)
 
@@ -383,8 +383,8 @@ class TestNudges(BaseTestUtils):
 			calls_after_first = sendmail.call_count
 			second = send_nudges()
 
-		self.assertEqual(first, {"never_signed_in": 1, "stalled": 1})
-		self.assertEqual(second, {"never_signed_in": 0, "stalled": 0})
+		self.assertEqual(first, {"never_signed_in": 1, "stalled": 1, "expiring": 0})
+		self.assertEqual(second, {"never_signed_in": 0, "stalled": 0, "expiring": 0})
 		self.assertEqual(sendmail.call_count, calls_after_first)
 
 	# The weekly digest

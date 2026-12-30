@@ -87,6 +87,7 @@ def get_organisation_dashboard(organisation: str) -> dict:
 			"stalled": cint(org.nudge_stalled),
 			"interval_days": cint(org.nudge_interval_days),
 			"weekly_digest": cint(org.weekly_digest),
+			"expiring_certificates": cint(org.nudge_expiring_certificates),
 		},
 	}
 
@@ -224,6 +225,7 @@ def _check_organisation_access(organisation) -> frappe._dict:
 			"nudge_stalled",
 			"nudge_interval_days",
 			"weekly_digest",
+			"nudge_expiring_certificates",
 		],
 		as_dict=True,
 	)

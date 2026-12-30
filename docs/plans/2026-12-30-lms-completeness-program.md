@@ -12,9 +12,9 @@ tests, browser check where there is UI, one commit, push.
 | # | Stage | Status |
 |---|---|---|
 | 0 | Version and build stamp, "new version available" notice | done |
-| 1 | Secrets out of the image (runtime-only variables), app-owned password rotation | |
-| 2 | Pin base images by digest; build once, deploy twice | |
-| 3 | Certificate renewal reminders | |
+| 1 | Secrets out of the image (argument injection off on both Coolifys); old-image removal and rotation at deploy time | setting done |
+| 2 | Pin base images by digest; build once, deploy twice | on wrapper branch ci/build-once; needs read:packages token on both servers |
+| 3 | Certificate renewal reminders | done |
 | 4 | Course prerequisites | |
 | 5 | Learner training record (printable) | |
 | 6 | Line manager ("my team") view | |
