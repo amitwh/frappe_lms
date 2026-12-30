@@ -61,9 +61,13 @@
 					<ListRow>
 						<ListCell :class="STICKY_MEMBER">
 							<div class="flex min-w-0 flex-col">
-								<span class="truncate text-p-base text-ink-gray-8">
+								<a
+									class="truncate text-p-base text-ink-gray-8 underline-offset-2 hover:underline"
+									:href="safeUrl(recordUrl(row.member))"
+									:title="__('Training record')"
+								>
 									{{ row.member_name }}
-								</span>
+								</a>
 								<span class="truncate text-p-sm text-ink-gray-6">
 									{{ row.member }}
 								</span>
@@ -151,6 +155,11 @@
 </template>
 
 <script setup lang="ts">
+import { getLmsRoute } from '@/utils/basePath'
+import { safeUrl } from '@/utils/safeUrl'
+
+const recordUrl = (member: string) =>
+	getLmsRoute(`training-record/${encodeURIComponent(member)}`)
 import { Badge, Button, Dialog, Progress, toast } from 'frappe-ui'
 import {
 	List,

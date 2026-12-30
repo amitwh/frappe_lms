@@ -298,6 +298,16 @@ const userDropdownOptions = computed(() => {
 					},
 				},
 				{
+					icon: 'lucide-file-check',
+					label: __('My training record'),
+					onClick: () => {
+						router.push({ name: 'TrainingRecord' })
+					},
+					condition: () => {
+						return isLoggedIn
+					},
+				},
+				{
 					icon: 'lucide-log-in',
 					label: __('Log in'),
 					onClick: () => {

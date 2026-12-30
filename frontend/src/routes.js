@@ -169,6 +169,12 @@ export const routes = [
 		component: () => import('@/pages/Statistics.vue'),
 	},
 	{
+		path: '/training-record/:member?',
+		name: 'TrainingRecord',
+		component: () => import('@/pages/TrainingRecord.vue'),
+		props: true,
+	},
+	{
 		path: '/leaderboard',
 		name: 'Leaderboard',
 		component: () => import('@/pages/Leaderboard.vue'),

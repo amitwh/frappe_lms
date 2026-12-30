@@ -49,6 +49,15 @@
 			</div>
 
 			<SettingsRowList :groups="groups" @action="activate" />
+			<div class="px-5 pt-3 text-center">
+				<router-link
+					v-if="user.username"
+					:to="{ name: 'TrainingRecord' }"
+					class="inline-flex min-h-11 items-center rounded-5 px-3 text-p-base text-ink-gray-8 hover:bg-surface-gray-3"
+				>
+					{{ __('My training record') }}
+				</router-link>
+			</div>
 			<p class="px-5 py-4 text-center text-p-xs text-ink-gray-6">
 				{{ buildLabel(running) }}
 			</p>

@@ -16,7 +16,7 @@ tests, browser check where there is UI, one commit, push.
 | 2 | Pin base images by digest; build once, deploy twice | on wrapper branch ci/build-once; needs read:packages token on both servers |
 | 3 | Certificate renewal reminders | done |
 | 4 | Course prerequisites | done |
-| 5 | Learner training record (printable) | |
+| 5 | Learner training record (printable) | done |
 | 6 | Line manager ("my team") view | |
 | 7 | Course feedback surveys | |
 | 8 | Course versions (which version did each person complete) | |

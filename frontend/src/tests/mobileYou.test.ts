@@ -112,6 +112,7 @@ const openYou = async () => {
 		history: createMemoryHistory(),
 		routes: [
 			{ path: '/you', name: 'MobileYou', component: MobileYou },
+			{ path: '/training-record', name: 'TrainingRecord', component: Blank },
 			{ path: '/batches', name: 'Batches', component: Blank },
 			{ path: '/certifications', name: 'Certifications', component: Blank },
 			{ path: '/user/:username', name: 'Profile', component: Blank },
@@ -133,7 +134,7 @@ const openYou = async () => {
 
 const rowLabelled = (
 	wrapper: { findAll: (s: string) => DOMWrapper<Element>[] },
-	label: string
+	label: string,
 ): DOMWrapper<Element> | undefined =>
 	wrapper.findAll('button').find((button) => button.text().includes(label))
 
@@ -243,7 +244,7 @@ describe('picking a row', () => {
 
 		expect(setThemePreference).toHaveBeenCalledWith('dark')
 		expect(wrapper.find('[data-testid="colour-mode-sheet"]').exists()).toBe(
-			false
+			false,
 		)
 	})
 })
