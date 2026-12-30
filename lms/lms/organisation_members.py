@@ -102,7 +102,7 @@ def get_organisation_members() -> dict:
 	rows = frappe.get_all(
 		"LMS Organisation Member",
 		filters={"organisation": ("in", organisations)} if organisations else {},
-		fields=["organisation", "member", "member_name", "role", "active", "from_date", "to_date"],
+		fields=["organisation", "member", "member_name", "role", "active", "from_date", "to_date", "manager"],
 		order_by="organisation asc, member_name asc",
 	)
 
@@ -135,6 +135,7 @@ def get_organisation_members() -> dict:
 				"member_name": row.member_name,
 				"email": member.email if member else None,
 				"role": row.role,
+				"manager": row.manager,
 				"active": bool(row.active),
 				"from_date": row.from_date,
 				"to_date": row.to_date,

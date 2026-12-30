@@ -298,6 +298,16 @@ const userDropdownOptions = computed(() => {
 					},
 				},
 				{
+					icon: 'lucide-users',
+					label: __('My team'),
+					onClick: () => {
+						router.push({ name: 'MyTeam' })
+					},
+					condition: () => {
+						return isLoggedIn && userResource.data?.has_team
+					},
+				},
+				{
 					icon: 'lucide-file-check',
 					label: __('My training record'),
 					onClick: () => {

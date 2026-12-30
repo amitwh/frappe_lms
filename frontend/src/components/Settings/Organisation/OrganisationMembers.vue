@@ -69,6 +69,16 @@
 			@added="load"
 		/>
 
+		<SetManagerDialog
+			v-model:open="managerDialog"
+			:organisation="managerRow?.organisation ?? ''"
+			:member="managerRow?.member ?? ''"
+			:member-name="managerRow?.member_name ?? ''"
+			:current="managerRow?.manager ?? null"
+			:people="colleagues"
+			@saved="load"
+		/>
+
 		<SetPhoneDialog
 			v-model:open="phoneDialog"
 			:organisation="phoneRow?.organisation ?? ''"
@@ -152,6 +162,7 @@ import SettingsLayout from '@/components/Layouts/settings/desktop/SettingsLayout
 import SettingsTable from '@/components/Layouts/settings/desktop/SettingsTable.vue'
 import AddMemberDialog from '@/components/Settings/Organisation/AddMemberDialog.vue'
 import SetPhoneDialog from '@/components/Settings/Organisation/SetPhoneDialog.vue'
+import SetManagerDialog from '@/components/Settings/Organisation/SetManagerDialog.vue'
 import {
 	getMemberWhatsappLink,
 	getMembers,
@@ -216,6 +227,20 @@ const groups = computed(() =>
 // What the add dialog can file a member under: the orgs these rows name,
 // which is the caller's administered orgs (a Moderator's: all of them).
 const orgOptions = computed(() => organisationOptions(rows.value))
+
+const managerDialog = ref(false)
+const managerRow = ref<any>(null)
+const openSetManager = (row: any) => {
+	managerRow.value = row
+	managerDialog.value = true
+}
+// The people who could manage the chosen member: the same organisation's.
+const colleagues = computed(() =>
+	rows.value.filter(
+		(person: any) =>
+			person.active && person.organisation === managerRow.value?.organisation
+	)
+)
 
 const load = async () => {
 	loading.value = true
@@ -569,6 +594,11 @@ const columns = computed<SettingsListColumn[]>(() => {
 					label: __('Resend invite'),
 					icon: 'lucide-send',
 					onClick: () => resendInvite(row),
+				},
+				{
+					label: __('Set manager'),
+					icon: 'lucide-users',
+					onClick: () => openSetManager(row),
 				},
 				{
 					label: __('Set phone'),

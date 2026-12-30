@@ -51,6 +51,13 @@
 			<SettingsRowList :groups="groups" @action="activate" />
 			<div class="px-5 pt-3 text-center">
 				<router-link
+					v-if="user.has_team"
+					:to="{ name: 'MyTeam' }"
+					class="inline-flex min-h-11 items-center rounded-5 px-3 text-p-base text-ink-gray-8 hover:bg-surface-gray-3"
+				>
+					{{ __('My team') }}
+				</router-link>
+				<router-link
 					v-if="user.username"
 					:to="{ name: 'TrainingRecord' }"
 					class="inline-flex min-h-11 items-center rounded-5 px-3 text-p-base text-ink-gray-8 hover:bg-surface-gray-3"

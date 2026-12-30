@@ -12,6 +12,7 @@
   "member_name",
   "column_break_lms1",
   "role",
+  "manager",
   "active",
   "section_break_lms2",
   "from_date",
@@ -78,12 +79,19 @@
    "fieldname": "to_date",
    "fieldtype": "Date",
    "label": "To Date"
+  },
+  {
+   "fieldname": "manager",
+   "fieldtype": "Link",
+   "label": "Line Manager",
+   "options": "User",
+   "search_index": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-06 09:00:00.000000",
+ "modified": "2026-12-31 00:50:00.000000",
  "modified_by": "Administrator",
  "module": "LMS",
  "name": "LMS Organisation Member",

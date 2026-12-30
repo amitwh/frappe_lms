@@ -9,6 +9,7 @@ from frappe import _
 from frappe.utils import cint, today
 
 from lms.lms.permissions import can_view_learner
+from lms.lms.team import reports_of
 from lms.lms.utils import has_moderator_role
 
 
@@ -18,7 +19,7 @@ def get_training_record(member: str | None = None) -> dict:
 	member = member or user
 	if not isinstance(member, str) or user == "Guest":
 		raise frappe.PermissionError
-	if member != user and not (has_moderator_role() or can_view_learner(member)):
+	if member != user and not (has_moderator_role() or can_view_learner(member) or member in reports_of()):
 		frappe.throw(_("You cannot read this person's training record."), frappe.PermissionError)
 
 	person = frappe.db.get_value("User", member, ["full_name", "email"], as_dict=True)
