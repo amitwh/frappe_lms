@@ -99,6 +99,10 @@ vi.mock('@/components/RichTextEditor.vue', () => ({
 	}),
 }))
 vi.mock('@/utils', () => ({ validateFile: vi.fn() }))
+// Asks the server on its own; test_similarity covers what it answers.
+vi.mock('@/components/SimilarityCheck.vue', () => ({
+	default: defineComponent({ setup: () => () => null }),
+}))
 
 import Assignment from '@/components/Assignment.vue'
 

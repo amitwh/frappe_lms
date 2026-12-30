@@ -39,7 +39,7 @@
 					<span v-else>{{ __('another learner') }}</span>
 				</li>
 			</ul>
-			<p class="mt-1 text-ink-gray-5">
+			<p class="mt-1 text-ink-gray-6">
 				{{
 					report.data.method === 'text'
 						? __('Runs of five words are compared. Read both before deciding.')
