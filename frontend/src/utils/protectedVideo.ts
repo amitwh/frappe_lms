@@ -2,7 +2,9 @@ import { createApp, h } from 'vue'
 import type { App } from 'vue'
 import type { BlockAPI } from '@editorjs/editorjs'
 import { ShieldCheck } from 'lucide-vue-next'
-import ProtectedVideoPlayer from '@/components/ProtectedVideoPlayer.vue'
+import ProtectedVideoBlock from '@/components/ProtectedVideoBlock.vue'
+import VideoMarkersForm from '@/components/VideoMarkersForm.vue'
+import type { Chapter, TimedQuiz } from '@/utils/videoMarkers'
 import { registerDirectives } from '@/directives'
 import { mountBlock } from '@/utils/blockMount'
 import { uploadFile } from '@/utils/chunkedUpload'
@@ -17,7 +19,7 @@ type CaptionTrack = { language_code: string; label: string; url: string }
 // werkzeug Response straight to the wire); the POSTs answer in `message`.
 const captionsUrl = (asset: string) =>
 	`/api/method/lms.lms.api_media.get_media_captions?asset=${encodeURIComponent(
-		asset
+		asset,
 	)}`
 
 const answered = (status: number) =>
@@ -42,7 +44,7 @@ async function listCaptions(asset: string): Promise<CaptionTrack[]> {
 
 async function postCaption(
 	method: string,
-	body: Record<string, unknown>
+	body: Record<string, unknown>,
 ): Promise<any> {
 	const response = await fetch(`/api/method/${method}`, {
 		method: 'POST',
@@ -60,7 +62,7 @@ async function postCaption(
 	if (!response.ok) {
 		// serverMessage only reads what a frappe error body carries.
 		const shown = serverMessage(
-			payload as { message?: string; _server_messages?: string }
+			payload as { message?: string; _server_messages?: string },
 		)
 		throw new Error(shown || answered(response.status))
 	}
@@ -70,6 +72,8 @@ async function postCaption(
 type ProtectedVideoData = {
 	asset?: string
 	poster?: string
+	chapters?: Chapter[]
+	quizzes?: TimedQuiz[]
 }
 
 // The `protected_video` EditorJS block: an instructor inserts it and names a
@@ -82,6 +86,7 @@ export class ProtectedVideo {
 	wrapper!: HTMLDivElement
 	playerApp: App | null = null
 	uploadField: UploadField | null = null
+	markersApp: App | null = null
 	captionField: UploadField | null = null
 	captionList: HTMLElement | null = null
 	captionAlert: HTMLElement | null = null
@@ -143,9 +148,11 @@ export class ProtectedVideo {
 			this.wrapper.append(note)
 			return
 		}
-		this.playerApp = mountBlock(this.wrapper, ProtectedVideoPlayer, {
+		this.playerApp = mountBlock(this.wrapper, ProtectedVideoBlock, {
 			asset: this.data.asset,
 			poster: this.data.poster,
+			chapters: this.data.chapters,
+			quizzes: this.data.quizzes,
 		})
 	}
 
@@ -168,7 +175,7 @@ export class ProtectedVideo {
 		const hint = document.createElement('div')
 		hint.className = 'text-p-sm text-ink-gray-6 mt-1'
 		hint.textContent = __(
-			'Upload a video, or enter the name of a transcoded asset (MA-YYYY-NNNNN). Learners get a watermarked streaming player.'
+			'Upload a video, or enter the name of a transcoded asset (MA-YYYY-NNNNN). Learners get a watermarked streaming player.',
 		)
 		box.append(hint)
 
@@ -177,11 +184,34 @@ export class ProtectedVideo {
 		this.uploadField = this.makeUploadField(assetInput)
 		box.append(this.uploadField.element, assetRow)
 		box.append(this.makeField('poster', __('Poster image URL')))
+		box.append(this.makeMarkers())
 
 		this.wrapper.append(box)
 		// Captions live on the asset, not in the block's data: any lesson using
 		// this asset gets them, so they are managed here only when one is named.
 		if (this.data.asset) this.renderCaptions(box)
+	}
+
+	// Chapter and quiz times, a small Vue form of its own.
+	private makeMarkers(): HTMLElement {
+		const holder = document.createElement('div')
+		// EditorJS normalize()s a block to see whether it is empty, which drops the
+		// empty text nodes Vue anchors its lists on (see utils/blockMount).
+		this.wrapper.normalize = () => {}
+		this.markersApp = createApp(VideoMarkersForm, {
+			chapters: this.data.chapters,
+			quizzes: this.data.quizzes,
+			onChange: (value: { chapters: Chapter[]; quizzes: TimedQuiz[] }) => {
+				this.data.chapters = value.chapters
+				this.data.quizzes = value.quizzes
+				this.block?.dispatchChange()
+			},
+		})
+		registerDirectives(this.markersApp)
+		// The page has already loaded the translations; this app only needs `__`.
+		this.markersApp.config.globalProperties.__ = window.__
+		this.markersApp.mount(holder)
+		return holder
 	}
 
 	// The caption section of the edit form: the tracks already on the asset,
@@ -225,7 +255,7 @@ export class ProtectedVideo {
 				const captionLabel = this.captionLabel.value.trim()
 				if (!languageCode || !captionLabel) {
 					throw new Error(
-						__('Enter a language code and a label for the captions.')
+						__('Enter a language code and a label for the captions.'),
 					)
 				}
 				// No doctype/docname fields: attaching to the asset needs the write
@@ -240,7 +270,7 @@ export class ProtectedVideo {
 							phase: 'uploading',
 							percent: Math.floor((uploaded / total) * 100),
 						}),
-					signal
+					signal,
 				)
 				await postCaption('lms.lms.api_media.add_media_caption', {
 					asset: this.data.asset,
@@ -348,7 +378,7 @@ export class ProtectedVideo {
 							phase: 'uploading',
 							percent: Math.floor((sentBytes / totalBytes) * 100),
 						}),
-					{ signal }
+					{ signal },
 				)
 				report({ phase: 'converting', asset })
 				await pollAsset('LMS Media Asset', asset, { signal })
@@ -392,6 +422,8 @@ export class ProtectedVideo {
 		this.uploadField = null
 		this.captionField?.destroy()
 		this.captionField = null
+		this.markersApp?.unmount()
+		this.markersApp = null
 		this.playerApp?.unmount()
 		this.playerApp = null
 	}
@@ -400,6 +432,8 @@ export class ProtectedVideo {
 		const data: ProtectedVideoData = {}
 		if (this.data.asset) data.asset = this.data.asset
 		if (this.data.poster) data.poster = this.data.poster
+		if (this.data.chapters?.length) data.chapters = this.data.chapters
+		if (this.data.quizzes?.length) data.quizzes = this.data.quizzes
 		return data
 	}
 }

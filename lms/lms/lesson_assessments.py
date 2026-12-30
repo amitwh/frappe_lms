@@ -23,6 +23,9 @@ from lms.lms.utils import get_editorjs_blocks
 # "program" block names its exercise under `data.exercise`.
 ASSESSMENT_BLOCK_KEYS = {"quiz": "quiz", "assignment": "assignment", "program": "exercise"}
 
+# Blocks that carry quizzes timed inside a video, as `data.quizzes`.
+VIDEO_QUIZ_BLOCKS = ("upload", "protected_video")
+
 # Legacy `body` macros, from before the block editor. get_quiz_progress and
 # get_assignment_progress already honour these.
 LEGACY_MACRO_DOCTYPES = {"Quiz": "LMS Quiz", "Assignment": "LMS Assignment"}
@@ -85,12 +88,12 @@ def _assessments_in_blocks(content: str) -> list[dict]:
 		key = ASSESSMENT_BLOCK_KEYS.get(block_type)
 		if doctype and key and data.get(key):
 			found.append({"assessment_type": doctype, "assessment_name": data[key]})
-		if block_type == "upload":
-			found.extend(_quizzes_in_upload_block(data))
+		if block_type in VIDEO_QUIZ_BLOCKS:
+			found.extend(_quizzes_in_video_block(data))
 	return found
 
 
-def _quizzes_in_upload_block(data: dict) -> list[dict]:
+def _quizzes_in_video_block(data: dict) -> list[dict]:
 	"""In-video quizzes. get_quiz_progress has always read these; nothing ever placed them."""
 	rows = data.get("quizzes")
 	if not isinstance(rows, list):
@@ -223,7 +226,7 @@ def _rename_in_block(block_type, data: dict, doctype: str, old: str, new: str) -
 		return True
 
 	changed = False
-	if block_type == "upload" and doctype == "LMS Quiz" and isinstance(data.get("quizzes"), list):
+	if block_type in VIDEO_QUIZ_BLOCKS and doctype == "LMS Quiz" and isinstance(data.get("quizzes"), list):
 		for row in data["quizzes"]:
 			if isinstance(row, dict) and row.get("quiz") == old:
 				row["quiz"] = new

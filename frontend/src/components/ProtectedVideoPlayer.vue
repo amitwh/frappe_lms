@@ -274,6 +274,13 @@ const props = defineProps<{
 	preview?: boolean
 }>()
 
+const emit = defineEmits<{
+	/** The playhead moved, in seconds. */
+	time: [seconds: number]
+	/** Playback was put back where this learner stopped last time. */
+	resume: [seconds: number]
+}>()
+
 // The player never shows native controls: they allow download, frame-stepping
 // past the seek bar and picture-in-picture, none of which protected content
 // permits. Every transport below is ours.
@@ -421,6 +428,7 @@ const seekToResume = (): void => {
 	if (!lessonTracking || !video) return
 	const position = lessonTracking.resumeFor(props.asset)
 	if (!(position > 0)) return
+	emit('resume', position)
 	// Seed the skip guard with the furthest watched point BEFORE seeking, so
 	// the automatic resume is never read as a skip and snapped back.
 	allowSkipUpTo(video, lessonTracking.watchedFor(props.asset))
@@ -675,6 +683,7 @@ const togglePlay = (): void => {
 
 const syncTime = (): void => {
 	currentTime.value = videoRef.value?.currentTime ?? 0
+	emit('time', currentTime.value)
 	reportProgress()
 }
 
@@ -773,7 +782,16 @@ onBeforeUnmount(() => {
 	playlistUrl = null
 })
 
-defineExpose({ setSpeed, playbackRate, status })
+defineExpose({
+	setSpeed,
+	playbackRate,
+	status,
+	// What the chapter list and timed quizzes around the player drive it with. A
+	// jump goes through the element, so the no-skipping guard still applies.
+	seek: (seconds: number) => seekTo(String(seconds)),
+	play: () => videoRef.value?.play()?.catch(() => {}),
+	pause: () => videoRef.value?.pause(),
+})
 </script>
 
 <style scoped>

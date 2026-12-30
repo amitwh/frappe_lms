@@ -24,7 +24,7 @@ from lms.lms.doctype.lms_enrollment.lms_enrollment import (
 )
 from lms.lms.embeds import get_embed_config, get_rejected_embeds, is_tracked_video_block
 from lms.lms.html_sanitizer import sanitize_lesson_svg_blocks
-from lms.lms.lesson_assessments import lesson_assessment_rows
+from lms.lms.lesson_assessments import VIDEO_QUIZ_BLOCKS, lesson_assessment_rows
 from lms.lms.permissions import (
 	INSTRUCTOR_FIELDS,
 	can_access_lesson,
@@ -943,7 +943,7 @@ def get_lesson_quizzes(lesson: str) -> list:
 			data = block.get("data") or {}
 			if block.get("type") == "quiz":
 				quizzes.append(data.get("quiz"))
-			if block.get("type") == "upload":
+			if block.get("type") in VIDEO_QUIZ_BLOCKS:
 				quizzes_in_video = data.get("quizzes")
 				if isinstance(quizzes_in_video, list):
 					for row in quizzes_in_video:
