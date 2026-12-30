@@ -4640,6 +4640,9 @@ def recalculate_course_progress(course: str, member: str):
 	update_enrollment(membership, {"progress": progress})
 
 	if flt(progress) >= 100:
+		from lms.lms.course_versions import stamp_completion
+
+		stamp_completion(membership, course)
 		# A completed course is one of the two facts that earn the batch's
 		# certificate. Imported here: the certificate controller imports this
 		# module, so a module-level import would be a cycle.

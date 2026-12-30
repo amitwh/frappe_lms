@@ -59,7 +59,12 @@
 						:key="row.course"
 						class="break-inside-avoid border-b align-top"
 					>
-						<td class="py-2 pe-2">{{ row.title }}</td>
+						<td class="py-2 pe-2">
+							{{ row.title }}
+							<span v-if="row.version" class="text-ink-gray-6">
+								{{ __('(version {0})').format(row.version) }}
+							</span>
+						</td>
 						<td class="py-2 pe-2 tabular-nums">{{ date(row.enrolled_on) }}</td>
 						<td class="py-2 pe-2 tabular-nums">
 							{{

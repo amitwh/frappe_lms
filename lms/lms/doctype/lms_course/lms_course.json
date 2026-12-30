@@ -40,6 +40,7 @@
   "related_courses",
   "prerequisites",
   "survey_questions",
+  "version",
   "pricing_tab",
   "pricing_section",
   "paid_course",
@@ -604,6 +605,14 @@
    "fieldtype": "Table",
    "label": "Feedback Survey",
    "options": "LMS Survey Question"
+  },
+  {
+   "fieldname": "version",
+   "fieldtype": "Int",
+   "label": "Version",
+   "default": "1",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "is_published_field": "published",
@@ -622,7 +631,7 @@
   }
  ],
  "make_attachments_public": 1,
- "modified": "2026-12-31 01:00:00.000000",
+ "modified": "2026-12-31 01:10:00.000000",
  "modified_by": "sayali@frappe.io",
  "module": "LMS",
  "name": "LMS Course",

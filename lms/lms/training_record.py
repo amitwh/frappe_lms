@@ -47,7 +47,7 @@ def _courses(member: str) -> list[dict]:
 	enrollments = frappe.get_all(
 		"LMS Enrollment",
 		filters={"member": member, "member_type": "Student"},
-		fields=["course", "progress", "creation"],
+		fields=["course", "progress", "creation", "completed_version"],
 		order_by="creation asc",
 	)
 	names = [row.course for row in enrollments]
@@ -82,6 +82,7 @@ def _courses(member: str) -> list[dict]:
 			"title": titles.get(row.course, row.course),
 			"enrolled_on": str(row.creation.date()),
 			"progress": cint(row.progress),
+			"version": cint(row.completed_version) or None,
 			"completed_on": str(finished[row.course].date())
 			if cint(row.progress) >= 100 and row.course in finished
 			else None,

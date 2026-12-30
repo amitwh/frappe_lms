@@ -8,6 +8,8 @@
  "field_order": [
   "course",
   "progress",
+  "completed_version",
+  "completed_on",
   "payment",
   "current_lesson",
   "enrollment_from_batch",
@@ -246,12 +248,26 @@
    "label": "Organisation",
    "options": "LMS Organisation",
    "read_only": 1
+  },
+  {
+   "fieldname": "completed_version",
+   "fieldtype": "Int",
+   "label": "Completed Version",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "completed_on",
+   "fieldtype": "Datetime",
+   "label": "Completed On",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-12 22:50:01.000000",
+ "modified": "2026-12-31 01:10:00.000000",
  "modified_by": "sayali@frappe.io",
  "module": "LMS",
  "name": "LMS Enrollment",
