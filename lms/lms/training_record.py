@@ -9,6 +9,7 @@ from frappe import _
 from frappe.utils import cint, today
 
 from lms.lms.permissions import can_view_learner
+from lms.lms.skills import signoffs_of
 from lms.lms.team import reports_of
 from lms.lms.utils import has_moderator_role
 
@@ -34,6 +35,7 @@ def get_training_record(member: str | None = None) -> dict:
 		"email": person.email,
 		"courses": courses,
 		"certificates": certificates,
+		"signoffs": signoffs_of(member),
 		"totals": {
 			"courses": len(courses),
 			"completed": sum(1 for row in courses if row["completed_on"]),

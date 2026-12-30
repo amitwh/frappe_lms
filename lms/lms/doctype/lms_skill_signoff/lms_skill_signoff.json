@@ -1,0 +1,89 @@
+{
+ "actions": [],
+ "creation": "2026-12-31 01:20:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-31 01:20:00.000000",
+ "modified_by": "Administrator",
+ "module": "LMS",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "name": "LMS Skill Signoff",
+ "fields": [
+  {
+   "fieldname": "course",
+   "fieldtype": "Link",
+   "label": "Course",
+   "options": "LMS Course",
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "member",
+   "fieldtype": "Link",
+   "label": "Learner",
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "assessor",
+   "fieldtype": "Link",
+   "label": "Assessor",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "assessed_on",
+   "fieldtype": "Datetime",
+   "label": "Assessed On",
+   "reqd": 1
+  },
+  {
+   "fieldname": "result",
+   "fieldtype": "Select",
+   "label": "Result",
+   "options": "Competent\nNot yet competent",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "tasks",
+   "fieldtype": "JSON",
+   "label": "Tasks Assessed"
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Assessor's Note"
+  },
+  {
+   "fieldname": "evidence",
+   "fieldtype": "Attach Image",
+   "label": "Photo Evidence"
+  }
+ ],
+ "field_order": [
+  "course",
+  "member",
+  "assessor",
+  "assessed_on",
+  "result",
+  "tasks",
+  "note",
+  "evidence"
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "export": 1
+  }
+ ]
+}

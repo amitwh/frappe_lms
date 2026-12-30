@@ -169,6 +169,12 @@ export const routes = [
 		component: () => import('@/pages/Statistics.vue'),
 	},
 	{
+		path: '/courses/:courseName/assess',
+		name: 'SkillAssessment',
+		component: () => import('@/pages/SkillAssessment.vue'),
+		props: true,
+	},
+	{
 		path: '/my-team',
 		name: 'MyTeam',
 		component: () => import('@/pages/MyTeam.vue'),

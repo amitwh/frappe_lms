@@ -81,6 +81,7 @@ export interface CourseDetails extends Omit<
 	rating?: string
 	rating_count?: number
 	prerequisites?: { name: string; title: string; completed: boolean }[]
+	can_assess?: boolean
 	quiz_count?: number
 }
 

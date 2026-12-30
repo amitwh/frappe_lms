@@ -40,6 +40,7 @@
   "related_courses",
   "prerequisites",
   "survey_questions",
+  "skill_tasks",
   "version",
   "pricing_tab",
   "pricing_section",
@@ -613,6 +614,12 @@
    "default": "1",
    "read_only": 1,
    "no_copy": 1
+  },
+  {
+   "fieldname": "skill_tasks",
+   "fieldtype": "Table",
+   "label": "Practical Tasks",
+   "options": "LMS Skill Item"
   }
  ],
  "is_published_field": "published",
@@ -631,7 +638,7 @@
   }
  ],
  "make_attachments_public": 1,
- "modified": "2026-12-31 01:10:00.000000",
+ "modified": "2026-12-31 01:20:00.000000",
  "modified_by": "sayali@frappe.io",
  "module": "LMS",
  "name": "LMS Course",

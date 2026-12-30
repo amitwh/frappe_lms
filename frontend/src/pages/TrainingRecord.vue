@@ -81,6 +81,33 @@
 				</tbody>
 			</table>
 
+			<template v-if="record.data.signoffs?.length">
+				<h2 class="mt-6 text-lg-semibold text-ink-gray-9">
+					{{ __('Practical assessments') }}
+				</h2>
+				<ul class="mt-2 text-p-sm">
+					<li
+						v-for="(item, index) in record.data.signoffs"
+						:key="index"
+						class="break-inside-avoid border-b py-2"
+					>
+						<p class="flex flex-wrap justify-between gap-2">
+							<span>{{ item.course }}</span>
+							<span class="tabular-nums">
+								{{ __(item.result) }}, {{ date(item.assessed_on) }},
+								{{ item.assessor }}
+							</span>
+						</p>
+						<ul class="mt-1 ps-3 text-ink-gray-6">
+							<li v-for="(task, i) in item.tasks" :key="i">
+								{{ task.done ? '✓' : '✗' }} {{ task.task }}
+							</li>
+						</ul>
+						<p v-if="item.note" class="mt-1 text-ink-gray-6">{{ item.note }}</p>
+					</li>
+				</ul>
+			</template>
+
 			<h2 class="mt-6 text-lg-semibold text-ink-gray-9">
 				{{ __('Certificates') }}
 			</h2>

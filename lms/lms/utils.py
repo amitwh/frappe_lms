@@ -1952,6 +1952,9 @@ def build_course_details(course: str) -> dict:
 	from lms.lms.prerequisites import prerequisite_status
 
 	course_details.prerequisites = prerequisite_status(course, frappe.session.user)
+	from lms.lms.skills import can_assess_someone
+
+	course_details.can_assess = can_assess_someone(course)
 	# course_details.is_instructor = is_instructor(course_details.name)
 	if course_details.paid_course or course_details.paid_certificate:
 		amount, currency = get_price(

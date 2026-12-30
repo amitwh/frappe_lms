@@ -12,6 +12,21 @@
 			<div class="text-3xl-semibold text-ink-gray-9 mb-4">
 				{{ priceLabel }}
 			</div>
+			<Button
+				v-if="course.data?.can_assess && !preview"
+				variant="subtle"
+				size="md"
+				class="mb-4 w-full"
+				:route="{
+					name: 'SkillAssessment',
+					params: { courseName: course.data.name },
+				}"
+			>
+				<template #prefix>
+					<span class="lucide-clipboard-check size-4" />
+				</template>
+				{{ __('Practical assessment') }}
+			</Button>
 			<div v-if="!readOnlyMode">
 				<div v-if="membership" class="space-y-2 mb-8">
 					<ProgressBar :progress="progress" :label="__('Course progress')" />

@@ -20,7 +20,7 @@ tests, browser check where there is UI, one commit, push.
 | 6 | Line manager ("my team") view | done |
 | 7 | Course feedback surveys | done |
 | 8 | Course versions (which version did each person complete) | done |
-| 9 | Practical skill sign-off with photo evidence | |
+| 9 | Practical skill sign-off with photo evidence | done |
 | 10 | Waitlists for full batches | |
 | 11 | Push notifications | |
 | 12 | Offline quizzes | |
