@@ -14,6 +14,7 @@ from lms.lms.branded_mail import send_branded_mail
 from lms.lms.doctype.course_lesson.course_lesson import get_valid_question_count
 from lms.lms.people import PeopleTable
 from lms.lms.permissions import validate_organisation_field
+from lms.lms.prerequisites import validate_prerequisites
 from lms.lms.pricing import get_primary_currency, validate_prices
 
 from ...utils import (
@@ -60,6 +61,7 @@ class LMSCourse(Document):
 	def validate(self):
 		self.keep_ai_material()
 		self.validate_source_courses()
+		validate_prerequisites(self)
 		self.validate_published()
 		self.warn_quizzes_without_questions()
 		self.validate_instructors()

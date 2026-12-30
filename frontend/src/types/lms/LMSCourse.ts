@@ -49,6 +49,7 @@ export interface LMSCourse {
 	max_evaluations?: number
 	/**	Related Courses : Table - Related Courses	*/
 	related_courses?: RelatedCourses[]
+	prerequisites?: { course?: string }[]
 	/**	Status : Select	*/
 	status?: 'In Progress' | 'Under Review' | 'Approved'
 	/**	Currency : Link - Currency	*/

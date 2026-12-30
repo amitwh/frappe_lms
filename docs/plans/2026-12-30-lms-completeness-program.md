@@ -15,7 +15,7 @@ tests, browser check where there is UI, one commit, push.
 | 1 | Secrets out of the image (argument injection off on both Coolifys); old-image removal and rotation at deploy time | setting done |
 | 2 | Pin base images by digest; build once, deploy twice | on wrapper branch ci/build-once; needs read:packages token on both servers |
 | 3 | Certificate renewal reminders | done |
-| 4 | Course prerequisites | |
+| 4 | Course prerequisites | done |
 | 5 | Learner training record (printable) | |
 | 6 | Line manager ("my team") view | |
 | 7 | Course feedback surveys | |

@@ -44,6 +44,7 @@ const editsKey = (name: string) => `lms-course-edits:${name}`
 interface SetAside {
 	fields: Record<string, unknown>
 	relatedCourses: string[]
+	prerequisites?: string[]
 	meta: CourseFormMeta
 }
 function takeSetAside(name: string): SetAside | null {
@@ -63,7 +64,7 @@ function takeSetAside(name: string): SetAside | null {
 export function useCourseForm(
 	courseName: string,
 	course: Resource<CourseDetails | null>,
-	enabled: () => boolean
+	enabled: () => boolean,
 ): CourseForm {
 	const resource = createDocumentResource({
 		doctype: 'LMS Course',
@@ -73,6 +74,7 @@ export function useCourseForm(
 
 	const instructors = editorsOf(() => resource.doc)
 	const relatedCourses = ref<string[]>([])
+	const prerequisites = ref<string[]>([])
 	const meta = reactive<CourseFormMeta>({ description: '', keywords: '' })
 	// Dirty only while the form differs from what was loaded or saved, so an edit put back is clean.
 	const edited = ref<boolean>(false)
@@ -82,13 +84,13 @@ export function useCourseForm(
 	const currentState = computed(() => {
 		const doc: Record<string, unknown> = { ...resource.doc }
 		for (const key of CHECKBOXES) doc[key] = Boolean(doc[key])
-		return JSON.stringify([doc, relatedCourses.value])
+		return JSON.stringify([doc, relatedCourses.value, prerequisites.value])
 	})
 	const isDirty = computed<boolean>(
 		() =>
 			edited.value &&
 			(currentState.value !== savedState.value ||
-				JSON.stringify(meta) !== savedMeta.value)
+				JSON.stringify(meta) !== savedMeta.value),
 	)
 	// Set while server data is applied, so it does not arm autosave.
 	let applyingServerData = false
@@ -97,7 +99,7 @@ export function useCourseForm(
 		missingCourseFields({
 			doc: resource.doc ?? null,
 			instructors: instructors.value,
-		})
+		}),
 	)
 	const { showRequired, isMissing, previewRequired, checkRequired } =
 		useRequiredRings(missingFields)
@@ -127,13 +129,17 @@ export function useCourseForm(
 				if (!kept) return
 				Object.assign(doc, kept.fields)
 				relatedCourses.value = kept.relatedCourses
+				prerequisites.value = kept.prerequisites ?? prerequisites.value
 				edited.value = true
 			})
-		}
+		},
 	)
 
 	function applyServerData(doc: LMSCourse): void {
 		relatedCourses.value = (doc.related_courses || [])
+			.map((row) => row.course)
+			.filter(Boolean) as string[]
+		prerequisites.value = (doc.prerequisites || [])
 			.map((row) => row.course)
 			.filter(Boolean) as string[]
 		for (const key of CHECKBOXES) {
@@ -152,9 +158,10 @@ export function useCourseForm(
 		const kept: SetAside = {
 			fields: courseFieldsToSave(
 				resource.doc,
-				(resource as { originalDoc?: object | null }).originalDoc
+				(resource as { originalDoc?: object | null }).originalDoc,
 			),
 			relatedCourses: relatedCourses.value,
+			prerequisites: prerequisites.value,
 			meta: { ...meta },
 		}
 		try {
@@ -193,7 +200,7 @@ export function useCourseForm(
 		// save that failed, or by opening the page again with the same cached copy.
 		const fields = courseFieldsToSave(
 			resource.doc,
-			(resource as { originalDoc?: object | null }).originalDoc
+			(resource as { originalDoc?: object | null }).originalDoc,
 		)
 		let saved = false
 		await submitResource(
@@ -201,6 +208,7 @@ export function useCourseForm(
 			{
 				...fields,
 				related_courses: relatedCourses.value.map((c) => ({ course: c })),
+				prerequisites: prerequisites.value.map((c) => ({ course: c })),
 			},
 			{
 				onSuccess() {
@@ -215,7 +223,7 @@ export function useCourseForm(
 				onError(error: FrappeResourceError) {
 					reportAutosaveError(error)
 				},
-			}
+			},
 		)
 		return saved
 	}
@@ -231,6 +239,7 @@ export function useCourseForm(
 		resource,
 		instructors,
 		relatedCourses,
+		prerequisites,
 		meta,
 		markDirty,
 		isDirty,

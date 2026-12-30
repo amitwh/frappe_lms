@@ -25,6 +25,21 @@
 			@update:modelValue="(rows) => setField('people', rows)"
 		/>
 
+		<SettingsGroup :title="__('Prerequisites')" icon="lucide-list-checks">
+			<MultiLink
+				v-model="form.prerequisites.value"
+				doctype="LMS Course"
+				:filters="{ name: ['!=', form.resource.doc.name] }"
+				:label="__('Courses to finish first')"
+				:description="
+					__(
+						'A learner enrolls only after finishing these. Staff can still add anyone.'
+					)
+				"
+				@update:modelValue="form.markDirty()"
+			/>
+		</SettingsGroup>
+
 		<!-- Sessions are a course's live timetable: learners are reminded by email before each. -->
 		<CourseSessionsSection />
 
@@ -108,6 +123,7 @@ import { computed, inject } from 'vue'
 import SkeletonLoader from '@/components/SkeletonLoader.vue'
 import CourseThumbnailPicker from '@/components/InlineEdit/CourseThumbnailPicker.vue'
 import PeopleGroup from '@/components/InlineEdit/PeopleGroup.vue'
+import MultiLink from '@/components/Controls/MultiLink.vue'
 import SettingAction from '@/components/InlineEdit/SettingAction.vue'
 import SettingField from '@/components/InlineEdit/SettingField.vue'
 import SettingsPage from '@/components/InlineEdit/SettingsPage.vue'

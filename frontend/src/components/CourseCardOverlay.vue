@@ -79,6 +79,26 @@
 						__('Contact the Administrator to enroll for this course')
 					"
 				/>
+				<div
+					v-else-if="actsAsLearner && unmet.length"
+					class="mb-8 rounded-6 bg-surface-amber-2 p-3 text-p-sm text-ink-gray-8"
+					data-testid="prerequisites"
+				>
+					<p class="font-medium">{{ __('Finish these first') }}</p>
+					<ul class="mt-1">
+						<li v-for="item in unmet" :key="item.name">
+							<Button
+								variant="ghost"
+								:route="{
+									name: 'CourseDetail',
+									params: { courseName: item.name },
+								}"
+							>
+								{{ item.title }}
+							</Button>
+						</li>
+					</ul>
+				</div>
 				<Button
 					v-else-if="actsAsLearner"
 					:loading="enrolling"
@@ -306,6 +326,10 @@ const fetchCertificate = () => {
 const isAdmin = computed<boolean>(() => {
 	return Boolean(user.data?.is_moderator) || is_instructor()
 })
+
+const unmet = computed(() =>
+	(props.course.data?.prerequisites ?? []).filter((item) => !item.completed)
+)
 
 const actsAsLearner = computed<boolean>(
 	() => Boolean(props.preview) || !isAdmin.value

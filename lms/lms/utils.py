@@ -1949,6 +1949,9 @@ def build_course_details(course: str) -> dict:
 	course_details.membership = membership
 	course_details.rating_count = frappe.db.count("LMS Course Review", {"course": course})
 	course_details.update(get_course_content_stats(course))
+	from lms.lms.prerequisites import prerequisite_status
+
+	course_details.prerequisites = prerequisite_status(course, frappe.session.user)
 	# course_details.is_instructor = is_instructor(course_details.name)
 	if course_details.paid_course or course_details.paid_certificate:
 		amount, currency = get_price(

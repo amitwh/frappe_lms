@@ -69,8 +69,10 @@ export interface Membership {
 	certificate?: string
 }
 
-export interface CourseDetails
-	extends Omit<LMSCourse, 'instructors' | 'rating'> {
+export interface CourseDetails extends Omit<
+	LMSCourse,
+	'instructors' | 'rating'
+> {
 	price?: string
 	current_lesson?: string
 	instructors: CourseInstructorInfo[]
@@ -78,6 +80,7 @@ export interface CourseDetails
 	/** A course built with AI: how many of each AI part it has. */
 	rating?: string
 	rating_count?: number
+	prerequisites?: { name: string; title: string; completed: boolean }[]
 	quiz_count?: number
 }
 
@@ -164,9 +167,7 @@ export interface ChapterDetailInput {
 	 * consumer assume `.file_name` was there.
 	 */
 	scorm_package?:
-		| string
-		| { name?: string; file_name?: string; file_size?: number }
-		| null
+		string | { name?: string; file_name?: string; file_size?: number } | null
 }
 
 export interface CourseFormMeta {
@@ -178,6 +179,7 @@ export interface CourseFormContext {
 	resource: Resource<LMSCourse | null>
 	instructors: Ref<string[]>
 	relatedCourses: Ref<string[]>
+	prerequisites: Ref<string[]>
 	meta: CourseFormMeta
 	markDirty: () => void
 	isDirty?: Ref<boolean>
@@ -214,9 +216,7 @@ export interface EvaluatorDetails {
 }
 
 export type AssessmentDoctype =
-	| 'LMS Quiz'
-	| 'LMS Assignment'
-	| 'LMS Programming Exercise'
+	'LMS Quiz' | 'LMS Assignment' | 'LMS Programming Exercise'
 
 export interface AssessmentAuthor {
 	name: string

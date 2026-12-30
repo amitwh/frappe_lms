@@ -10,6 +10,7 @@ from frappe.model.document import Document
 from frappe.utils import ceil
 
 from lms.lms.locking import locked_count
+from lms.lms.prerequisites import require_prerequisites
 
 IDENTITY_FIELDS = ("course", "member", "enrollment_from_batch")
 
@@ -26,6 +27,7 @@ class LMSEnrollment(Document):
 		self.enforce_member_ownership()
 		self.validate_duplicate_enrollment()
 		self.validate_course_enrollment_eligibility()
+		self.validate_prerequisites()
 		self.validate_owner()
 
 	def enforce_member_ownership(self):
@@ -37,6 +39,12 @@ class LMSEnrollment(Document):
 		if self.member and self.member != frappe.session.user:
 			frappe.throw(_("You cannot enroll another user."), frappe.PermissionError)
 		self.member = frappe.session.user
+
+	def validate_prerequisites(self):
+		"""Only a learner joining on their own: staff, a batch and a payment already made are not held."""
+		if self.flags.via_batch_enrollment or self.flags.via_payment or self.managed_by_caller():
+			return
+		require_prerequisites(self.course, self.member)
 
 	def validate(self):
 		validate_identity_unchanged(self, IDENTITY_FIELDS)

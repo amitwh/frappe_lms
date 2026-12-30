@@ -38,6 +38,7 @@
   "section_break_gglp",
   "chapters",
   "related_courses",
+  "prerequisites",
   "pricing_tab",
   "pricing_section",
   "paid_course",
@@ -589,6 +590,13 @@
    "fieldtype": "HTML",
    "label": "Session reminder help",
    "options": "<p class=\"text-muted small\">Reminders go by email, and by WhatsApp where the channel is on and the learner has a number. All times are IST.</p>"
+  },
+  {
+   "fieldname": "prerequisites",
+   "fieldtype": "Table",
+   "label": "Prerequisites",
+   "options": "LMS Course Prerequisite",
+   "description": "Courses a learner finishes before enrolling in this one."
   }
  ],
  "is_published_field": "published",
@@ -607,7 +615,7 @@
   }
  ],
  "make_attachments_public": 1,
- "modified": "2026-12-15 11:27:50.380461",
+ "modified": "2026-12-31 00:40:00.000000",
  "modified_by": "sayali@frappe.io",
  "module": "LMS",
  "name": "LMS Course",

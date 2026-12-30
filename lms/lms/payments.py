@@ -2,6 +2,7 @@ import frappe
 from frappe import _
 
 from lms.lms import telemetry
+from lms.lms.prerequisites import require_prerequisites
 from lms.lms.user_emails import get_email_address
 from lms.lms.utils import (
 	complete_enrollment,
@@ -78,6 +79,10 @@ def get_payment_link(
 	# access the learner already has would charge them twice, count another
 	# coupon redemption, and grant nothing. The billing details they typed are
 	# still worth keeping.
+	if doctype == "LMS Course" and not payment_for_certificate:
+		# Refused before any money moves; an enrolment after payment is never held.
+		require_prerequisites(docname, frappe.session.user)
+
 	if already_has_access(doctype, docname, payment_for_certificate):
 		save_address(address)
 		return redirect_to
