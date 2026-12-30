@@ -8,6 +8,7 @@ import DOMPurify from 'dompurify'
 import type { API, InlineToolConstructorOptions } from '@editorjs/editorjs'
 // @ts-expect-error markdown-it ships no type declarations
 import MarkdownIt from 'markdown-it'
+import { sanitizeAt } from '@/directives/safeHtmlLevels'
 import { Colour } from '@/utils/inline/Colour'
 import {
 	boldIcon,
@@ -57,7 +58,7 @@ const toolButton = (icon: string, label: string, run: () => void) => {
 	button.className = 'lms-rich-field__button'
 	button.setAttribute('aria-label', label)
 	button.title = label
-	button.innerHTML = icon
+	button.innerHTML = sanitizeAt('rich', icon)
 	// Pressing a button would otherwise drop the text selection first.
 	button.addEventListener('mousedown', (event) => event.preventDefault())
 	button.addEventListener('click', (event) => {
@@ -88,10 +89,10 @@ export function makeRichField({
 	field.setAttribute('aria-label', label)
 	field.setAttribute('aria-multiline', String(multiline))
 	if (multiline) field.classList.add('lms-rich-field__input--multiline')
-	field.innerHTML = clean(
-		multiline ? markdown.render(value) : markdown.renderInline(value),
-		multiline,
-	)
+	const shown = multiline
+		? markdown.render(value)
+		: markdown.renderInline(value)
+	field.innerHTML = sanitizeAt('rich', clean(shown, multiline))
 
 	const changed = () => onInput(richValue(field, multiline))
 	field.addEventListener('input', changed)
