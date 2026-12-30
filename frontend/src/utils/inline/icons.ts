@@ -4,6 +4,8 @@
  * lucide-static is the same icon set shipped as plain SVG files.
  */
 import boldIcon from 'lucide-static/icons/bold.svg?raw'
+import italicIcon from 'lucide-static/icons/italic.svg?raw'
+import linkIcon from 'lucide-static/icons/link.svg?raw'
 import underlineIcon from 'lucide-static/icons/underline.svg?raw'
 import strikethroughIcon from 'lucide-static/icons/strikethrough.svg?raw'
 import highlightIcon from 'lucide-static/icons/highlighter.svg?raw'
@@ -16,6 +18,8 @@ import paletteIcon from 'lucide-static/icons/palette.svg?raw'
 
 export {
 	boldIcon,
+	italicIcon,
+	linkIcon,
 	underlineIcon,
 	strikethroughIcon,
 	highlightIcon,

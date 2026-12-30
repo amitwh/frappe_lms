@@ -107,12 +107,12 @@ describe('the quote editor tool', () => {
 
 	it('edits the quote text and caption and refreshes the preview', () => {
 		const { tool, root, blockApi } = makeTool()
-		const textarea = root.querySelector('textarea') as HTMLTextAreaElement
+		const textarea = root.querySelector('[role="textbox"]') as HTMLElement
 		const input = root.querySelector('input[type="text"]') as HTMLInputElement
 		expect(textarea).not.toBeNull()
 		expect(input).not.toBeNull()
 
-		textarea.value = '  Concrete **matters**  '
+		textarea.textContent = '  Concrete **matters**  '
 		textarea.dispatchEvent(new Event('input'))
 		input.value = '  Site note  '
 		input.dispatchEvent(new Event('input'))

@@ -50,7 +50,7 @@ describe('ChecklistBlock', () => {
 		expect(boxes[1].attributes('aria-label')).toBe('Completed')
 		expect((boxes[1].element as HTMLInputElement).checked).toBe(true)
 		expect(wrapper.findAll('li')[1].find('span').classes()).toContain(
-			'line-through'
+			'line-through',
 		)
 	})
 
@@ -125,7 +125,7 @@ describe('sanitizeEditorJs and the checklist', () => {
 			],
 		})
 		expect((clean?.blocks[1].data as { code: string }).code).toBe(
-			'<script>x</script>'
+			'<script>x</script>',
 		)
 	})
 })
@@ -144,7 +144,7 @@ describe('the checklist editor tool', () => {
 	}
 
 	const textInputs = (root: HTMLElement) =>
-		Array.from(root.querySelectorAll<HTMLInputElement>('input[type="text"]'))
+		Array.from(root.querySelectorAll<HTMLElement>('[role="textbox"]'))
 
 	const buttons = (root: HTMLElement) =>
 		Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
@@ -164,9 +164,9 @@ describe('the checklist editor tool', () => {
 	it('starts with one empty row when there are no items', () => {
 		const { root } = makeTool()
 		expect(textInputs(root)).toHaveLength(1)
-		expect(textInputs(root)[0].value).toBe('')
+		expect(textInputs(root)[0].textContent).toBe('')
 		expect(
-			root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
+			root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
 		).toHaveLength(1)
 	})
 
@@ -178,12 +178,12 @@ describe('the checklist editor tool', () => {
 		expect(blockApi.dispatchChange).toHaveBeenCalled()
 
 		const inputs = textInputs(root)
-		inputs[0].value = '  First item  '
+		inputs[0].textContent = '  First item  '
 		inputs[0].dispatchEvent(new Event('input'))
-		inputs[1].value = 'Second item'
+		inputs[1].textContent = 'Second item'
 		inputs[1].dispatchEvent(new Event('input'))
 		const checkbox = root.querySelector(
-			'input[type="checkbox"]'
+			'input[type="checkbox"]',
 		) as HTMLInputElement
 		checkbox.checked = true
 		checkbox.dispatchEvent(new Event('change'))

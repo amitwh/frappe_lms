@@ -49,12 +49,12 @@ describe('CalloutBlock', () => {
 			const wrapper = mountView({ variant, text: 'Check the mix' })
 			expect(wrapper.classes()).toContain(styling.surface)
 			expect(wrapper.find(`.${styling.icon}`).exists()).toBe(true)
-		}
+		},
 	)
 
 	it('styles the variants differently from one another', () => {
 		const surfaces = Object.values(VARIANT_STYLING).map(
-			(styling) => styling.surface
+			(styling) => styling.surface,
 		)
 		expect(new Set(surfaces).size).toBe(surfaces.length)
 	})
@@ -143,7 +143,7 @@ describe('sanitizeEditorJs and the callout', () => {
 		}
 		const clean = sanitizeEditorJs(data)
 		expect((clean?.blocks[1].data as { code: string }).code).toBe(
-			'<script>x</script>'
+			'<script>x</script>',
 		)
 	})
 })
@@ -179,10 +179,8 @@ describe('the callout editor tool', () => {
 
 	it('saves the text an edit hands it and refreshes the preview', () => {
 		const { tool, root, blockApi } = makeTool()
-		const input = root.querySelector(
-			'input[type="text"]'
-		) as HTMLInputElement
-		input.value = '  Check the mix  '
+		const input = root.querySelector('[role="textbox"]') as HTMLElement
+		input.textContent = '  Check the mix  '
 		input.dispatchEvent(new Event('input'))
 		expect(blockApi.dispatchChange).toHaveBeenCalled()
 		expect(tool.save()).toEqual({

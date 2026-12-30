@@ -116,14 +116,14 @@ describe('the toggle editor tool', () => {
 
 	it('edits the summary and content and refreshes the preview', () => {
 		const { tool, root, blockApi } = makeTool()
-		const input = root.querySelector('input[type="text"]') as HTMLInputElement
-		const textarea = root.querySelector('textarea') as HTMLTextAreaElement
-		expect(input).not.toBeNull()
-		expect(textarea).not.toBeNull()
+		const [input, textarea] =
+			root.querySelectorAll<HTMLElement>('[role="textbox"]')
+		expect(input).toBeDefined()
+		expect(textarea).toBeDefined()
 
-		input.value = '  What is curing?  '
+		input.textContent = '  What is curing?  '
 		input.dispatchEvent(new Event('input'))
-		textarea.value = '  Keeping it **wet**  '
+		textarea.textContent = '  Keeping it **wet**  '
 		textarea.dispatchEvent(new Event('input'))
 
 		expect(blockApi.dispatchChange).toHaveBeenCalled()

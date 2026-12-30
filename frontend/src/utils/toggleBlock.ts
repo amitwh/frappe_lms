@@ -5,6 +5,7 @@ import { SquareChevronDown } from 'lucide-vue-next'
 import ToggleBlock from '@/components/ToggleBlock.vue'
 import { registerDirectives } from '@/directives'
 import { mountBlock } from '@/utils/blockMount'
+import { makeRichField } from '@/utils/richField'
 
 // The block's data contract — what save() and the editor-side sanitizeEditorJs
 // (utils/index.js) agree on. Both fields take the default string pass.
@@ -89,46 +90,30 @@ export class Toggle {
 		this.wrapper.append(box)
 	}
 
-	private makeField(
-		label: string,
-		control: HTMLInputElement | HTMLTextAreaElement
-	): HTMLElement {
-		const row = document.createElement('label')
-		row.className =
-			'not-prose mt-2 flex flex-col gap-1 text-p-sm text-ink-gray-7'
-		const caption = document.createElement('span')
-		caption.textContent = label
-		control.className =
-			'rounded-5 border-0 bg-surface-gray-1 px-2 py-1 text-p-base text-ink-gray-9 outline-none'
-		// EditorJS must not read typing in the config form as block shortcuts.
-		control.addEventListener('keydown', (event) => event.stopPropagation())
-		row.append(caption, control)
-		return row
-	}
-
 	private makeSummaryInput(): HTMLElement {
-		const input = document.createElement('input')
-		input.type = 'text'
-		input.value = this.data.summary ?? ''
-		input.addEventListener('input', () => {
-			this.data.summary = input.value.trim() || undefined
-			this.block?.dispatchChange()
-			this.refreshPreview()
-		})
-		return this.makeField(__('Summary'), input)
+		return this.makeField(__('Summary'), 'summary', false)
 	}
 
 	private makeContentTextarea(): HTMLElement {
-		const textarea = document.createElement('textarea')
-		textarea.rows = 4
-		textarea.value = this.data.content ?? ''
-		textarea.addEventListener('input', () => {
-			this.data.content = textarea.value.trim() || undefined
-			this.block?.dispatchChange()
-			this.refreshPreview()
+		return this.makeField(__('Content'), 'content', true)
+	}
+
+	private makeField(
+		label: string,
+		key: 'summary' | 'content',
+		multiline: boolean,
+	): HTMLElement {
+		const field = makeRichField({
+			label,
+			value: this.data[key],
+			multiline,
+			onInput: (value) => {
+				this.data[key] = value || undefined
+				this.block?.dispatchChange()
+				this.refreshPreview()
+			},
 		})
-		const field = this.makeField(__('Content'), textarea)
-		textarea.classList.add('resize-y')
+		field.classList.add('mt-2')
 		return field
 	}
 

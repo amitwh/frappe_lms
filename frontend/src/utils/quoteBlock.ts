@@ -5,6 +5,7 @@ import { Quote as QuoteIcon } from 'lucide-vue-next'
 import QuoteBlock from '@/components/QuoteBlock.vue'
 import { registerDirectives } from '@/directives'
 import { mountBlock } from '@/utils/blockMount'
+import { makeRichField } from '@/utils/richField'
 
 // The block's data contract — what save() and the editor-side sanitizeEditorJs
 // (utils/index.js) agree on. Both text fields take the default string pass.
@@ -89,10 +90,7 @@ export class Quote {
 		this.wrapper.append(box)
 	}
 
-	private makeField(
-		label: string,
-		control: HTMLInputElement | HTMLTextAreaElement
-	): HTMLElement {
+	private makeField(label: string, control: HTMLInputElement): HTMLElement {
 		const row = document.createElement('label')
 		row.className =
 			'not-prose mt-2 flex flex-col gap-1 text-p-sm text-ink-gray-7'
@@ -107,16 +105,16 @@ export class Quote {
 	}
 
 	private makeTextarea(): HTMLElement {
-		const textarea = document.createElement('textarea')
-		textarea.rows = 3
-		textarea.value = this.data.text ?? ''
-		textarea.addEventListener('input', () => {
-			this.data.text = textarea.value.trim() || undefined
-			this.block?.dispatchChange()
-			this.refreshPreview()
+		const field = makeRichField({
+			label: __('Quote'),
+			value: this.data.text,
+			onInput: (value) => {
+				this.data.text = value || undefined
+				this.block?.dispatchChange()
+				this.refreshPreview()
+			},
 		})
-		const field = this.makeField(__('Quote'), textarea)
-		textarea.classList.add('resize-y')
+		field.classList.add('mt-2')
 		return field
 	}
 

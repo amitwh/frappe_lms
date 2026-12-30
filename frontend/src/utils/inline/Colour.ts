@@ -116,6 +116,8 @@ export function paintSelection(
 	run.unwrap(range)
 	const clear = select()
 	if (colour) run.wrap(clear)
+	// A field that saves on `input` does not see a change made through the DOM.
+	host.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
 export class Colour extends ToolButton {

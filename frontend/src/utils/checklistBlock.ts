@@ -5,6 +5,7 @@ import { ListChecks } from 'lucide-vue-next'
 import ChecklistBlock from '@/components/ChecklistBlock.vue'
 import { registerDirectives } from '@/directives'
 import { mountBlock } from '@/utils/blockMount'
+import { makeRichField } from '@/utils/richField'
 
 type ChecklistItem = {
 	text?: string
@@ -110,7 +111,7 @@ export class Checklist {
 			const row = this.makeItemRow(item, items)
 			list.append(row)
 			this.block?.dispatchChange()
-			row.querySelector<HTMLInputElement>('input[type="text"]')?.focus()
+			row.querySelector<HTMLElement>('[role="textbox"]')?.focus()
 		})
 
 		box.append(list, addButton)
@@ -119,10 +120,10 @@ export class Checklist {
 
 	private makeItemRow(
 		item: ChecklistItem,
-		items: ChecklistItem[]
+		items: ChecklistItem[],
 	): HTMLElement {
 		const row = document.createElement('div')
-		row.className = 'flex items-center gap-2'
+		row.className = 'flex items-end gap-2'
 
 		const checkbox = document.createElement('input')
 		checkbox.type = 'checkbox'
@@ -135,17 +136,16 @@ export class Checklist {
 			this.block?.dispatchChange()
 		})
 
-		const input = document.createElement('input')
-		input.type = 'text'
-		input.value = item.text ?? ''
-		input.className =
-			'min-w-0 flex-1 rounded-5 border-0 bg-surface-gray-1 px-2 py-1 text-p-base text-ink-gray-9 outline-none'
-		input.setAttribute('aria-label', __('Item text'))
-		input.addEventListener('keydown', (event) => event.stopPropagation())
-		input.addEventListener('input', () => {
-			item.text = input.value
-			this.block?.dispatchChange()
+		const input = makeRichField({
+			label: __('Item text'),
+			value: item.text,
+			hideLabel: true,
+			onInput: (value) => {
+				item.text = value
+				this.block?.dispatchChange()
+			},
 		})
+		input.classList.add('min-w-0', 'flex-1')
 
 		const removeButton = document.createElement('button')
 		removeButton.type = 'button'
@@ -177,7 +177,7 @@ export class Checklist {
 				(item) =>
 					Boolean(item) &&
 					typeof item.text === 'string' &&
-					item.text.trim().length > 0
+					item.text.trim().length > 0,
 			)
 		)
 	}

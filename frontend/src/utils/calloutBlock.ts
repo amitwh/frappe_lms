@@ -5,6 +5,7 @@ import { MessageSquareWarning } from 'lucide-vue-next'
 import CalloutBlock from '@/components/CalloutBlock.vue'
 import { registerDirectives } from '@/directives'
 import { mountBlock } from '@/utils/blockMount'
+import { makeRichField } from '@/utils/richField'
 import translationPlugin from '../translation'
 
 // The block's data contract — what the editor-side sanitizeEditorJs
@@ -27,9 +28,7 @@ export const CALLOUT_VARIANTS: readonly CalloutVariant[] = [
 // Anything outside the four presets — an empty one, a typo, a hand-edited
 // payload — is the plain info callout. save(), sanitizeEditorJs and the view
 // all funnel through this so the stored data stays inside the contract.
-export const normalizeCalloutVariant = (
-	variant: unknown
-): CalloutVariant =>
+export const normalizeCalloutVariant = (variant: unknown): CalloutVariant =>
 	CALLOUT_VARIANTS.includes(variant as CalloutVariant)
 		? (variant as CalloutVariant)
 		: 'info'
@@ -155,25 +154,17 @@ export class Callout {
 	}
 
 	private makeTextfield(): HTMLElement {
-		const row = document.createElement('label')
-		row.className =
-			'not-prose mt-2 flex flex-col gap-1 text-p-sm text-ink-gray-7'
-		const caption = document.createElement('span')
-		caption.textContent = __('Text')
-		const input = document.createElement('input')
-		input.type = 'text'
-		input.value = this.data.text ?? ''
-		input.className =
-			'rounded-5 border-0 bg-surface-gray-1 px-2 py-1 text-p-base text-ink-gray-9 outline-none'
-		input.addEventListener('input', () => {
-			this.data.text = input.value.trim() || undefined
-			this.block?.dispatchChange()
-			this.refreshPreview()
+		const field = makeRichField({
+			label: __('Text'),
+			value: this.data.text,
+			onInput: (value) => {
+				this.data.text = value || undefined
+				this.block?.dispatchChange()
+				this.refreshPreview()
+			},
 		})
-		// EditorJS must not read typing in the config form as block shortcuts.
-		input.addEventListener('keydown', (event) => event.stopPropagation())
-		row.append(caption, input)
-		return row
+		field.classList.add('mt-2')
+		return field
 	}
 
 	// Re-mount the preview so it follows the variant and the text as the
