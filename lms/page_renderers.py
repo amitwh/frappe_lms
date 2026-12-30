@@ -1,8 +1,10 @@
 """Custom page renderers for LMS app."""
 
+import json
 import mimetypes
 import os
 from contextlib import contextmanager
+from pathlib import Path
 
 import frappe
 from frappe.website.page_renderers.base_renderer import BaseRenderer
@@ -16,6 +18,7 @@ from lms.lms.scorm_player import (
 	inject_bridge,
 	read_play_token,
 )
+from lms.lms.utils import get_lms_path
 
 
 @contextmanager
@@ -163,3 +166,23 @@ class SCORMRenderer(BaseRenderer):
 			response.headers.update(SANDBOX_HEADERS)
 		response.mimetype = mimetype
 		return response
+
+
+SERVICE_WORKER_PATH = "lms-sw.js"
+
+
+class ServiceWorkerRenderer(BaseRenderer):
+	"""The offline worker, served from the site root: a worker under /assets could
+	only ever control /assets, never the app's own pages."""
+
+	def can_render(self):
+		return self.path == SERVICE_WORKER_PATH
+
+	def render(self):
+		source = Path(frappe.get_app_path("lms", "offline", "sw.js")).read_text()
+		lms_path = json.dumps(f"/{get_lms_path()}")
+		return Response(
+			f"const LMS_PATH = {lms_path}\n{source}",
+			mimetype="application/javascript",
+			headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
+		)

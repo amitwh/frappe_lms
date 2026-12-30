@@ -629,6 +629,7 @@ import { keepSelectAllInField } from '@/utils/selectAllInField'
 import { textDirection } from '@/utils/textDirection'
 import { getLmsRoute } from '@/utils/basePath'
 import { certificatePdfUrl } from '@/utils/certificate'
+import { isOffline, queueCompletion } from '@/offline/progressQueue'
 import { openExternal } from '@/utils/openExternal'
 import { redirectToLogin } from '@/utils/login'
 import {
@@ -1057,6 +1058,19 @@ const markProgress = () => {
 			},
 			onError(err: unknown) {
 				progressSubmitting = false
+				// With no connection the completion is kept and sent later.
+				if (isOffline(err) && user.data?.name && lesson.data?.name) {
+					queueCompletion(user.data.name, {
+						lesson: lesson.data.name,
+						course: props.courseName,
+					})
+					toast.success(
+						__(
+							'Saved on this device. It will be recorded when you are online.',
+						),
+					)
+					return
+				}
 				console.error(err)
 			},
 		},

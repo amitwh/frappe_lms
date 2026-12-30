@@ -2,7 +2,6 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import fs from 'node:fs'
 import path from 'path'
-import { VitePWA } from 'vite-plugin-pwa'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
 
 // `@framework/ui` is imported by name and resolved through node_modules, so the
@@ -54,29 +53,6 @@ export default defineConfig(async ({ mode }) => {
 			vue(),
 			dropFrappeUIEsbuildTwin(),
 			flowLauncherInDev(),
-			VitePWA({
-				registerType: 'autoUpdate',
-				devOptions: {
-					enabled: false,
-				},
-				workbox: {
-					cleanupOutdatedCaches: true,
-					maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-					globDirectory: '/assets/lms/frontend',
-					globPatterns: ['**/*.{js,ts,css,html,svg}'],
-					runtimeCaching: [
-						{
-							urlPattern: ({ request }) =>
-								request.destination === 'document',
-							handler: 'NetworkFirst',
-							options: {
-								cacheName: 'html-cache',
-							},
-						},
-					],
-				},
-				manifest: false,
-			}),
 			// pdf.js needs cMaps (JPEG2000/JBIG2 + CJK) and standard_fonts (non-embedded
 			// fonts) as sibling assets, or those PDFs render blank and look like a pdf.js
 			// bug. Copy them under pdfjs/; PdfBlock.vue points cMapUrl/standardFontDataUrl

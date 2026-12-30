@@ -207,6 +207,8 @@ declare module 'vue' {
     NotificationPanel: typeof import('./src/components/Notifications/NotificationPanel.vue')['default']
     NotPermitted: typeof import('./src/components/NotPermitted.vue')['default']
     NumberChartGraph: typeof import('./src/components/NumberChartGraph.vue')['default']
+    OfflineCourseButton: typeof import('./src/components/OfflineCourseButton.vue')['default']
+    OfflineStatus: typeof import('./src/components/OfflineStatus.vue')['default']
     OptionRow: typeof import('./src/components/Assessment/OptionRow.vue')['default']
     OrderMoment: typeof import('./src/components/AI/moments/OrderMoment.vue')['default']
     OrganisationMembers: typeof import('./src/components/Settings/Organisation/OrganisationMembers.vue')['default']

@@ -22,6 +22,7 @@
 			/>
 			<InstallPrompt v-if="isMobile && !settings.data?.disable_pwa" />
 			<CommandPalette v-model="settingsStore.isCommandPaletteOpen" />
+			<OfflineStatus />
 			<Dialogs />
 		</FrappeUIProvider>
 	</ConfigProvider>
@@ -44,6 +45,7 @@ import InstallPrompt from './components/InstallPrompt.vue'
 import NotificationPanel from '@/components/Notifications/NotificationPanel.vue'
 import ContinueCoursePanel from '@/components/ContinueCoursePanel.vue'
 import CommandPalette from '@/components/CommandPalette/CommandPalette.vue'
+import OfflineStatus from '@/components/OfflineStatus.vue'
 import MakeItMinePanel from '@/components/MakeItMinePanel.vue'
 import { useExamples } from '@/composables/useExamples'
 import { helpOpen } from '@/utils/help'
