@@ -14,6 +14,22 @@ export function savedCourses(user: string): Record<string, number> {
 const remember = (user: string, courses: Record<string, number>) =>
 	localStorage.setItem(storageKey(user), JSON.stringify(courses))
 
+/** The quizzes a lesson places, in its text or inside its videos. */
+export function lessonQuizzes(content: string | null | undefined): string[] {
+	try {
+		const blocks: { type: string; data?: any }[] =
+			JSON.parse(content || '{}').blocks ?? []
+		return blocks
+			.flatMap((block) => {
+				if (block.type === 'quiz') return [block.data?.quiz]
+				return (block.data?.quizzes ?? []).map((row: any) => row?.quiz)
+			})
+			.filter(Boolean)
+	} catch {
+		return []
+	}
+}
+
 /** The lesson files a lesson's content points at. Protected video and documents
  * are reached through their own endpoints and are not among them. */
 export function lessonFiles(content: string | null | undefined): string[] {
@@ -75,6 +91,7 @@ export async function saveCourse(
 	)
 
 	const files = new Set<string>()
+	const quizzes = new Set<string>()
 	let done = 0
 	let total = numbers.length
 	const step = () => progress(++done, total)
@@ -86,8 +103,14 @@ export async function saveCourse(
 			lesson,
 		})
 		lessonFiles(data?.content).forEach((file) => files.add(file))
+		lessonQuizzes(data?.content).forEach((quiz) => quizzes.add(quiz))
 		step()
 	}
+	// A quiz the server refuses now (not open yet) is simply not saved.
+	for (const quiz of quizzes)
+		await call('lms.lms.utils.get_quiz_with_questions', { quiz }).catch(
+			() => null,
+		)
 
 	const assets: string[] = await call('lms.lms.offline.get_offline_assets')
 	total += assets.length + files.size

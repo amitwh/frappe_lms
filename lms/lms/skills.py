@@ -26,7 +26,7 @@ def can_assess_someone(course: str) -> bool:
 		return False
 	if can_author_course(course):
 		return True
-	mine = (administered_learners(user) | reports_of()) - {user}
+	mine = (set(administered_learners(user)) | reports_of()) - {user}
 	return bool(mine) and bool(
 		frappe.db.exists("LMS Enrollment", {"course": course, "member": ("in", list(mine))})
 	)

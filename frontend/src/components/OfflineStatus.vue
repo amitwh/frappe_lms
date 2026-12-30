@@ -19,12 +19,24 @@ import { toast } from 'frappe-ui'
 import { sessionStore } from '@/stores/session'
 import { registerOffline } from '@/offline/worker'
 import { flushCompletions } from '@/offline/progressQueue'
+import { flushQuizzes } from '@/offline/quizQueue'
 
 const session = sessionStore() as { user: string | null }
 const online = ref(navigator.onLine !== false)
 
 const sync = async () => {
 	if (!session.user) return
+	const marked = await flushQuizzes(session.user, (quiz) =>
+		toast.error(
+			__(
+				'Your offline answers for {0} could not be accepted. Please take the quiz again.'
+			).format(quiz)
+		)
+	)
+	if (marked)
+		toast.success(
+			__('Quizzes answered offline are now marked: {0}').format(marked)
+		)
 	const sent = await flushCompletions(session.user)
 	if (sent)
 		toast.success(

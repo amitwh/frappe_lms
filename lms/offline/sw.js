@@ -25,6 +25,7 @@ const READS = new Set([
 	"lms.lms.utils.get_lesson",
 	"lms.lms.utils.get_course_outline",
 	"lms.lms.utils.get_course_details",
+	"lms.lms.utils.get_quiz_with_questions",
 	"lms.lms.api.get_user_info",
 	"lms.lms.api.get_translations",
 	"lms.lms.api.get_branding",

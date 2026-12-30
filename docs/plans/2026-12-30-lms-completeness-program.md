@@ -23,7 +23,7 @@ tests, browser check where there is UI, one commit, push.
 | 9 | Practical skill sign-off with photo evidence | done |
 | 10 | Waitlists for full batches | done |
 | 11 | Push notifications | done (not yet tried on a real device) |
-| 12 | Offline quizzes | |
+| 12 | Offline quizzes | done (also fixed a stage 8 fault that broke course pages for learners) |
 | 13 | SCORM 2004 and xAPI | |
 | 14 | Plagiarism check for assignments | |
 | 15 | LTI | |

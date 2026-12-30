@@ -15,7 +15,7 @@
 		<p v-if="savedAt" class="text-p-xs text-ink-gray-6">
 			{{
 				__(
-					'Saved on this device. Protected videos and quizzes need a connection.'
+					'Saved on this device. Protected videos, and timed or limited quizzes, need a connection.'
 				)
 			}}
 			<button type="button" class="underline" @click="remove">

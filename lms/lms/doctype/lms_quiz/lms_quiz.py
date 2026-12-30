@@ -199,9 +199,12 @@ def submit_quiz(
 	violation_count: int = 0,
 	submission_reason: str = "manual",
 	violation_events: str | None = None,
+	client_ref: str | None = None,
 ):
 	if not isinstance(quiz, str):
 		frappe.throw(_("Invalid quiz."), frappe.ValidationError)
+	if client_ref is not None and not (isinstance(client_ref, str) and 8 <= len(client_ref) <= 64):
+		frappe.throw(_("Invalid quiz results submitted."), frappe.ValidationError)
 
 	results = _parse_json_arg(results, _("quiz results")) if results else []
 	if not isinstance(results, list):
@@ -245,6 +248,27 @@ def submit_quiz(
 		label=quiz_details.title or _("This quiz"),
 	)
 
+	if client_ref:
+		# An attempt sent from a device that could not hear the answer comes again.
+		# The column is unique, so two arrivals at once cannot both be recorded:
+		# the second is refused, and finds the first when it next asks.
+		recorded = frappe.db.get_value(
+			"LMS Quiz Submission",
+			{"member": frappe.session.user, "client_ref": client_ref, "quiz": quiz},
+			["name", "score", "score_out_of", "percentage"],
+			as_dict=True,
+		)
+		if recorded:
+			return {
+				"score": recorded.score,
+				"score_out_of": recorded.score_out_of,
+				"submission": recorded.name,
+				"pass": recorded.percentage >= quiz_details.passing_percentage,
+				"percentage": recorded.percentage,
+				"is_open_ended": False,
+				"answers": [],
+			}
+
 	data = process_results(results, quiz_details)
 	is_open_ended = data["is_open_ended"]
 
@@ -260,6 +284,7 @@ def submit_quiz(
 		quiz_details.passing_percentage,
 		violation_count=proctoring["violation_count"],
 		submission_reason=proctoring["submission_reason"],
+		client_ref=client_ref,
 	)
 	percentage = submission.percentage or 0
 	save_progress_after_quiz(quiz_details)
@@ -771,6 +796,7 @@ def create_submission(
 	passing_percentage: float,
 	violation_count: int = 0,
 	submission_reason: str = "manual",
+	client_ref: str | None = None,
 ):
 	submission = frappe.new_doc("LMS Quiz Submission")
 	# Score and percentage are calculated by the controller function
@@ -786,6 +812,7 @@ def create_submission(
 			"passing_percentage": passing_percentage,
 			"violation_count": violation_count,
 			"submission_reason": submission_reason,
+			"client_ref": client_ref,
 		}
 	)
 	submission.save(ignore_permissions=True)

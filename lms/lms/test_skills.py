@@ -1,6 +1,12 @@
 import frappe
 
-from lms.lms.skills import get_assessment, record_signoff, set_skill_tasks, signoffs_of
+from lms.lms.skills import (
+	can_assess_someone,
+	get_assessment,
+	record_signoff,
+	set_skill_tasks,
+	signoffs_of,
+)
 from lms.lms.test_helpers import BaseTestUtils
 
 
@@ -39,6 +45,11 @@ class TestSkills(BaseTestUtils):
 		frappe.set_user(self.other)
 		self.assertRaises(frappe.PermissionError, record_signoff, self.course, self.learner, [])
 		self.assertRaises(frappe.PermissionError, get_assessment, self.course)
+
+	def test_a_plain_learner_is_not_offered_the_assessment_page(self):
+		# Every signed-in course page asks this, so it must answer and not raise.
+		frappe.set_user(self.learner)
+		self.assertFalse(can_assess_someone(self.course))
 
 	def test_evidence_must_be_the_assessors_own_private_photo(self):
 		self.assertRaises(

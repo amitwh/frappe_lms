@@ -1148,6 +1148,8 @@ import {
 import type { FrappeResourceError } from 'frappe-ui'
 import { CalendarClock, CircleCheck, Lock, Timer } from 'lucide-vue-next'
 import { quizAnswerStorageKey } from '@/utils/quizStorage'
+import { isOffline } from '@/offline/progressQueue'
+import { offlineEligible, queueQuiz } from '@/offline/quizQueue'
 import {
 	computed,
 	inject,
@@ -2355,6 +2357,26 @@ const createSubmission = (reason: SubmissionReason = 'manual'): void => {
 			onError(err: FrappeResourceError) {
 				endSubmitting(false)
 				restoreLockIfNeeded()
+				// With no connection a simple quiz is kept and graded later.
+				if (
+					isOffline(err) &&
+					offlineEligible(quiz.data as unknown as Record<string, unknown>) &&
+					user.data?.name
+				) {
+					queueQuiz(
+						user.data.name,
+						submittedQuiz,
+						localStorage.getItem(answerStorageKey.value) || '[]'
+					)
+					localStorage.removeItem(answerStorageKey.value)
+					resetQuiz({ refetch: false })
+					toast.success(
+						__(
+							'Saved on this device. Your answers will be sent and marked when you are online.'
+						)
+					)
+					return
+				}
 				const errorTitle = err?.message || ''
 				if (errorTitle.includes('MaximumAttemptsExceededError')) {
 					const errorMessage = err.messages?.[0] || err.message

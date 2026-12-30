@@ -8,7 +8,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { lessonFiles } from '@/offline/savedCourses'
+import { lessonFiles, lessonQuizzes } from '@/offline/savedCourses'
+import {
+	flushQuizzes,
+	offlineEligible,
+	queueQuiz,
+	queuedQuizzes,
+} from '@/offline/quizQueue'
 import {
 	queueCompletion,
 	queued,
@@ -251,5 +257,66 @@ describe('lessons finished offline', () => {
 		)
 		expect(await flushCompletions('u')).toBe(1)
 		expect(queued('u')).toEqual([])
+	})
+})
+
+describe('quizzes answered offline', () => {
+	it('takes only quizzes that need nothing from the server', () => {
+		expect(offlineEligible({ duration: '0', show_answers: 0 })).toBe(true)
+		for (const flag of [
+			'duration',
+			'enable_proctoring',
+			'enable_scheduling',
+			'show_answers',
+			'max_attempts',
+		])
+			expect(offlineEligible({ [flag]: 1 }), flag).toBe(false)
+		expect(offlineEligible(null)).toBe(false)
+	})
+
+	it('keeps each attempt with its own id and sends it once', async () => {
+		localStorage.clear()
+		queueQuiz('u', 'q', '[1]')
+		queueQuiz('u', 'q', '[2]')
+		const [first, second] = queuedQuizzes('u')
+		expect(first.client_ref).not.toBe(second.client_ref)
+
+		call.mockReset()
+		call.mockRejectedValue(new TypeError('Failed to fetch'))
+		expect(await flushQuizzes('u')).toBe(0)
+		expect(queuedQuizzes('u')).toHaveLength(2)
+
+		call.mockReset()
+		call.mockResolvedValue({})
+		expect(await flushQuizzes('u')).toBe(2)
+		expect(call.mock.calls[0][1]).toEqual(first)
+		expect(queuedQuizzes('u')).toEqual([])
+	})
+
+	it('keeps an attempt the server may yet accept, and reports one it will not', async () => {
+		localStorage.clear()
+		queueQuiz('u', 'signed-out', '[]')
+		queueQuiz('u', 'gone', '[]')
+		call.mockReset()
+		call.mockRejectedValueOnce({ exc_type: 'PermissionError' })
+		call.mockRejectedValueOnce({ exc_type: 'DoesNotExistError' })
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const refused = vi.fn()
+		expect(await flushQuizzes('u', refused)).toBe(0)
+		expect(refused.mock.calls).toEqual([['gone']])
+		expect(queuedQuizzes('u').map((item) => item.quiz)).toEqual(['signed-out'])
+		log.mockRestore()
+	})
+
+	it('finds the quizzes a lesson places', () => {
+		const content = JSON.stringify({
+			blocks: [
+				{ type: 'quiz', data: { quiz: 'a' } },
+				{ type: 'protected_video', data: { quizzes: [{ quiz: 'b' }] } },
+				{ type: 'markdown', data: {} },
+			],
+		})
+		expect(lessonQuizzes(content)).toEqual(['a', 'b'])
+		expect(lessonQuizzes('not json')).toEqual([])
 	})
 })
