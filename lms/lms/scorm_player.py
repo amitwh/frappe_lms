@@ -88,8 +88,25 @@ def _initial_values(user: str, lesson: str | None) -> dict:
 			as_dict=True,
 		)
 	saved = (progress and progress.scorm_content) or ""
+	done = bool(progress and progress.status == "Complete")
+	name = frappe.db.get_value("User", user, "full_name") or user
+	entry = "resume" if saved else "ab-initio"
+	# A package reads the names of the edition it was built for: cmi.core.* is
+	# SCORM 1.2, the rest is SCORM 2004.
 	return {
-		"cmi.core.lesson_status": "passed" if progress and progress.status == "Complete" else "incomplete",
+		"cmi.core.lesson_status": "passed" if done else "incomplete",
+		"cmi.core.student_id": user,
+		"cmi.core.student_name": name,
+		"cmi.core.entry": entry,
+		"cmi.core.lesson_mode": "normal",
+		"cmi.core.credit": "credit",
+		"cmi.completion_status": "completed" if done else "incomplete",
+		"cmi.success_status": "passed" if done else "unknown",
+		"cmi.learner_id": user,
+		"cmi.learner_name": name,
+		"cmi.entry": entry,
+		"cmi.mode": "normal",
+		"cmi.credit": "credit",
 		"cmi.launch_data": saved,
 		"cmi.suspend_data": saved,
 	}

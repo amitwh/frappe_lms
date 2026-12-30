@@ -10,7 +10,7 @@ from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
 from lms.lms.doctype.course_chapter.course_chapter import get_scorm_lesson
-from lms.lms.scorm_player import get_play_url, inject_bridge
+from lms.lms.scorm_player import _initial_values, get_play_url, inject_bridge
 from lms.lms.test_helpers import BaseTestUtils
 from lms.page_renderers import SCORMRenderer
 
@@ -265,6 +265,17 @@ class TestScormBridgeInjection(BaseTestUtils):
 		):
 			out = inject_bridge(b"<p>x</p>", "Guest", None)
 		self.assertEqual(out.count(b"</script>"), 1)
+
+
+class TestScormInitialValues(BaseTestUtils):
+	def test_both_editions_are_answered(self):
+		values = _initial_values("Administrator", None)
+		self.assertEqual(values["cmi.core.lesson_status"], "incomplete")
+		self.assertEqual(values["cmi.completion_status"], "incomplete")
+		self.assertEqual(values["cmi.success_status"], "unknown")
+		self.assertEqual(values["cmi.entry"], "ab-initio")
+		self.assertEqual(values["cmi.learner_id"], "Administrator")
+		self.assertEqual(values["cmi.core.student_id"], "Administrator")
 
 
 class TestScormRendererClaim(BaseTestUtils):

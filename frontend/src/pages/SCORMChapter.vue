@@ -77,6 +77,7 @@ import LockedLessonNotice from '@/components/LockedLessonNotice.vue'
 import { useSidebar } from '@/stores/sidebar'
 import { sessionStore } from '../stores/session'
 import { safeUrl } from '@/utils/safeUrl'
+import { isScormComplete, STATUS_KEYS } from '@/utils/scormStatus'
 import { useLoadingAnnouncement } from '@/utils/a11y'
 
 const router = useRouter()
@@ -84,11 +85,6 @@ const { brand } = sessionStore()
 const sidebarStore = useSidebar()
 const user = inject('$user')
 const isSuccessfullyCompleted = ref(false)
-
-// If courseRestartOnFailure is true, student has to restart the whole course if failed.
-// Otherwise, student could retake the final quiz portion.
-// Ideally, this should be configurable along with `Number of failures before course should restart`.
-const courseRestartOnFailure = false
 
 const props = defineProps({
 	courseName: {
@@ -108,6 +104,9 @@ onBeforeMount(() => {
 
 onBeforeUnmount(() => {
 	window.removeEventListener('message', onPackageMessage)
+	// Leaving straight after the last screen must not lose the verdict.
+	clearTimeout(verdictTimeout)
+	judgeCompletion()
 })
 
 // `launch_file` is permlevel 1, so the Course Chapter read this page used to make no
@@ -238,28 +237,24 @@ const debouncedSaveProgress = (scormDetails) => {
 	}, 300)
 }
 
+// What the package has said this visit. A 2004 package reports completion and
+// success one after the other, so the two are judged together.
+const reported = {}
+let verdictTimeout = null
+const judgeCompletion = () => {
+	if (isSuccessfullyCompleted.value || !isScormComplete(reported)) return
+	isSuccessfullyCompleted.value = true
+	saveProgress({ is_complete: true, scorm_content: '' })
+}
+
 const saveDataToLMS = (key, value) => {
-	const isLessonStatus = key === 'cmi.core.lesson_status' && value === 'passed'
-	const isCompletionStatus =
-		key === 'cmi.completion_status' && value === 'completed'
-	const shouldRestart =
-		(key === 'cmi.core.lesson_status' && value === 'failed') ||
-		(key === 'cmi.completion_status' && value === 'incomplete')
-
-	if (isLessonStatus || isCompletionStatus) {
-		if (isSuccessfullyCompleted.value) return
-		isSuccessfullyCompleted.value = true
-	}
-
-	if (
-		isLessonStatus ||
-		isCompletionStatus ||
-		(shouldRestart && courseRestartOnFailure)
-	) {
-		saveProgress({
-			is_complete: isSuccessfullyCompleted.value,
-			scorm_content: '',
-		})
+	if (STATUS_KEYS.includes(key)) {
+		reported[key] = value
+		clearTimeout(verdictTimeout)
+		// "completed" alone may yet be followed by a fail; every other value is final.
+		if (key === 'cmi.completion_status')
+			verdictTimeout = setTimeout(judgeCompletion, 500)
+		else judgeCompletion()
 		return
 	}
 
