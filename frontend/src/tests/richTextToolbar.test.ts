@@ -113,6 +113,7 @@ describe('toolbar presets', () => {
 			'Italic',
 			'Underline',
 			'Strike',
+			'Font Color',
 			'Highlight',
 			'|',
 			'Bullet List',
@@ -132,7 +133,6 @@ describe('toolbar presets', () => {
 			InsertVideo,
 			InsertIframe,
 			InsertTable,
-			FontColor,
 		])
 			expect(items).not.toContain(excluded)
 	})
@@ -292,6 +292,7 @@ describe('RichTextEditor toolbar presets', () => {
 				'Underline',
 				'Task list',
 				'Clear formatting',
+				'Font Color',
 			])
 		)
 		for (const hidden of [
@@ -299,7 +300,6 @@ describe('RichTextEditor toolbar presets', () => {
 			'Video',
 			'Embed',
 			'Table',
-			'Font Color',
 		])
 			expect(labels).not.toContain(hidden)
 	})

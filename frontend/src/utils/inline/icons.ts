@@ -12,6 +12,7 @@ import subscriptIcon from 'lucide-static/icons/subscript.svg?raw'
 import alignLeftIcon from 'lucide-static/icons/align-left.svg?raw'
 import alignCenterIcon from 'lucide-static/icons/align-center.svg?raw'
 import alignRightIcon from 'lucide-static/icons/align-right.svg?raw'
+import paletteIcon from 'lucide-static/icons/palette.svg?raw'
 
 export {
 	boldIcon,
@@ -23,4 +24,5 @@ export {
 	alignLeftIcon,
 	alignCenterIcon,
 	alignRightIcon,
+	paletteIcon,
 }

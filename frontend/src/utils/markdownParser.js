@@ -3,6 +3,7 @@ import { registerDirectives } from '@/directives'
 import { createApp, h } from 'vue'
 import { escapeHTML } from '@/utils/format'
 import { sanitizeAt } from '@/directives/safeHtmlLevels'
+import { colourClassOf } from '@/utils/inline/palette'
 
 // Language-class hints on pasted code (hljs/Prism/SyntaxHighlighter). Anchored to
 // a class-token boundary so 'language-' matches only as its own class.
@@ -819,10 +820,14 @@ export class Markdown {
 			}
 			if (tag === 'IMG') continue // images become their own blocks
 
-			const mapped = INLINE_TAG_MAP[tag]
+			const colour = colourClassOf(child)
+			const mapped = colour ? null : INLINE_TAG_MAP[tag]
 			const inner = this._inline(child.childNodes)
 
-			if (mapped === 'a') {
+			if (colour) {
+				const name = tag.toLowerCase()
+				out += `<${name} class="${colour}">${inner}</${name}>`
+			} else if (mapped === 'a') {
 				const href = this._safeHref(child.getAttribute('href'))
 				out += href
 					? `<a href="${escapeHTML(href)}">${inner}</a>`

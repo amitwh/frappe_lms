@@ -35,7 +35,7 @@ export abstract class BaseInline extends ToolButton {
 
 	wrap(range: Range): void {
 		const parts = this.textPartsIn(range).filter(
-			(part): boolean => this.wrapperOf(part.node) === null
+			(part): boolean => this.wrapperOf(part.node) === null,
 		)
 		if (!parts.length) {
 			return
@@ -72,11 +72,11 @@ export abstract class BaseInline extends ToolButton {
 		// Measure every boundary before touching the DOM: removing a node collapses
 		// any live range whose boundary sits inside it, so `range` is unusable once
 		// the first wrapper has gone.
-		const plans = this.wrappersIn(range).map(
-			(wrapper): UnwrapPlan => this.planUnwrap(wrapper, range)
+		const plans = this.wrappersIn(range).map((wrapper): UnwrapPlan =>
+			this.planUnwrap(wrapper, range),
 		)
 		const parents = this.parentsOf(
-			plans.map((plan): HTMLElement => plan.wrapper)
+			plans.map((plan): HTMLElement => plan.wrapper),
 		)
 		// Later ones first, so extracting from one wrapper cannot shift the
 		// boundaries still pending in the wrappers before it.
@@ -102,11 +102,16 @@ export abstract class BaseInline extends ToolButton {
 		return this.state
 	}
 
-	private get selector(): string {
+	/** What counts as this tool's wrapper. */
+	protected get selector(): string {
 		return this.tag.toLowerCase()
 	}
 
-	private findWrapper(): HTMLElement | null {
+	protected createWrapper(): HTMLElement {
+		return document.createElement(this.tag)
+	}
+
+	protected findWrapper(): HTMLElement | null {
 		return this.api.selection.findParentTag(this.tag)
 	}
 
@@ -119,7 +124,7 @@ export abstract class BaseInline extends ToolButton {
 	}
 
 	/** Every text run the range actually covers, clipped to the range. */
-	private textPartsIn(range: Range): TextPart[] {
+	protected textPartsIn(range: Range): TextPart[] {
 		const root = range.commonAncestorContainer
 		const scope =
 			root.nodeType === Node.TEXT_NODE ? (root.parentNode as Node) : root
@@ -148,7 +153,7 @@ export abstract class BaseInline extends ToolButton {
 		if (part.start > 0) {
 			text = text.splitText(part.start)
 		}
-		const node = document.createElement(this.tag)
+		const node = this.createWrapper()
 		text.parentNode?.insertBefore(node, text)
 		node.appendChild(text)
 		return node
@@ -162,7 +167,7 @@ export abstract class BaseInline extends ToolButton {
 		return parts.every((part): boolean => this.wrapperOf(part.node) !== null)
 	}
 
-	private wrappersIn(range: Range): HTMLElement[] {
+	protected wrappersIn(range: Range): HTMLElement[] {
 		const found = new Set<HTMLElement>()
 		for (const boundary of [range.startContainer, range.endContainer]) {
 			const wrapper = this.wrapperOf(boundary)
@@ -181,7 +186,7 @@ export abstract class BaseInline extends ToolButton {
 			}
 		})
 		return [...found].sort((a, b): number =>
-			a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+			a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
 		)
 	}
 
@@ -240,7 +245,7 @@ export abstract class BaseInline extends ToolButton {
 	private reinsert(
 		wrapper: HTMLElement,
 		remainder: Range,
-		side: 'before' | 'after'
+		side: 'before' | 'after',
 	): void {
 		const contents = remainder.extractContents()
 		if (!contents.textContent && !contents.querySelector('*')) {
@@ -269,7 +274,8 @@ export abstract class BaseInline extends ToolButton {
 		while (
 			next instanceof HTMLElement &&
 			next.matches(this.selector) &&
-			next.getAttribute('style') === wrapper.getAttribute('style')
+			next.getAttribute('style') === wrapper.getAttribute('style') &&
+			next.className === wrapper.className
 		) {
 			while (next.firstChild) {
 				wrapper.appendChild(next.firstChild)

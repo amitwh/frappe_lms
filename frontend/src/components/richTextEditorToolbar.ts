@@ -100,6 +100,7 @@ export function buildNotesToolbar(): MenuItem[] {
 		Italic,
 		createUnderlineItem(),
 		Strike,
+		FontColor,
 		FontHighlight,
 		Separator,
 		BulletList,

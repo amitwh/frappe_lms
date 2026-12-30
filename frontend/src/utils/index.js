@@ -32,6 +32,7 @@ import { Bold } from '@/utils/inline/Bold'
 import { Underline } from '@/utils/inline/Underline'
 import { Strikethrough } from '@/utils/inline/Strikethrough'
 import { Highlight } from '@/utils/inline/Highlight'
+import { Colour } from '@/utils/inline/Colour'
 import { Subscript, Superscript } from '@/utils/inline/ScriptFormat'
 import { AlignLeft, AlignCenter, AlignRight } from '@/utils/inline/TextAlign'
 import {
@@ -147,6 +148,7 @@ const INLINE_TOOLBAR_ORDER = [
 	'link',
 	'inlineCode',
 	'highlight',
+	'colour',
 ]
 
 // EditorJS's default paragraph is hidden from the "+" menu: new text starts in
@@ -294,6 +296,7 @@ export function getEditorTools(
 			shortcut: 'CMD+SHIFT+X',
 		},
 		highlight: Highlight,
+		colour: Colour,
 		superscript: Superscript,
 		subscript: Subscript,
 		alignLeft: AlignLeft,

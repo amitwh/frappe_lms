@@ -124,6 +124,78 @@ main#main-content {
 	border-radius: 2px;
 }
 
+/* Lesson text and highlight colours (utils/inline/Colour.ts). Theme tokens, so
+   each stays legible in light and dark. */
+.lms-text-red {
+	color: var(--ink-red-7);
+}
+.ProseMirror mark.lms-mark-red,
+.prose mark.lms-mark-red,
+mark.lms-mark-red {
+	background-color: var(--surface-red-3);
+	color: inherit;
+}
+.lms-text-amber {
+	color: var(--ink-amber-7);
+}
+.ProseMirror mark.lms-mark-amber,
+.prose mark.lms-mark-amber,
+mark.lms-mark-amber {
+	background-color: var(--surface-amber-3);
+	color: inherit;
+}
+.lms-text-green {
+	color: var(--ink-green-7);
+}
+.ProseMirror mark.lms-mark-green,
+.prose mark.lms-mark-green,
+mark.lms-mark-green {
+	background-color: var(--surface-green-3);
+	color: inherit;
+}
+.lms-text-blue {
+	color: var(--ink-blue-7);
+}
+.ProseMirror mark.lms-mark-blue,
+.prose mark.lms-mark-blue,
+mark.lms-mark-blue {
+	background-color: var(--surface-blue-3);
+	color: inherit;
+}
+.lms-text-violet {
+	color: var(--ink-violet-7);
+}
+.ProseMirror mark.lms-mark-violet,
+.prose mark.lms-mark-violet,
+mark.lms-mark-violet {
+	background-color: var(--surface-violet-3);
+	color: inherit;
+}
+
+.lms-palette {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	padding: 0.5rem;
+}
+.lms-palette__row {
+	display: flex;
+	gap: 0.25rem;
+}
+.lms-palette__swatch {
+	display: grid;
+	place-items: center;
+	width: 1.75rem;
+	height: 1.75rem;
+	border: 1px solid var(--outline-gray-2);
+	border-radius: 4px;
+	font-weight: 600;
+}
+.lms-palette__swatch:hover,
+.lms-palette__swatch:focus-visible {
+	border-color: var(--outline-gray-4);
+}
+
 /* Toggle block: hide the native disclosure marker (we draw a chevron) and
    rotate the chevron when the details is open. Rotation is direction-safe. */
 .lms-toggle > summary {
