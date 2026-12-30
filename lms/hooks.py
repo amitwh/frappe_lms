@@ -347,6 +347,12 @@ doc_events = {
 # fields, which a controller attribute cannot reach.
 ignore_links_on_delete = [
 	"LMS Point Event",
+	# Records of what someone was trained on and signed for outlive the course,
+	# and neither they nor a queue or a survey answer may block its deletion.
+	"LMS Course Version",
+	"LMS Skill Signoff",
+	"LMS Survey Response",
+	"LMS Batch Waitlist",
 ]
 
 # Scheduled Tasks
@@ -361,6 +367,7 @@ scheduler_events = {
 		"lms.lms.doctype.lms_certificate_request.lms_certificate_request.mark_eval_as_completed",
 		"lms.lms.doctype.lms_live_class.lms_live_class.update_attendance",
 		"lms.lms.day1_email.send_day1_email",
+		"lms.lms.waitlist.offer_free_seats",
 	],
 	"daily": [
 		"lms.lms.ai.about_learner.forget_expired",

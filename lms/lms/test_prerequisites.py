@@ -45,3 +45,12 @@ class TestPrerequisites(BaseTestUtils):
 	def test_a_loop_is_refused(self):
 		self.induction.append("prerequisites", {"course": self.course.name})
 		self.assertRaisesRegex(frappe.ValidationError, "require the course itself", self.induction.save)
+
+	def test_a_course_with_records_can_still_be_deleted(self):
+		from lms.lms.course_versions import ensure_snapshot
+
+		ensure_snapshot(self.induction.name, 1)
+		frappe.delete_doc("LMS Course", self.induction.name, ignore_permissions=True)
+		self.assertFalse(frappe.db.exists("LMS Course Prerequisite", {"course": self.induction.name}))
+		# The record of what was taught stays.
+		self.assertTrue(frappe.db.exists("LMS Course Version", {"course": self.induction.name}))

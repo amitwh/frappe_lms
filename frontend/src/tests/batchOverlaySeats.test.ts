@@ -5,6 +5,8 @@ import BatchOverlay from '@/pages/Batches/components/BatchOverlay.vue'
 
 vi.mock('frappe-ui', () => ({
 	createResource: () => ({ submit: vi.fn() }),
+	// The waitlist asks where the viewer stands; here the batch offers no queue.
+	call: vi.fn(() => Promise.resolve(null)),
 	toast: { success: vi.fn(), error: vi.fn() },
 	Badge: {
 		props: ['label'],

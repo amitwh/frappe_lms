@@ -217,6 +217,8 @@ class LMSCourse(Document):
 				frappe.throw(_("Add a course you build."), frappe.PermissionError)
 
 	def on_trash(self):
+		# Other courses must not be left requiring one that no longer exists.
+		frappe.db.delete("LMS Course Prerequisite", {"course": self.name})
 		self._delete_drafted_quizzes()
 		for doctype in COURSE_OWNED_DOCTYPES:
 			frappe.db.delete(doctype, {"course": self.name})

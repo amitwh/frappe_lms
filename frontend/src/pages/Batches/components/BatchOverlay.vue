@@ -64,6 +64,15 @@
 				</template>
 				{{ __('Enroll Now') }}
 			</Button>
+			<BatchWaitlist
+				v-else-if="
+					!preview &&
+					user.data &&
+					!hasSeatsLeft &&
+					batch.data.accept_enrollments
+				"
+				:batch="batch.data.name"
+			/>
 			<p
 				v-else-if="!batch.data.accept_enrollments"
 				class="text-center text-p-sm text-ink-gray-6"
@@ -101,6 +110,7 @@ import { Badge, Button, createResource, toast } from 'frappe-ui'
 import { formatNumberIntoCurrency } from '@/utils'
 import { redirectToLogin } from '@/utils/login'
 import VideoPreview from '@/components/VideoPreview.vue'
+import BatchWaitlist from '@/components/BatchWaitlist.vue'
 import { enrollmentClosesLabel } from '@/utils/batchEnrollment'
 import BatchFacts from '@/pages/Batches/components/overview/BatchFacts.vue'
 import { useStudentView } from '@/composables/useStudentView'
