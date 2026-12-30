@@ -33,7 +33,7 @@ const Harness = defineComponent({
 
 function press(
 	target: EventTarget = document.body,
-	init: KeyboardEventInit = {}
+	init: KeyboardEventInit = {},
 ) {
 	const event = new KeyboardEvent('keydown', {
 		key: 'k',

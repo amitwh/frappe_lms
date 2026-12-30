@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { registerDirectives } from '@/directives'
 import { sanitizeEditorJs } from '@/utils'
 import QuoteBlock from '@/components/QuoteBlock.vue'
 import { Quote } from '@/utils/quoteBlock'
@@ -26,7 +25,6 @@ const mountView = (props: Record<string, unknown>) =>
 	mount(QuoteBlock, {
 		props,
 		global: {
-			plugins: [{ install: registerDirectives }],
 			mocks: { __: (text: string) => text },
 		},
 	})

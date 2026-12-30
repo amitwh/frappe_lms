@@ -52,6 +52,7 @@
 </template>
 <script setup lang="ts">
 import { Button, Dialog, toast } from 'frappe-ui'
+import { certificateUrl } from '@/utils/certificate'
 import type { DropdownOption } from 'frappe-ui'
 import { computed } from 'vue'
 import DashboardStudentList from '@/components/Dashboard/DashboardStudentList.vue'
@@ -197,11 +198,6 @@ const listOptions = computed<ListViewOptions>(() => ({
 	onRowClick: (row: ListRowData) => emit('viewProgress', asStudent(row)),
 }))
 
-const certificateUrl = (student: BatchStudentRow): string =>
-	`/courses/${encodeURIComponent(
-		student.certificate_course ?? ''
-	)}/${encodeURIComponent(student.certificate ?? '')}`
-
 const { sendReminder } = useStudentReminder(
 	'lms.lms.dashboard.batch.send_batch_reminder'
 )
@@ -215,8 +211,8 @@ const rowActions = (student: BatchStudentRow): DropdownOption[] => [
 	{
 		label: __('View certificate'),
 		icon: 'lucide-award',
-		condition: () => Boolean(student.certificate && student.certificate_course),
-		onClick: () => openExternal(certificateUrl(student)),
+		condition: () => Boolean(student.certificate),
+		onClick: () => openExternal(certificateUrl(student.certificate!)),
 	},
 	{
 		label: __('Send reminder'),

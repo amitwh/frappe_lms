@@ -70,7 +70,7 @@ class TestVideoWatchDuration(BaseTestUtils):
 	def test_get_video_details_returns_last_position(self):
 		self._track({"source": "c.mp4", "watch_time": 45, "last_position": 33.5})
 
-		details = get_video_details(self.lesson.name)
+		details = get_video_details(self.lesson.name, self.course.name)
 		row = next(video for video in details if video.source == "c.mp4")
 		self.assertIn("last_position", row)
 		self.assertEqual(flt(row.last_position), 33.5)

@@ -1,7 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest'
 import type { API, InlineToolConstructorOptions } from '@editorjs/editorjs'
-import { Superscript } from '@/utils/inline/Superscript'
-import { Subscript } from '@/utils/inline/Subscript'
+import { Subscript, Superscript } from '@/utils/inline/ScriptFormat'
 import { sanitizeEditorJs, getEditorTools } from '@/utils'
 
 // The '@/utils' import chain reaches plyr, which reads matchMedia while the

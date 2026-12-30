@@ -100,7 +100,7 @@ afterEach(() => {
 
 describe('the apps list behind the user dropdown', () => {
 	it('asks for nothing from a signed-out visitor', () => {
-		wrapper = mount(UserDropdown, { props: { isCollapsed: false } })
+		wrapper = mount(UserDropdown)
 
 		const apps = mocks.resources['frappe.apps.get_apps']
 		expect(apps).toBeDefined()
@@ -116,7 +116,7 @@ describe('the apps list behind the user dropdown', () => {
 		mocks.sessionUser = 'amith@example.com'
 		document.cookie = 'system_user=no'
 
-		wrapper = mount(UserDropdown, { props: { isCollapsed: false } })
+		wrapper = mount(UserDropdown)
 
 		const apps = mocks.resources['frappe.apps.get_apps']
 		expect(apps.fetched).toBe(false)
@@ -126,7 +126,7 @@ describe('the apps list behind the user dropdown', () => {
 		mocks.sessionUser = 'amith@example.com'
 		document.cookie = 'system_user=yes'
 
-		wrapper = mount(UserDropdown, { props: { isCollapsed: false } })
+		wrapper = mount(UserDropdown)
 
 		const apps = mocks.resources['frappe.apps.get_apps']
 		expect(apps.fetched).toBe(true)

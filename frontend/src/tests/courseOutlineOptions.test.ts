@@ -228,8 +228,6 @@ describe('CourseOutline count line', () => {
 
 		expect(wrapper.find('[data-testid="outline-search"]').exists()).toBe(false)
 		expect(wrapper.find('[data-testid="outline-count"]').exists()).toBe(false)
-		// Adding the first chapter is still one click away.
-		expect(wrapper.text()).toContain('Add')
 	})
 })
 

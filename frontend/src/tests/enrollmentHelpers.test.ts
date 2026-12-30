@@ -199,7 +199,11 @@ describe('enrollment helpers', () => {
 	})
 
 	it('enrollOutcome is a success, warning or error toast', () => {
-		const err = (member: string) => ({ member, error: 'Nope' })
+		const err = (member: string) => ({
+			member,
+			member_name: member.toUpperCase(),
+			error: 'Nope',
+		})
 		expect(
 			enrollOutcome({ added: ['a', 'b'], upgraded: ['c'], errors: [] })
 		).toEqual({
@@ -212,7 +216,7 @@ describe('enrollment helpers', () => {
 		).toEqual({
 			type: 'warning',
 			message: '1 student enrolled, 1 student could not be enrolled',
-			description: 'z: Nope',
+			description: 'Z: Nope',
 		})
 		expect(
 			enrollOutcome({
@@ -223,7 +227,7 @@ describe('enrollment helpers', () => {
 		).toEqual({
 			type: 'error',
 			message: '3 students could not be enrolled',
-			description: 'y: Nope, and 2 more',
+			description: 'Y: Nope, and 2 more',
 		})
 	})
 

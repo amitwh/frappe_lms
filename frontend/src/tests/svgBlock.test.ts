@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { safeSvgSanitize } from '@/directives/safeSvg'
-import { registerDirectives } from '@/directives'
 import { sanitizeEditorJs } from '@/utils'
 import SvgBlockView from '@/components/SvgBlockView.vue'
 import { SvgBlock } from '@/utils/svgBlock'
@@ -55,10 +54,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 const mountView = (props: Record<string, unknown>) =>
 	mount(SvgBlockView, {
 		props,
-		// main.js registers the directives on the app; blockMount re-registers
-		// them on every block app. Register them here the same way.
 		global: {
-			plugins: [{ install: registerDirectives }],
 			mocks: { __: (text: string) => text },
 		},
 		stubs: { teleport: true },

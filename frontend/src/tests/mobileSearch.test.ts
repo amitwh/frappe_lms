@@ -5,6 +5,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -13,7 +15,8 @@ const { mobile, route } = vi.hoisted(() => ({
 	route: { query: {} as Record<string, string>, path: '/' },
 }))
 
-vi.mock('frappe-ui', () => ({
+vi.mock('frappe-ui', async (importOriginal) => ({
+	...(await importOriginal<typeof import('frappe-ui')>()),
 	FrappeUIProvider: { template: '<div><slot /></div>' },
 	LoadingIndicator: { template: '<div />' },
 	call: vi.fn(() => Promise.resolve(0)),
@@ -27,12 +30,15 @@ vi.mock('frappe-ui', () => ({
 	}),
 }))
 
-vi.mock('reka-ui', () => ({
+vi.mock('reka-ui', async (importOriginal) => ({
+	...(await importOriginal<typeof import('reka-ui')>()),
 	ConfigProvider: { template: '<div><slot /></div>' },
 }))
 
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
 	useRoute: () => route,
+	useRouter: () => ({ options: { history: { state: {} } } }),
 }))
 
 vi.mock('@/utils/composables', async () => {
@@ -45,6 +51,7 @@ vi.mock('@/utils/composables', async () => {
 vi.mock('@/utils/textDirection', () => ({ textDirection: () => 'ltr' }))
 vi.mock('@/utils/dialogs', () => ({
 	Dialogs: { template: '<div data-testid="dialogs" />' },
+	createDialog: vi.fn(),
 }))
 vi.mock('@/utils/onboarding', () => ({ seesOnboarding: () => false }))
 vi.mock('@framework/ui/components/Onboarding/index', () => ({
@@ -60,13 +67,13 @@ vi.mock('@/composables/dialogLayering', () => ({
 	useDialogLayering: vi.fn(),
 }))
 
-vi.mock('@/components/Layouts/DesktopLayout.vue', () => ({
+vi.mock('@/components/Layouts/pages/desktop/DesktopLayout.vue', () => ({
 	default: { template: '<div><slot /></div>' },
 }))
-vi.mock('@/components/Layouts/MobileLayout.vue', () => ({
+vi.mock('@/components/Layouts/pages/mobile/MobileLayout.vue', () => ({
 	default: { template: '<div><slot /></div>' },
 }))
-vi.mock('@/components/Layouts/NoSidebarLayout.vue', () => ({
+vi.mock('@/components/Layouts/pages/desktop/NoSidebarLayout.vue', () => ({
 	default: { template: '<div><slot /></div>' },
 }))
 vi.mock('@/components/InstallPrompt.vue', () => ({
@@ -88,10 +95,18 @@ vi.mock('@/components/CommandPalette/CommandPalette.vue', () => ({
 }))
 
 vi.mock('@/pages/Home/StudentHome.vue', () => ({
-	default: { template: '<div data-testid="student-home" />' },
+	default: {
+		props: ['showSearch'],
+		emits: ['search'],
+		template: `<div data-testid="student-home"><button v-if="showSearch" type="button" aria-label="Search" @click="$emit('search')" /></div>`,
+	},
 }))
 vi.mock('@/pages/Home/AdminHome.vue', () => ({
-	default: { template: '<div data-testid="admin-home" />' },
+	default: {
+		props: ['showSearch'],
+		emits: ['search'],
+		template: `<div data-testid="admin-home"><button v-if="showSearch" type="button" aria-label="Search" @click="$emit('search')" /></div>`,
+	},
 }))
 vi.mock('@/pages/Home/Streak.vue', () => ({
 	default: { template: '<div />' },
@@ -128,6 +143,7 @@ const mountApp = () => {
 		global: {
 			stubs: { RouterView: true, 'router-view': true },
 			mocks: { __: translate },
+			provide: { $socket: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } },
 		},
 	})
 	return wrapper
@@ -186,18 +202,38 @@ describe('the command palette in App', () => {
 				ctrlKey: true,
 				bubbles: true,
 				cancelable: true,
-			})
+			}),
 		)
 		await nextTick()
 
 		expect(settings.isCommandPaletteOpen).toBe(true)
 		expect(
-			app.findComponent({ name: 'CommandPalette' }).props('modelValue')
+			app.findComponent({ name: 'CommandPalette' }).props('modelValue'),
 		).toBe(true)
 	})
 })
 
 describe('the search button on the phone home header', () => {
+	it.each(['StudentHome', 'AdminHome'])(
+		'is a touch-sized button in the %s header',
+		(name) => {
+			const source = readFileSync(
+				join(__dirname, `../pages/Home/${name}.vue`),
+				'utf8',
+			)
+			const button = source
+				.split('<button')
+				.find((part) => part.includes('v-if="showSearch"'))
+				?.split('</button>')[0]
+
+			expect(button).toContain('type="button"')
+			expect(button).toContain('size-11')
+			expect(button).toContain("__('Search')")
+			expect(button).toContain('lucide-search')
+			expect(button).toContain(`emit('search')`)
+		},
+	)
+
 	it('opens the command palette', async () => {
 		mobile.value = true
 		const home = mountHome(TEACHER)
@@ -205,9 +241,6 @@ describe('the search button on the phone home header', () => {
 
 		const button = home.find('button[aria-label="Search"]')
 		expect(button.exists()).toBe(true)
-		expect(button.attributes('type')).toBe('button')
-		expect(button.classes()).toContain('size-11')
-		expect(button.find('.lucide-search').exists()).toBe(true)
 
 		await button.trigger('click')
 

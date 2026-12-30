@@ -17,7 +17,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from lms.lms.utils import can_modify_course
+from lms.lms.permissions import can_author_course
 
 STATUSES = ("Present", "Absent", "Late", "Excused")
 
@@ -92,7 +92,7 @@ def mark_session_attendance(course: str, session_id: str, rows) -> dict:
 		else:
 			frappe.get_doc({"doctype": "LMS Session Attendance", **values}).insert(
 				ignore_permissions=True
-			)  # nosemgrep: lms-unjustified-ignore-permissions - the endpoint authorised the caller through can_modify_course; the doctype has no desk DocPerm for instructors
+			)  # nosemgrep: lms-unjustified-ignore-permissions - the endpoint authorised the caller through can_author_course; the doctype has no desk DocPerm for instructors
 		saved += 1
 
 	frappe.get_doc(
@@ -165,7 +165,7 @@ def _validated_rows(course: str, rows) -> list[dict]:
 
 
 def _require_course_staff(course: str) -> None:
-	if not can_modify_course(course):
+	if not can_author_course(course):
 		frappe.throw(
 			_("Only this course's instructors and Moderators may mark attendance."),
 			frappe.PermissionError,

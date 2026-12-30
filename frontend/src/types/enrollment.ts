@@ -84,11 +84,13 @@ export interface StudentOption {
 	value: string
 	label: string
 	description: string
+	email?: string
 	image: string | null
 }
 
 export interface StudentRow {
 	member: string
+	email?: string
 	name: string
 	image: string | null
 	payment: string
@@ -104,6 +106,7 @@ export type PaymentChoice =
 
 export interface BulkEnrollError {
 	member: string
+	member_name: string
 	error: string
 }
 

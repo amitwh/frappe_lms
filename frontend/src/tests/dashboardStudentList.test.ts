@@ -15,6 +15,9 @@ const { submitMock, downloadMock } = vi.hoisted(() => ({
 	downloadMock: vi.fn(),
 }))
 
+// jsdom has no layout, so it does not implement scrolling.
+HTMLElement.prototype.scrollIntoView = () => {}
+
 vi.mock('frappe-ui', () => ({
 	call: vi.fn(),
 	createResource: () => ({

@@ -55,6 +55,7 @@
 </template>
 <script setup lang="ts">
 import { Button, Dialog, toast } from 'frappe-ui'
+import { certificateUrl } from '@/utils/certificate'
 import type { DropdownOption } from 'frappe-ui'
 import { computed } from 'vue'
 import DashboardStudentList from '@/components/Dashboard/DashboardStudentList.vue'
@@ -84,6 +85,8 @@ const props = defineProps<{
 	courseName: string
 	totalLessons: number
 	paid?: boolean
+	/** A course built with AI: each learner has a score. */
+	scored?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -205,6 +208,9 @@ const columns = computed<ListColumn[]>(() => [
 		width: 'minmax(0, 0.8fr)',
 		sortable: true,
 	},
+	...(props.scored
+		? [{ label: __('Score'), key: 'score', width: 'minmax(0, 0.8fr)' }]
+		: []),
 	...paymentColumn(),
 	{
 		label: __('Last active'),
@@ -234,11 +240,6 @@ const listOptions = computed<ListViewOptions>(() => ({
 	onRowClick: (row: ListRowData) => emit('viewProgress', asStudent(row)),
 }))
 
-const certificateUrl = (student: CourseStudentRow): string =>
-	`/courses/${encodeURIComponent(props.courseName)}/${encodeURIComponent(
-		student.certificate ?? ''
-	)}`
-
 const { sendReminder } = useStudentReminder(
 	'lms.lms.dashboard.course.send_course_reminder'
 )
@@ -253,7 +254,7 @@ const rowActions = (student: CourseStudentRow): DropdownOption[] => [
 		label: __('View certificate'),
 		icon: 'lucide-award',
 		condition: () => Boolean(student.certificate),
-		onClick: () => openExternal(certificateUrl(student)),
+		onClick: () => openExternal(certificateUrl(student.certificate!)),
 	},
 	{
 		label: __('Send reminder'),

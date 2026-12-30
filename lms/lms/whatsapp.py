@@ -37,7 +37,8 @@ from lms.lms.organisation_members import (
 	get_member_whatsapp_link,
 	normalise_phone,
 )
-from lms.lms.utils import can_modify_course, has_moderator_role
+from lms.lms.permissions import can_author_course
+from lms.lms.utils import has_moderator_role
 from lms.lms.whatsapp_gateway import WhatsAppError, channel_enabled, send_text
 
 KIND_NOTICE = "Notice"
@@ -63,7 +64,7 @@ def send_notice(course: str, body: str, include_link: int = 1) -> dict:
 	Returns how many were queued and, for the rest, a count per reason they
 	were not. The caller must be able to modify the course.
 	"""
-	if not can_modify_course(course):
+	if not can_author_course(course):
 		frappe.throw(
 			_("Only this course's instructors and Moderators can message its learners."),
 			frappe.PermissionError,
@@ -130,7 +131,7 @@ def preview_notice(course: str) -> dict:
 
 	Reads only; the sender sees the counts before writing a message.
 	"""
-	if not can_modify_course(course):
+	if not can_author_course(course):
 		frappe.throw(
 			_("Only this course's instructors and Moderators can message its learners."),
 			frappe.PermissionError,
@@ -163,7 +164,7 @@ def get_course_messages(course: str, limit: int = 20) -> dict:
 	rows carry a slim summary: a sign-in link is a live credential, so no body
 	is returned here.
 	"""
-	if not can_modify_course(course):
+	if not can_author_course(course):
 		frappe.throw(
 			_("Only this course's instructors and Moderators can message its learners."),
 			frappe.PermissionError,
@@ -228,7 +229,7 @@ def retry_message(name: str) -> dict:
 		frappe.throw(_("No WhatsApp message found with the name {0}.").format(name), frappe.ValidationError)
 
 	if row.course:
-		if not can_modify_course(row.course):
+		if not can_author_course(row.course):
 			frappe.throw(
 				_("Only this course's instructors and Moderators can message its learners."),
 				frappe.PermissionError,

@@ -147,6 +147,8 @@ const mountSection = async () => {
 
 describe('OrganisationMembers', () => {
 	beforeEach(() => {
+	// The component logs a refused call for support; the refusal itself is asserted.
+	vi.spyOn(console, 'error').mockImplementation(() => {})
 		callMock.mockReset()
 		vi.mocked(toast.success).mockClear()
 		vi.mocked(toast.error).mockClear()

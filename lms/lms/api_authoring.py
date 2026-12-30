@@ -7,7 +7,7 @@ Turns Markdown or HTML source into lesson content, an uploaded .docx (or its
 pasted HTML) into lesson content, and a Markdown question paper into an LMS
 Quiz with its LMS Question rows — the paper can also be parsed alone for a
 preview, or appended to an existing quiz. The app's own machinery does the real
-work: `api.create_lesson` for new lessons, `can_modify_course` for the course
+work: `api.create_lesson` for new lessons, `can_author_course` for the course
 gate, and the doctype controllers' validate hooks for cleaning and assessment
 checks, so nothing here bypasses a save-time rule.
 """
@@ -24,9 +24,10 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from lms.lms.api import _clean_lesson_title, can_modify_course, create_lesson, has_moderator_role
+from lms.lms.api import _clean_lesson_title, create_lesson, has_moderator_role
 from lms.lms.content_source import html_to_blocks, markdown_to_blocks, parse_question_paper
 from lms.lms.content_source_docx import DOCX_MARKER, MAX_DOCX_BYTES, _cid_to_urls, docx_to_html
+from lms.lms.permissions import can_author_course
 
 EDITOR_VERSION = "2.29.0"
 SOURCE_FORMATS = {"markdown": markdown_to_blocks, "html": html_to_blocks}
@@ -83,14 +84,14 @@ def upsert_lesson_from_source(
 		course = frappe.db.get_value("Course Chapter", chapter, "course")
 		if not course:
 			frappe.throw(_("Invalid chapter."))
-		if not can_modify_course(course):
+		if not can_author_course(course):
 			frappe.throw(_("You do not have permission to add a lesson."), frappe.PermissionError)
 		return create_lesson(chapter=chapter, title=_clean_lesson_title(title), content=content)
 
 	lesson_doc = frappe.get_doc("Course Lesson", lesson)
 	if lesson_doc.chapter != chapter:
 		frappe.throw(_("This lesson is not in that chapter."))
-	if not can_modify_course(lesson_doc.course):
+	if not can_author_course(lesson_doc.course):
 		frappe.throw(_("You do not have permission to modify this lesson."), frappe.PermissionError)
 	lesson_doc.content = content
 	lesson_doc.save()
@@ -128,7 +129,7 @@ def document_to_blocks(
 	course = frappe.db.get_value("Course Chapter", chapter, "course")
 	if not course:
 		frappe.throw(_("Invalid chapter."))
-	if not can_modify_course(course):
+	if not can_author_course(course):
 		frappe.throw(_("You do not have permission to add a lesson."), frappe.PermissionError)
 
 	if source_format == "html":
@@ -227,7 +228,7 @@ def _save_import_image(number: int, content_type: str, blob: bytes, attached_to:
 	authorisation is the course gate at the top of `document_to_blocks`, so the
 	insert itself skips DocPerms."""
 	suffix = IMPORT_IMAGE_SUFFIXES.get((content_type or "").lower(), ".bin")
-	# nosemgrep: lms-unjustified-ignore-permissions - the course-authority gate at the top of document_to_blocks (can_modify_course, the lesson-in-chapter check and _require_upload_permission) is the authorization; a course author holds no DocPerm write on a lesson another user created, which File.validate_attachment_references checks
+	# nosemgrep: lms-unjustified-ignore-permissions - the course-authority gate at the top of document_to_blocks (can_author_course, the lesson-in-chapter check and _require_upload_permission) is the authorization; a course author holds no DocPerm write on a lesson another user created, which File.validate_attachment_references checks
 	file = frappe.get_doc(
 		{
 			"doctype": "File",
@@ -260,7 +261,7 @@ def create_quiz_from_paper(
 		frappe.throw(str(error), frappe.ValidationError)
 
 	if course:
-		if not can_modify_course(course):
+		if not can_author_course(course):
 			frappe.throw(_("You do not have permission to create a quiz."), frappe.PermissionError)
 	elif not has_moderator_role():
 		frappe.throw(_("You do not have permission to create a quiz."), frappe.PermissionError)
@@ -379,7 +380,7 @@ def import_paper_into_quiz(quiz: str, paper: str) -> dict:
 	if not quiz or not frappe.db.exists("LMS Quiz", quiz):
 		frappe.throw(_("Invalid quiz."), frappe.ValidationError)
 	quiz_doc = frappe.get_doc("LMS Quiz", quiz)
-	if not (can_modify_course(quiz_doc.course) or has_moderator_role()):
+	if not (can_author_course(quiz_doc.course) or has_moderator_role()):
 		frappe.throw(_("You do not have permission to modify this quiz."), frappe.PermissionError)
 
 	quiz_data = _validated_paper(paper)
@@ -458,7 +459,7 @@ def create_assignment_from_source(
 	if course:
 		if not frappe.db.exists("LMS Course", course):
 			frappe.throw(_("Course {0} does not exist.").format(course), frappe.DoesNotExistError)
-		if not can_modify_course(course):
+		if not can_author_course(course):
 			frappe.throw(_("You do not have permission to add an assignment."), frappe.PermissionError)
 	elif not has_moderator_role():
 		frappe.throw(_("You do not have permission to create an assignment."), frappe.PermissionError)

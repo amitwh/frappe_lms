@@ -9,7 +9,7 @@ const SRC = join(__dirname, '..')
 
 const PAGES: Array<[string, number]> = [
 	['pages/Lesson.vue', 4],
-	['pages/Courses/CourseOverview.vue', 1],
+	['components/InlineEdit/AboutSection.vue', 1],
 	['pages/Batches/BatchOverview.vue', 1],
 	['pages/ProfileAbout.vue', 1],
 	['pages/JobDetail.vue', 1],
@@ -33,23 +33,23 @@ describe('readable long-form prose', () => {
 				expect(cls).toContain('prose-table:table-fixed')
 				expect(cls).toContain('max-w-none')
 			}
-		}
+		},
 	)
 
 	it('index.css caps paragraph measure at 70ch inside lms-readable-prose', () => {
 		const css = readFileSync(join(SRC, 'index.css'), 'utf8')
 		expect(css).toMatch(
-			/\.lms-readable-prose\s+:where\(\s*p,\s*li,\s*blockquote\s*\)\s*\{\s*max-width:\s*70ch;?\s*\}/
+			/\.lms-readable-prose\s+:where\(\s*p,\s*li,\s*blockquote\s*\)\s*\{\s*max-width:\s*70ch;?\s*\}/,
 		)
 	})
 
-	it('CourseOverview gives short_introduction body leading and a readable measure', () => {
+	it('CourseHeading gives short_introduction body leading and a readable measure', () => {
 		const source = readFileSync(
-			join(SRC, 'pages/Courses/CourseOverview.vue'),
-			'utf8'
+			join(SRC, 'components/Courses/CourseHeading.vue'),
+			'utf8',
 		)
 		const match = source.match(
-			/<p[^>]*v-if="course\.data\.short_introduction"[^>]*>/
+			/<p[^>]*v-else-if="course\.short_introduction"[^>]*>/,
 		)
 		expect(match).not.toBeNull()
 		const tag = match![0]

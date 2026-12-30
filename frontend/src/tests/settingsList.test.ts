@@ -8,6 +8,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { markRaw } from 'vue'
 import type { SettingsListColumn, SettingsListRow } from '@/types'
 
 vi.mock('frappe-ui', () => ({
@@ -62,15 +63,12 @@ vi.mock('frappe-ui/list', () => ({
 	ListCell: { template: `<div data-testid="cell"><slot /></div>` },
 }))
 
-vi.mock(
-	'@/components/Layouts/settings/desktop/SettingsLayout.vue',
-	() => ({
-		default: {
-			props: ['title', 'description', 'showBack'],
-			template: `<div><div data-testid="title">{{ title }}</div><slot name="header-actions" /><slot name="header-bottom" /><slot /></div>`,
-		},
-	})
-)
+vi.mock('@/components/Layouts/settings/desktop/SettingsLayout.vue', () => ({
+	default: {
+		props: ['title', 'description', 'showBack'],
+		template: `<div><div data-testid="title">{{ title }}</div><slot name="header-actions" /><slot name="header-bottom" /><slot /></div>`,
+	},
+}))
 
 vi.mock('@/components/Layouts/EmptyStateLayout.vue', () => ({
 	default: {
@@ -220,19 +218,19 @@ describe('SettingsList', () => {
 		expect(
 			build({ rows: [], loading: true })
 				.find('[data-testid="spinner"]')
-				.exists()
+				.exists(),
 		).toBe(true)
 		// A reload behind loaded rows keeps the rows on screen rather than
 		// replacing the whole list with a spinner.
 		expect(
-			build({ loading: true }).find('[data-testid="spinner"]').exists()
+			build({ loading: true }).find('[data-testid="spinner"]').exists(),
 		).toBe(false)
 	})
 
 	it('tells an empty list from a search that matched nothing', () => {
 		const empty = build({ rows: [], emptyName: 'Coupons' })
 		expect(empty.get('[data-testid="empty"]').text()).toContain(
-			'Add one to get started'
+			'Add one to get started',
 		)
 
 		const noMatch = build({ rows: [], emptyName: 'Coupons', search: 'zzz' })
@@ -253,7 +251,7 @@ describe('SettingsList', () => {
 
 		expect(accountOrder(wrapper)).toEqual(['alpha', 'Mango', 'Zulu'])
 		expect(
-			wrapper.get('[data-testid="sort-header"]').attributes('data-direction')
+			wrapper.get('[data-testid="sort-header"]').attributes('data-direction'),
 		).toBe('asc')
 	})
 
@@ -265,7 +263,7 @@ describe('SettingsList', () => {
 
 		expect(accountOrder(wrapper)).toEqual(['Zulu', 'Mango', 'alpha'])
 		expect(
-			wrapper.get('[data-testid="sort-header"]').attributes('data-direction')
+			wrapper.get('[data-testid="sort-header"]').attributes('data-direction'),
 		).toBe('desc')
 	})
 
@@ -279,10 +277,40 @@ describe('SettingsList', () => {
 		expect(update).toHaveBeenCalledWith({ orderBy: 'account asc', start: 0 })
 		// update first, reload after: the order the request goes out in.
 		expect(update.mock.invocationCallOrder[0]).toBeLessThan(
-			reload.mock.invocationCallOrder[0]
+			reload.mock.invocationCallOrder[0],
 		)
 		// The server is paged and owns the order, so the loaded rows are
 		// left exactly as they arrived.
 		expect(accountOrder(wrapper)).toEqual(['Zulu', 'alpha', 'Mango'])
+	})
+
+	describe('emptyContent', () => {
+		const EmptyContent = markRaw({
+			emits: ['pick'],
+			template: `<button data-testid="empty-content" @click="$emit('pick', 'GMail')" />`,
+		})
+
+		it('still shows the generic "no results" state for a search or filter', () => {
+			const searched = build({
+				rows: [],
+				emptyName: 'Coupons',
+				search: 'zzz',
+				emptyContent: { component: EmptyContent },
+			})
+			expect(searched.find('[data-testid="empty-content"]').exists()).toBe(
+				false,
+			)
+			expect(searched.get('[data-testid="empty"]').text()).toContain('zzz')
+
+			const filtered = build({
+				rows: [],
+				emptyName: 'Coupons',
+				filtered: true,
+				emptyContent: { component: EmptyContent },
+			})
+			expect(filtered.find('[data-testid="empty-content"]').exists()).toBe(
+				false,
+			)
+		})
 	})
 })

@@ -1,5 +1,7 @@
 import { call, toast } from 'frappe-ui'
 import { audioUploadExtensions } from '@/utils/audio'
+import { markRaw } from 'vue'
+import FlowIcon from '@/components/Icons/FlowIcon.vue'
 import { ASSESSMENT_BLOCK_SELECTOR } from '@/utils/blockMount'
 import { Quiz } from '@/utils/quiz'
 import { ProtectedVideo } from '@/utils/protectedVideo'
@@ -10,7 +12,9 @@ import { Quote } from '@/utils/quoteBlock'
 import { Checklist } from '@/utils/checklistBlock'
 import { Toggle } from '@/utils/toggleBlock'
 import { Divider, normalizeDividerStyle } from '@/utils/dividerBlock'
+import { AI_BLOCK_KINDS, aiLessonTool } from '@/utils/aiLessonBlock'
 import { Program } from '@/utils/program'
+import { RUNS_PAUSED } from '@/pages/ProgrammingExercises/exerciseRunFlow'
 import { Assignment } from '@/utils/assignment'
 import { Upload } from '@/utils/upload'
 import { Markdown } from '@/utils/markdownParser'
@@ -23,13 +27,12 @@ import { UnknownBlock } from '@/utils/unknownBlock'
 import Paragraph from '@editorjs/paragraph'
 import { CodeBox } from '@/utils/code'
 import NestedList from '@editorjs/nested-list'
-import InlineCode from '@editorjs/inline-code'
+import { InlineCode } from '@/utils/inline/InlineCode'
 import { Bold } from '@/utils/inline/Bold'
 import { Underline } from '@/utils/inline/Underline'
 import { Strikethrough } from '@/utils/inline/Strikethrough'
 import { Highlight } from '@/utils/inline/Highlight'
-import { Superscript } from '@/utils/inline/Superscript'
-import { Subscript } from '@/utils/inline/Subscript'
+import { Subscript, Superscript } from '@/utils/inline/ScriptFormat'
 import { AlignLeft, AlignCenter, AlignRight } from '@/utils/inline/TextAlign'
 import {
 	clipboardTunes,
@@ -40,9 +43,10 @@ import { SafeEmbed } from '@/utils/safeEmbed'
 import LessonImage from '@/utils/lessonImage'
 import Table from '@editorjs/table'
 import DOMPurify from 'dompurify'
-import { safeSvgSanitize } from '@/directives/safeSvg'
 import { decodeEntities } from './inertHtml'
 import { escapeHTML } from '@/utils/format'
+import { safeSvgSanitize } from '@/directives/safeSvg'
+import { embedServices } from '@/utils/embeds/providers'
 
 const readOnlyMode = window.read_only_mode
 
@@ -130,20 +134,18 @@ export function getImgDimensions(imgSrc) {
 	})
 }
 
-// Visual order of the inline toolbar (automad layout). References registered
-// inline-tool names: EditorJS built-ins (bold/italic/link) + our custom tools.
 const INLINE_TOOLBAR_ORDER = [
 	'alignLeft',
 	'alignCenter',
 	'alignRight',
 	'bold',
 	'italic',
-	'link',
-	'inlineCode',
 	'underline',
 	'strikeThrough',
 	'superscript',
 	'subscript',
+	'link',
+	'inlineCode',
 	'highlight',
 ]
 
@@ -156,16 +158,19 @@ class HiddenParagraph extends Paragraph {
 	}
 }
 
-// The embed tool parses these html strings, so a translated title is escaped
-// before it goes inside an attribute.
-const frameTitle = (label) => `title="${escapeHTML(label)}"`
-
 export function getEditorTools(
 	isInstructorEditor = false,
 	uploadContext = {},
-	{ studentView = false } = {}
+	{ studentView = false, lesson = null, course = null, stepLabel = null } = {}
 ) {
+	const aiBlock = (kind) => ({
+		class: aiLessonTool(kind),
+		config: { lesson, course, stepLabel },
+	})
 	return {
+		...Object.fromEntries(
+			AI_BLOCK_KINDS.map((kind) => [kind, aiBlock(kind)])
+		),
 		// Text is the default block and heads the "+" menu under its own name;
 		// the redundant paragraph tool is hidden below but stays registered.
 		markdown: {
@@ -228,106 +233,7 @@ export function getEditorTools(
 			class: SafeEmbed,
 			inlineToolbar: false,
 			config: {
-				services: {
-					youtube: {
-						regex: /^(?:https?:\/\/)?(?:www\.)?(?:(?:youtu\.be\/)|(?:youtube\.com)\/(?:v\/|u\/\w\/|embed\/|watch))(?:(?:\?v=)?([^#&?=]*))?((?:[?&]\w*=\w*)*)$/,
-						embedUrl: '<%= remote_id %>',
-						/* 'https://www.youtube.com/embed/<%= remote_id %>?origin=https://plyr.io&amp;iv_load_policy=3&amp;modestbranding=1&amp;playsinline=1&amp;showinfo=0&amp;rel=0&amp;enablejsapi=1' */
-						html: `<div class="video-player" data-plyr-provider="youtube"></div>`,
-						id: ([id]) => id,
-					},
-					vimeo: {
-						regex: /^(?:http[s]?:\/\/)?(?:www\.)?vimeo\.com\/(\d+)(?:\/([a-zA-Z0-9]+))?(?:\?[^\s]*)?$/,
-						embedUrl:
-							'https://player.vimeo.com/video/<%= remote_id %>',
-						html: `<div class="video-player" data-plyr-provider="vimeo"></div>`,
-						id: ([id, hash]) => (hash ? `${id}?h=${hash}` : id),
-					},
-					cloudflareStream: {
-						regex: /^https:\/\/customer-[a-z0-9]+\.cloudflarestream\.com\/([a-f0-9]{32})\/watch$/,
-						embedUrl:
-							'https://iframe.videodelivery.net/<%= remote_id %>',
-						html: `<iframe ${frameTitle(
-							__('Cloudflare Stream embed')
-						)} style="width:100%; height: ${
-							window.innerWidth < 640 ? '15rem' : '30rem'
-						};" frameborder="0" allowfullscreen></iframe>`,
-					},
-					bunnyStream: {
-						regex: /^https:\/\/(?:iframe\.mediadelivery\.net|video\.bunnycdn\.com|player\.mediadelivery\.net)\/play\/([a-zA-Z0-9]+\/[a-zA-Z0-9-]+)$/,
-						embedUrl:
-							'https://player.mediadelivery.net/embed/<%= remote_id %>',
-						html: `<iframe ${frameTitle(
-							__('Bunny Stream embed')
-						)} style="width:100%; height: ${
-							window.innerWidth < 640 ? '15rem' : '30rem'
-						};" frameborder="0" allowfullscreen></iframe>`,
-					},
-					codepen: true,
-					aparat: {
-						regex: /^(?:http[s]?:\/\/)?(?:www.)?aparat\.com\/v\/([^\/\?\&]+)\/?$/,
-						embedUrl:
-							'https://www.aparat.com/video/video/embed/videohash/<%= remote_id %>/vt/frame',
-						html: `<iframe ${frameTitle(
-							__('Aparat embed')
-						)} style="margin: 0 auto; width: 100%; height: ${
-							window.innerWidth < 640 ? '15rem' : '30rem'
-						};" frameborder="0" scrolling="no" allowtransparency="true"></iframe>`,
-					},
-					github: true,
-					slides: {
-						regex: /^https:\/\/docs\.google\.com\/presentation\/d\/([A-Za-z0-9_-]+)\/pub$/,
-						embedUrl:
-							'https://docs.google.com/presentation/d/<%= remote_id %>/embed',
-						html: `<iframe ${frameTitle(
-							__('Google Slides embed')
-						)} style='width: 100%; height: ${
-							window.innerWidth < 640 ? '15rem' : '30rem'
-						}; border: 1px solid var(--outline-gray-2); border-radius: 12px; margin: 1rem 0' frameborder='0' allowfullscreen='true'></iframe>`,
-					},
-					drive: {
-						regex: /^https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)\/view(\?.+)?$/,
-						embedUrl:
-							'https://drive.google.com/file/d/<%= remote_id %>/preview',
-						html: `<iframe ${frameTitle(
-							__('Google Drive embed')
-						)} style='width: 100%; height: ${
-							window.innerWidth < 640 ? '15rem' : '30rem'
-						}; border: 1px solid var(--outline-gray-2); border-radius: 12px;' frameborder='0' allowfullscreen='true'></iframe>`,
-					},
-					docsPublic: {
-						regex: /^https:\/\/docs\.google\.com\/document\/d\/([A-Za-z0-9_-]+)\/edit(\?.+)?$/,
-						embedUrl:
-							'https://docs.google.com/document/d/<%= remote_id %>/preview',
-						html: `<iframe ${frameTitle(
-							__('Google Docs embed')
-						)} style='width: 100%; height: 40rem; border: 1px solid var(--outline-gray-2); border-radius: 12px;' frameborder='0' allowfullscreen='true'></iframe>`,
-					},
-					sheetsPublic: {
-						regex: /^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)\/edit(\?.+)?$/,
-						embedUrl:
-							'https://docs.google.com/spreadsheets/d/<%= remote_id %>/preview',
-						html: `<iframe ${frameTitle(
-							__('Google Sheets embed')
-						)} style='width: 100%; height: 40rem; border: 1px solid var(--outline-gray-2); border-radius: 12px;' frameborder='0' allowfullscreen='true'></iframe>`,
-					},
-					slidesPublic: {
-						regex: /^https:\/\/docs\.google\.com\/presentation\/d\/([A-Za-z0-9_-]+)\/edit(\?.+)?$/,
-						embedUrl:
-							'https://docs.google.com/presentation/d/<%= remote_id %>/embed',
-						html: `<iframe ${frameTitle(
-							__('Google Slides embed')
-						)} style='width: 100%; height: 30rem; border: 1px solid var(--outline-gray-2); border-radius: 12px; margin: 1rem 0;' frameborder='0' allowfullscreen='true'></iframe>`,
-					},
-					codesandbox: {
-						regex: /^https:\/\/codesandbox\.io\/(?:(?:p\/(?:sandbox|devbox)\/)|(?:embed\/)|(?:s\/))?([A-Za-z0-9_-]+)(?:[\/\?].*)?$/,
-						embedUrl:
-							'https://codesandbox.io/embed/<%= remote_id %>?view=editor+%2B+preview&module=%2Findex.html',
-						html: `<iframe ${frameTitle(
-							__('CodeSandbox embed')
-						)} style='width: 100%; height: 500px; border: 0; border-radius: 4px; overflow: hidden;' sandbox='allow-modals allow-forms allow-popups allow-scripts allow-same-origin' frameborder='0' allowfullscreen='true'></iframe>`,
-					},
-				},
+				services: embedServices(),
 			},
 		},
 		quiz: Quiz,
@@ -343,6 +249,8 @@ export function getEditorTools(
 		program: {
 			class: Program,
 			config: { studentView },
+			// Exercises already in a lesson still show; none can be added.
+			...(RUNS_PAUSED ? { toolbox: false } : {}),
 		},
 		// Token-gated HLS block: renders the watermarked player read-only and
 		// an asset-name form in the instructor editor (utils/protectedVideo).
@@ -377,8 +285,14 @@ export function getEditorTools(
 		bold: {
 			class: Bold,
 		},
-		underline: Underline,
-		strikeThrough: Strikethrough,
+		underline: {
+			class: Underline,
+			shortcut: 'CMD+U',
+		},
+		strikeThrough: {
+			class: Strikethrough,
+			shortcut: 'CMD+SHIFT+X',
+		},
 		highlight: Highlight,
 		superscript: Superscript,
 		subscript: Subscript,
@@ -614,6 +528,15 @@ const getSidebarItems = (forMobile = false) => {
 					panel: 'notifications',
 					condition: () => {
 						return !forMobile && userResource?.data
+					},
+				},
+				{
+					label: 'Flow',
+					icon: markRaw(FlowIcon),
+					action: 'flow',
+					shortcut: 'Mod+I',
+					condition: () => {
+						return userResource?.data?.can_use_flow
 					},
 				},
 			],
@@ -1107,12 +1030,10 @@ const insertCategory = (name) => {
 }
 
 // Settings is the desktop dialog, mounted only inside the sidebar's
-// UserDropdown — this branch deliberately left the phone no settings pages. So
-// on a phone the flag below reached nothing, and the `close()` above it threw
-// away the half-filled form the user was standing in for a dialog that never
-// arrived. Say so instead, and leave the form where it is.
-// Returns whether Settings actually opened, so a caller that closes itself
-// separately can stay put when it did not.
+// UserDropdown; the phone has no settings pages. On a phone the hash below
+// reaches nothing, so this says so instead of closing and losing whatever
+// the user had half-filled in behind it.
+//
 // Takes the tab's slug, not its label, since renaming a label must not break
 // callers. Returns whether Settings actually opened, so a caller that closes
 // itself separately can stay put when it did not.
@@ -1131,7 +1052,15 @@ export const openSettings = (slug, close = null, field = null) => {
 }
 
 export const cleanError = (message) => {
-	const cleanMessage = message.replace(/<[^>]+>/g, (match) => {
+	// Every caller passes `err.messages?.[0] || err`; frappe-ui attaches
+	// `.messages` only to a server-error response, so a transport failure
+	// re-throws a raw object. Coerced here, not per call site, since throwing
+	// from inside a catch loses the original error and skips its cleanup.
+	const text =
+		typeof message === 'string'
+			? message
+			: String(message?.message ?? message ?? '')
+	const cleanMessage = text.replace(/<[^>]+>/g, (match) => {
 		return match.replace(/<\/?[^>]+(>|$)/g, '')
 	})
 	return cleanMessage
@@ -1150,7 +1079,7 @@ export const cleanError = (message) => {
 }
 
 export const getMetaInfo = (type, route, meta) => {
-	call('lms.lms.api.get_meta_info', {
+	return call('lms.lms.api.get_meta_info', {
 		type: type,
 		route: route,
 	}).then((data) => {
@@ -1167,7 +1096,7 @@ export const getMetaInfo = (type, route, meta) => {
 }
 
 export const updateMetaInfo = (type, route, meta) => {
-	call('lms.lms.api.update_meta_info', {
+	return call('lms.lms.api.update_meta_info', {
 		meta_type: type,
 		route: route,
 		meta_tags: [

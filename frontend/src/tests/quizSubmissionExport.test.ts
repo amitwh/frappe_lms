@@ -41,10 +41,11 @@ vi.mock('frappe-ui', () => ({
 	toast: toastMock,
 	call: vi.fn(),
 	createListResource: vi.fn(() => listState),
+	createResource: vi.fn(() => ({ data: null, reload: vi.fn(), submit: vi.fn() })),
 }))
 
 // Only what the assertions read: the filter strip and the header actions row.
-vi.mock('@/components/Layouts/ListPage.vue', () => ({
+vi.mock('@/components/Layouts/pages/ListPage.vue', () => ({
 	default: defineComponent({
 		name: 'ListPageStub',
 		props: ['breadcrumbs', 'title', 'rows', 'columns'],
@@ -108,6 +109,7 @@ const mountPage = async (
 		is_moderator: 1,
 	}
 ) => {
+	await router.push('/quizzes/submissions')
 	const wrapper = mount(QuizSubmissions, {
 		global: {
 			plugins: [router],

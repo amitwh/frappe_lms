@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { registerDirectives } from '@/directives'
 import { sanitizeEditorJs } from '@/utils'
 import ToggleBlock from '@/components/ToggleBlock.vue'
 import { Toggle } from '@/utils/toggleBlock'
@@ -26,7 +25,6 @@ const mountView = (props: Record<string, unknown>) =>
 	mount(ToggleBlock, {
 		props,
 		global: {
-			plugins: [{ install: registerDirectives }],
 			mocks: { __: (text: string) => text },
 		},
 	})

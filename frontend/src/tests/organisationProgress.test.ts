@@ -295,6 +295,8 @@ const blobResponse = () => ({ blob: () => Promise.resolve(new Blob(['x'])) })
 
 describe('OrganisationProgress', () => {
 	beforeEach(() => {
+	// The component logs a refused call for support; the refusal itself is asserted.
+	vi.spyOn(console, 'error').mockImplementation(() => {})
 		callMock.mockReset()
 		requestMock.mockReset()
 		saveMock.mockReset()

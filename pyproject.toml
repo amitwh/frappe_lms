@@ -18,6 +18,8 @@ dependencies = [
     "reportlab~=5.1.3",
     # lesson document import: docx to html (verified 1.13.1, PyPI 2026-12-05; OSV GHSA-rmjr-87wv-gf87 fixed in 1.11.0)
     "mammoth~=1.13",
+    # Learning v3: video lessons become material for Lumi through their captions.
+    "youtube-transcript-api~=1.2.5",
 ]
 
 [build-system]
@@ -36,6 +38,8 @@ indent = "\t"
 apt-dependencies = [
     "libxml2-dev",
     "libxslt1-dev",
+    # Learning v3 listens to video lessons that have no captions.
+    "ffmpeg",
 ]
 
 [tool.ruff]

@@ -5,7 +5,7 @@
  * autoplay) and a certificate prompt that appears only when the membership
  * actually carries a certificate. Navigating to another lesson hides it.
  */
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper, config, RouterLinkStub } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /* --- Lesson.vue harness (from protectedVideoResume.test.ts) ------------- */
@@ -50,6 +50,9 @@ vi.mock('vue-router', async () => {
 	}
 })
 
+// Links are not under test here; the shared setup fails on an unresolved one.
+config.global.stubs = { RouterLink: RouterLinkStub }
+
 vi.mock('frappe-ui', async () => {
 	const { reactive } = await import('vue')
 	const passthrough = (name: string) => ({
@@ -57,6 +60,7 @@ vi.mock('frappe-ui', async () => {
 		template: `<div><slot name="prefix" /><slot name="icon" /><slot /><slot name="suffix" /></div>`,
 	})
 	return {
+		Breadcrumbs: passthrough('Breadcrumbs'),
 		createResource: (config: any) => {
 			const resource: any = reactive({
 				data: null,

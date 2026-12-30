@@ -10,6 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { lessonNav } from '@/utils/lessonNav'
 import Quiz from '@/components/Quiz.vue'
 
 const SUBMIT_URL = 'lms.lms.doctype.lms_quiz.lms_quiz.submit_quiz'
@@ -21,13 +22,13 @@ const { toastMock, routerGuards } = vi.hoisted(() => ({
 	// The guards Quiz.vue registers on the app router, so a test can run a navigation.
 	routerGuards: [] as ((
 		to: { fullPath: string },
-		from: { fullPath: string }
+		from: { fullPath: string },
 	) => unknown)[],
 }))
 
 vi.mock('@/router', () => ({
 	default: {
-		beforeEach: (guard: typeof routerGuards[number]) => {
+		beforeEach: (guard: (typeof routerGuards)[number]) => {
 			routerGuards.push(guard)
 			return () => routerGuards.splice(routerGuards.indexOf(guard), 1)
 		},
@@ -158,9 +159,9 @@ String.prototype.format = function (...args: unknown[]) {
 	return this.replace(/\{(\d+)\}/g, (_: string, i: number) => String(args[i]))
 }
 
-const mountQuiz = () =>
+const mountQuiz = (props: Record<string, unknown> = {}) =>
 	mount(Quiz, {
-		props: { quizName: 'quiz-a' },
+		props: { quizName: 'quiz-a', ...props },
 		global: {
 			provide: { $user: { data: { name: 'student@example.com' } } },
 			mocks: { __: (s: string) => s },
@@ -265,7 +266,7 @@ describe('Quiz.vue leaving a proctored attempt', () => {
 	const navigate = () =>
 		routerGuards.at(-1)!(
 			{ fullPath: '/lms/courses/c/learn/1-2' },
-			{ fullPath: '/lms/courses/c/learn/1-1' }
+			{ fullPath: '/lms/courses/c/learn/1-1' },
 		) as Promise<boolean>
 
 	beforeEach(() => {
@@ -276,7 +277,7 @@ describe('Quiz.vue leaving a proctored attempt', () => {
 
 	const leftPageSubmits = () =>
 		submissionCalls().filter(([, params]) =>
-			JSON.stringify(params).includes('left_page')
+			JSON.stringify(params).includes('left_page'),
 		)
 
 	const started = async () => {
@@ -422,7 +423,9 @@ describe('Quiz.vue leaving a proctored attempt', () => {
 			await vi.advanceTimersByTimeAsync(3_000)
 
 			const reasons = submissionCalls().map(([, p]) =>
-				JSON.stringify(p).includes('timer_expired') ? 'timer_expired' : 'manual'
+				JSON.stringify(p).includes('timer_expired')
+					? 'timer_expired'
+					: 'manual',
 			)
 			expect(reasons).toEqual(['manual'])
 			wrapper.unmount()
@@ -536,13 +539,15 @@ describe('Quiz.vue result', () => {
 		await runDeferredSubmit()
 
 		const text = wrapper.text()
-		expect(wrapper.get('[data-testid="quiz-verdict"]').text()).toBe('Failed')
+		expect(wrapper.get('[data-testid="quiz-verdict"]').text()).toBe(
+			'Not passed yet',
+		)
 		expect(text).toContain('8 of 20 marks')
 		expect(text).toContain('40%')
 		expect(wrapper.get('[data-testid="answer-counts"]').text()).toContain(
-			'4 correct'
+			'4 correct',
 		)
-		expect(text).toContain('5 wrong')
+		expect(text).toContain('5 to revisit')
 		expect(text).toContain('1 not answered')
 		expect(tryAgain(wrapper)).toBeDefined()
 		// Once, by Try again, not again in the header.
@@ -557,21 +562,51 @@ describe('Quiz.vue result', () => {
 		// Passed/Failed verdict would invent a standard the quiz never set.
 		const wrapper = await finish(
 			{ enable_proctoring: 0, passing_percentage: 0 },
-			{ ...failedWithRetries, score: 10, percentage: 100, pass: true }
+			{ ...failedWithRetries, score: 10, percentage: 100, pass: true },
 		)
 		;(wrapper.vm as any).submitQuiz()
 		await runDeferredSubmit()
 
-		expect(wrapper.get('[data-testid="quiz-verdict"]').text()).toBe(
-			'Completed'
-		)
+		expect(wrapper.get('[data-testid="quiz-verdict"]').text()).toBe('Completed')
 		wrapper.unmount()
 	})
+
+	// A quiz in an AI lesson ends with the lesson's Previous and Next, which the page leaves
+	// to it; on its own page, or in a lesson that shows them already, it adds none.
+	it.each([
+		[true, true, true],
+		[false, true, false],
+		[true, false, false],
+	])(
+		'in a lesson %s, offered %s, shows lesson buttons %s',
+		async (inLesson, offered, shown) => {
+			Object.assign(lessonNav, {
+				offered,
+				hasPrev: true,
+				hasNext: true,
+				courseName: 'posh',
+			})
+			quizOverrides = { enable_proctoring: 0 }
+			submitResult = failedWithRetries
+			const wrapper = mountQuiz({ isEmbeddedInLesson: inLesson })
+			await flushPromises()
+			;(wrapper.vm as any).startQuiz()
+			await flushPromises()
+			;(wrapper.vm as any).submitQuiz()
+			await runDeferredSubmit()
+
+			const nav = wrapper.find('[data-testid="quiz-lesson-nav"]')
+			expect(nav.exists()).toBe(shown)
+			if (shown) expect(nav.text()).toContain('Previous')
+			lessonNav.offered = false
+			wrapper.unmount()
+		},
+	)
 
 	it('says Passed on a pass', async () => {
 		const wrapper = await finish(
 			{ enable_proctoring: 0 },
-			{ ...failedWithRetries, score: 16, percentage: 80, pass: true }
+			{ ...failedWithRetries, score: 16, percentage: 80, pass: true },
 		)
 		;(wrapper.vm as any).submitQuiz()
 		await runDeferredSubmit()
@@ -590,7 +625,7 @@ describe('Quiz.vue result', () => {
 
 		const text = wrapper.text()
 		expect(text).toContain(
-			'Submitted automatically after 3 of 3 violations. If you wish to try again, reach out to the instructor.'
+			'Submitted automatically after 3 of 3 violations. If you wish to try again, reach out to the instructor.',
 		)
 		expect(tryAgain(wrapper)).toBeUndefined()
 		wrapper.unmount()
@@ -623,7 +658,7 @@ describe('Quiz.vue result', () => {
 		expect(rows[0].text()).toContain('02:05')
 		expect(rows[0].text()).toContain('Face not visible')
 		expect(wrapper.get('[data-testid="activity-tally"]').text()).toBe(
-			'1 warning'
+			'1 warning',
 		)
 		wrapper.unmount()
 	})

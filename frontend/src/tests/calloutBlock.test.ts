@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { registerDirectives } from '@/directives'
 import { sanitizeEditorJs } from '@/utils'
 import CalloutBlock from '@/components/CalloutBlock.vue'
 import { Callout } from '@/utils/calloutBlock'
@@ -38,10 +37,7 @@ const VARIANT_STYLING = {
 const mountView = (props: Record<string, unknown>) =>
 	mount(CalloutBlock, {
 		props,
-		// main.js registers the directives on the app; blockMount re-registers
-		// them on every block app. Register them here the same way.
 		global: {
-			plugins: [{ install: registerDirectives }],
 			mocks: { __: (text: string) => text },
 		},
 	})

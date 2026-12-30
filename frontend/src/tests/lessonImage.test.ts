@@ -174,6 +174,7 @@ describe('the lesson image tool', () => {
 	})
 
 	it('stops the loader and says the image failed', () => {
+		vi.spyOn(console, 'log').mockImplementation(() => {})
 		const { tool, wrapper } = makeTool({ url: PRIVATE })
 		tool.nodes.image.dispatchEvent(new Event('error'))
 		expect(wrapper.querySelector('.cdx-loader')).toBeNull()
@@ -184,6 +185,7 @@ describe('the lesson image tool', () => {
 	})
 
 	it('drops the failure note when a replaced image loads', () => {
+		vi.spyOn(console, 'log').mockImplementation(() => {})
 		const { tool, wrapper } = makeTool({ url: PRIVATE })
 		tool.nodes.image.dispatchEvent(new Event('error'))
 		tool.data = { url: 'https://lms.b-cdn.net/replacement.jpg' }

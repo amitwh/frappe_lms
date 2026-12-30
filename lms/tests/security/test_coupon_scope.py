@@ -93,7 +93,7 @@ class TestCouponScope(BaseTestUtils):
 	@staticmethod
 	def _pin_rupee_amounts():
 		pinned = {}
-		for field in ("show_usd_equivalent", "apply_gst"):
+		for field in ("apply_gst",):
 			pinned[field] = frappe.db.get_single_value("LMS Settings", field)
 			frappe.db.set_single_value("LMS Settings", field, 0)
 		return pinned

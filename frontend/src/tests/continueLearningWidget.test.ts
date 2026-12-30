@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, config, RouterLinkStub } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 
 type Resource = {
@@ -23,6 +23,9 @@ const state = vi.hoisted(() => ({
 	resource: null as unknown as Resource,
 	push: vi.fn(),
 }))
+
+// Links are not under test here; the shared setup fails on an unresolved one.
+config.global.stubs = { RouterLink: RouterLinkStub }
 
 vi.mock('frappe-ui', async () => {
 	const { reactive } = await import('vue')

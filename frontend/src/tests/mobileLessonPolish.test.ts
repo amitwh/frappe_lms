@@ -18,7 +18,7 @@
  * The Lesson.vue harness is copied from lessonCompleteCard.test.ts, the
  * repo's convention for mounting the page in isolation.
  */
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper, config, RouterLinkStub } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { MOBILE_BREAKPOINT } from '@/utils/composables'
@@ -61,6 +61,9 @@ vi.mock('vue-router', async () => {
 	}
 })
 
+// Links are not under test here; the shared setup fails on an unresolved one.
+config.global.stubs = { RouterLink: RouterLinkStub }
+
 vi.mock('frappe-ui', async () => {
 	const { reactive } = await import('vue')
 	const passthrough = (name: string) => ({
@@ -68,6 +71,7 @@ vi.mock('frappe-ui', async () => {
 		template: `<div><slot name="prefix" /><slot name="icon" /><slot /><slot name="suffix" /></div>`,
 	})
 	return {
+		Breadcrumbs: passthrough('Breadcrumbs'),
 		createResource: (config: any) => {
 			const resource: any = reactive({
 				data: null,
@@ -455,7 +459,7 @@ describe('mobile lesson polish at 360px', () => {
 		// Sticky-bottom only pins while the bar's natural position is BELOW the
 		// content, so it must follow the lesson grid — with the Chapters pill
 		// riding above the bar rather than colliding with it.
-		const grid = wrapper.get('div.grid').element
+		const grid = wrapper.get('[data-testid="lesson-row"]').element
 		const pill = wrapper.get('div.pointer-events-none').element
 		expect(pill.previousElementSibling).toBe(grid)
 		expect(bar.element.previousElementSibling).toBe(pill)

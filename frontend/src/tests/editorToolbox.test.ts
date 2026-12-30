@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { AI_BLOCK_KINDS } from '@/utils/aiLessonBlock'
 
 vi.hoisted(() => {
 	window.matchMedia ??= (() => ({
@@ -30,7 +31,11 @@ const toolClass = (tools: Record<string, ToolEntry>, name: string) => {
 describe('editor toolbox', () => {
 	it('orders the insert menu logically, with new blocks in place', () => {
 		const tools = getEditorTools() as Record<string, ToolEntry>
-		expect(Object.keys(tools).slice(0, 19)).toEqual([
+		// Upstream's AI lesson blocks sit ahead of these; their order is its own.
+		const own = Object.keys(tools).filter(
+			(name) => !(AI_BLOCK_KINDS as readonly string[]).includes(name)
+		)
+		expect(own.slice(0, 19)).toEqual([
 			'markdown',
 			'header',
 			'list',

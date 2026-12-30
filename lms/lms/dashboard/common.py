@@ -242,7 +242,7 @@ def _analytics_report(*, window: tuple, enrolled: int, kpis, funnel, **fields) -
 	else:
 		note = _("Covers every enrolled student. Progress, activity and certificates are as of today.")
 	return frappe._dict(
-		{"classes": None, **fields},
+		{"classes": None, "lessons": None, **fields},
 		time_frame=_time_frame_label(window),
 		generated_on=format_date(nowdate()),
 		kpis=[{"label": label, "value": value, "suffix": suffix} for label, value, suffix in kpis],
@@ -610,10 +610,11 @@ def _send_reminder(
 			_("A reminder already went to this student in the last day."),
 			title=_("Reminder already sent"),
 		)
-	student_name = frappe.db.get_value("User", member, "full_name") or member
+	full_name, email = frappe.db.get_value("User", member, ["full_name", "email"])
+	student_name = full_name or member
 	try:
 		send_branded_mail(
-			recipients=member,
+			recipients=email,
 			subject=_("Pick up where you left off in {0}").format(title),
 			template="progress_reminder",
 			args={
