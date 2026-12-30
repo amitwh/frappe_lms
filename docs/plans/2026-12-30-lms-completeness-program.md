@@ -34,4 +34,4 @@ tests, browser check where there is UI, one commit, push.
 - Shared MariaDB root and Redis passwords are not rotated by this programme: other apps
   use them.
 - hs firewall is not changed without Amit's say-so; until then hs cannot deploy.
-- Deploys happen only when Amit asks.
+- Deploy to ubs2 only after a fresh backup of both sites; the password fix needs a rebuild.
