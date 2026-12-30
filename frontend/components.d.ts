@@ -198,6 +198,7 @@ declare module 'vue' {
     ModalLoading: typeof import('./src/components/ModalLoading.vue')['default']
     MomentBlock: typeof import('./src/components/AI/moments/MomentBlock.vue')['default']
     MultiLink: typeof import('./src/components/Controls/MultiLink.vue')['default']
+    NarrationBlock: typeof import('./src/components/NarrationBlock.vue')['default']
     NewAICourse: typeof import('./src/components/Courses/NewAICourse.vue')['default']
     NewMemberModal: typeof import('./src/components/Modals/NewMemberModal.vue')['default']
     NoPermission: typeof import('./src/components/NoPermission.vue')['default']

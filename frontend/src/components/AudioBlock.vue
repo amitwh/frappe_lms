@@ -6,7 +6,8 @@
 			@play="isPlaying = true"
 			@pause="isPlaying = false"
 			@ended="isPlaying = false"
-			@loadedmetadata="duration = audio.duration"
+			@loadedmetadata="readDuration"
+			@durationchange="readDuration"
 			@timeupdate="currentTime = audio.currentTime"
 		>
 			<source :src="safeUrl(encodeLink(file))" :type="audioMime(file)" />
@@ -87,6 +88,19 @@ const RATES = [1, 1.25, 1.5, 2]
 
 // This block's own element: a lesson can hold several audio blocks.
 const audio = ref(null)
+
+// A browser-recorded webm carries no length, so the player reads Infinity until
+// it has been sent to the end once.
+const readDuration = () => {
+	const element = audio.value
+	if (element.duration === Infinity) {
+		element.currentTime = Number.MAX_SAFE_INTEGER
+		return
+	}
+	if (!duration.value && element.currentTime > 0 && !isPlaying.value)
+		element.currentTime = 0
+	duration.value = element.duration
+}
 const isPlaying = ref(false)
 const isMuted = ref(false)
 const currentTime = ref(0)

@@ -35,7 +35,7 @@ describe('editor toolbox', () => {
 		const own = Object.keys(tools).filter(
 			(name) => !(AI_BLOCK_KINDS as readonly string[]).includes(name),
 		)
-		expect(own.slice(0, 21)).toEqual([
+		expect(own.slice(0, 22)).toEqual([
 			'markdown',
 			'header',
 			'list',
@@ -45,6 +45,7 @@ describe('editor toolbox', () => {
 			'callout',
 			'toggle',
 			'checklist',
+			'narration',
 			'flashcards',
 			'hotspots',
 			'image',

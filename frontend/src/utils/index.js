@@ -9,6 +9,7 @@ import { ProtectedDocument } from '@/utils/protectedDocument'
 import { SvgBlock } from '@/utils/svgBlock'
 import { Flashcards } from '@/utils/flashcardsBlock'
 import { Hotspots } from '@/utils/hotspotsBlock'
+import { Narration } from '@/utils/narrationBlock'
 import { normalizeSpots } from '@/utils/hotspotsData'
 import { Callout, normalizeCalloutVariant } from '@/utils/calloutBlock'
 import { Quote } from '@/utils/quoteBlock'
@@ -214,6 +215,10 @@ export function getEditorTools(
 		callout: Callout,
 		toggle: Toggle,
 		checklist: Checklist,
+		narration: {
+			class: Narration,
+			config: uploadContext,
+		},
 		flashcards: Flashcards,
 		hotspots: {
 			class: Hotspots,
