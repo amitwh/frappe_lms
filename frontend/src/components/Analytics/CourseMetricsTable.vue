@@ -1,5 +1,5 @@
 <template>
-	<div class="overflow-x-auto rounded-5 border">
+	<div class="relative overflow-x-auto rounded-5 border">
 		<table class="w-full text-p-base">
 			<thead>
 				<tr class="border-b border-outline-gray-1 text-ink-gray-6">
